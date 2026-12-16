@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TokenNet Dynamic Island</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            width: 100vw;
+            height: 100vh;
+            background: transparent;
+            font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+            /* No drag on body — island handles its own drag region */
+            -webkit-app-region: no-drag;
+        }
+
+        .dynamic-island {
+            position: absolute;
+            top: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 180px;
+            height: 28px;
+            background: rgba(0, 0, 0, 0.95);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0 12px;
+            border: 0.5px solid rgba(255, 255, 255, 0.15);
+            box-shadow: 
+                0 2px 8px rgba(0, 0, 0, 0.3),
+                0 1px 2px rgba(0, 0, 0, 0.2),
+                inset 0 1px 0 rgba(255, 255, 255, 0.1);
+            transition: border-radius 0.3s ease, box-shadow 0.3s ease, opacity 0.2s ease;
+            overflow: hidden;
+            cursor: pointer;
+            font-size: 10px;
+            z-index: 1000;
+            -webkit-app-region: no-drag;
+        }
+
+        /* hover-zone replaced by document-level mousemove detection (Atoll approach) */
+
+        .compact-view {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            height: 100%;
+            gap: 6px;
+        }
+
+        .signal-dot {
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background: #00D4AA;
+            animation: pulse 2s infinite;
+            box-shadow: 0 0 6px rgba(0, 212, 170, 0.6);
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.7; transform: scale(1.1); }
+        }
+
+        .status-text {
+            color: rgba(255, 255, 255, 0.95);
+            font-weight: 500;
+            font-size: 11px;
+            letter-spacing: 0.2px;
+        }
+
+        /* 展开状态：尺寸由原生窗口决定，CSS 只负责外观 */
+        .dynamic-island.expanded {
+            width: 100%;
+            height: 100%;
+            border-radius: 20px;
+            padding: 16px;
+            flex-direction: column;
+            align-items: stretch;
+            justify-content: flex-start;
+            cursor: default;
+            box-shadow: 
+                0 12px 48px rgba(0, 0, 0, 0.5),
+                0 6px 20px rgba(0, 0, 0, 0.4),
+                inset 0 1px 0 rgba(255, 255, 255, 0.2);
+        }
+        /* 收缩状态：撑满窗口的小尺寸 */
+        .dynamic-island:not(.expanded) {
+            width: 100%;
+            height: 100%;
+        }
+
+        .expanded-view {
+            display: none;
+            flex-direction: column;
+            width: 100%;
+            height: 100%;
+            -webkit-app-region: no-drag;
+        }
+
+        .dynamic-island.expanded .compact-view {
+            display: none;
+        }
+
+        .dynamic-island.expanded .expanded-view {
+            display: flex;
+        }
+
+        /* 标签栏 */
+        .tab-bar {
+            display: flex;
+            gap: 2px;
+            margin-bottom: 12px;
+            border-bottom: 0.5px solid rgba(255, 255, 255, 0.1);
+            padding-bottom: 8px;
+        }
+
+        .tab {
+            padding: 6px 10px;
+            background: transparent;
+            border: none;
+            color: rgba(255, 255, 255, 0.5);
+            font-size: 10px;
+            font-weight: 500;
+            cursor: pointer;
+            border-radius: 6px;
+            transition: all 0.2s ease;
+            letter-spacing: 0.1px;
+        }
+
+        .tab.active {
+            background: rgba(255, 255, 255, 0.12);
+            color: rgba(255, 255, 255, 0.9);
+        }
+
+        .tab:hover {
+            background: rgba(255, 255, 255, 0.08);
+            color: rgba(255, 255, 255, 0.8);
+        }
+
+        /* 内容区域 */
+        .content-area {
+            flex: 1;
+            overflow: hidden;
+        }
+
+        .tab-content {
+            display: none;
+            height: 100%;
+        }
+
+        .tab-content.active {
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 系统监控样式 */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        .stat-item {
+            background: rgba(255, 255, 255, 0.06);
+            border-radius: 8px;
+            padding: 8px;
+            border: 0.5px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .stat-label {
+            font-size: 8px;
+            color: rgba(255, 255, 255, 0.5);
+            margin-bottom: 2px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .stat-value {
+            font-size: 12px;
+            font-weight: 600;
+            color: rgba(255, 255, 255, 0.9);
+        }
+
+        .stat-bar {
+            width: 100%;
+            height: 2px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 1px;
+            margin-top: 4px;
+            overflow: hidden;
+        }
+
+        .stat-fill {
+            height: 100%;
+            border-radius: 1px;
+            transition: width 0.3s ease;
+        }
+
+        .stat-fill.cpu { background: linear-gradient(90deg, #00D4AA, #00B894); }
+        .stat-fill.memory { background: linear-gradient(90deg, #0984E3, #74B9FF); }
+        .stat-fill.network { background: linear-gradient(90deg, #FDCB6E, #F39C12); }
+        .stat-fill.disk { background: linear-gradient(90deg, #A29BFE, #6C5CE7); }
+
+        /* 媒体控制样式 */
+        .media-controls {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .media-info {
+            text-align: center;
+            padding: 10px;
+            background: rgba(255, 255, 255, 0.06);
+            border-radius: 8px;
+            border: 0.5px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .media-title {
+            font-size: 11px;
+            font-weight: 500;
+            color: rgba(255, 255, 255, 0.9);
+            margin-bottom: 2px;
+        }
+
+        .media-artist {
+            font-size: 9px;
+            color: rgba(255, 255, 255, 0.5);
+        }
+
+        .media-buttons {
+            display: flex;
+            justify-content: center;
+            gap: 12px;
+        }
+
+        .media-btn {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.08);
+            border: none;
+            color: rgba(255, 255, 255, 0.8);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+            font-size: 14px;
+        }
+
+        .media-btn:hover {
+            background: rgba(255, 255, 255, 0.15);
+            color: rgba(255, 255, 255, 0.9);
+            transform: scale(1.05);
+        }
+
+        /* 关闭按钮 */
+        .close-btn {
+            position: absolute;
+            top: 8px;
+            right: 8px;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.08);
+            border: none;
+            color: rgba(255, 255, 255, 0.6);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            transition: all 0.2s ease;
+        }
+
+        .close-btn:hover {
+            background: rgba(255, 255, 255, 0.15);
+            color: rgba(255, 255, 255, 0.9);
+        }
+
+        /* 视差效果 */
+        .dynamic-island.hovering {
+            transform: translateX(-50%) scale(1.02);
+            box-shadow: 
+                0 12px 40px rgba(0, 0, 0, 0.5),
+                0 6px 16px rgba(0, 0, 0, 0.4),
+                inset 0 1px 0 rgba(255, 255, 255, 0.2);
+        }
+
+        </style>
+</head>
+<body>
+    <div class="dynamic-island" id="dynamicIsland">
+        <!-- 紧凑视图 -->
+        <div class="compact-view">
+            <div class="signal-dot"></div>
+            <span class="status-text">TokenNet</span>
+        </div>
+        
+        <!-- 展开视图 -->
+        <div class="expanded-view">
+            <button class="close-btn" onclick="collapseIsland()">×</button>
+            
+            <!-- 标签栏 -->
+            <div class="tab-bar">
+                <button class="tab active" onclick="switchTab('stats')">Stats</button>
+                <button class="tab" onclick="switchTab('media')">Media</button>
+                <button class="tab" onclick="switchTab('timers')">Timers</button>
+                <button class="tab" onclick="switchTab('settings')">Settings</button>
+            </div>
+            
+            <!-- 内容区域 -->
+            <div class="content-area">
+                <!-- 系统监控 -->
+                <div class="tab-content active" id="stats-tab">
+                    <div class="stats-grid">
+                        <div class="stat-item">
+                            <div class="stat-label">CPU</div>
+                            <div class="stat-value" id="cpu-value">45%</div>
+                            <div class="stat-bar">
+                                <div class="stat-fill cpu" id="cpu-fill" style="width: 45%;"></div>
+                            </div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-label">Memory</div>
+                            <div class="stat-value" id="memory-value">62%</div>
+                            <div class="stat-bar">
+                                <div class="stat-fill memory" id="memory-fill" style="width: 62%;"></div>
+                            </div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-label">Network</div>
+                            <div class="stat-value" id="network-value">1.2MB/s</div>
+                            <div class="stat-bar">
+                                <div class="stat-fill network" id="network-fill" style="width: 30%;"></div>
+                            </div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-label">Disk</div>
+                            <div class="stat-value" id="disk-value">78%</div>
+                            <div class="stat-bar">
+                                <div class="stat-fill disk" id="disk-fill" style="width: 78%;"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 媒体控制 -->
+                <div class="tab-content" id="media-tab">
+                    <div class="media-controls">
+                        <div class="media-info">
+                            <div class="media-title">No Media Playing</div>
+                            <div class="media-artist">Connect a media app</div>
+                        </div>
+                        <div class="media-buttons">
+                            <button class="media-btn">⏮</button>
+                            <button class="media-btn">⏸</button>
+                            <button class="media-btn">⏭</button>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 计时器 -->
+                <div class="tab-content" id="timers-tab">
+                    <div style="text-align: center; color: rgba(255, 255, 255, 0.6); font-size: 12px; padding: 20px;">
+                        No active timers
+                    </div>
+                </div>
+                
+                <!-- 设置 -->
+                <div class="tab-content" id="settings-tab">
+                    <div style="text-align: center; color: rgba(255, 255, 255, 0.6); font-size: 12px; padding: 20px;">
+                        Settings panel
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let isExpanded = false;
+        let hoverTask = null;      // mirrors Atoll's hoverTask: Task
+        let collapseTask = null;   // mirrors Atoll's closeNotchWorkItem
+        let isHovering = false;
+        let currentTab = 'stats';
+
+        const HOVER_OPEN_DELAY  = 200;   // ms — Atoll uses minimumHoverDuration (~0.1-0.3s)
+        const HOVER_CLOSE_DELAY = 2500;  // ms — Atoll auto-closes after ~2-3s
+        const HOVER_RADIUS_X    = 110;   // px from island center horizontally
+        const HOVER_RADIUS_Y    = 36;    // px from island top vertically
+
+        const dynamicIsland = document.getElementById('dynamicIsland');
+
+        // ── Atoll-style: listen on document mousemove / mouseleave ──────────
+        // Throttled via rAF to avoid layout thrashing (getBoundingClientRect
+        // forces synchronous reflow on every call).
+        let _rafPending = false;
+        let _lastMouseX = -999, _lastMouseY = -999;
+        // Cache the island rect; only refresh when window resizes.
+        let _cachedRect = null;
+        function _refreshRect() { _cachedRect = dynamicIsland.getBoundingClientRect(); }
+        _refreshRect();
+        window.addEventListener('resize', _refreshRect);
+
+        document.addEventListener('mousemove', (e) => {
+            _lastMouseX = e.clientX;
+            _lastMouseY = e.clientY;
+            if (_rafPending) return;
+            _rafPending = true;
+            requestAnimationFrame(() => {
+                _rafPending = false;
+                const rect = _cachedRect || (_cachedRect = dynamicIsland.getBoundingClientRect());
+                const cx   = rect.left + rect.width  / 2;
+                const cy   = rect.top;
+                const dx   = Math.abs(_lastMouseX - cx);
+                const dy   = _lastMouseY - cy;
+                const inside = dx < HOVER_RADIUS_X && dy >= -8 && dy < HOVER_RADIUS_Y;
+                if (inside && !isHovering) {
+                    handleHoverEnter();
+                } else if (!inside && isHovering) {
+                    handleHoverLeave();
+                }
+            });
+        });
+
+        // Safety: treat window blur as leave
+        document.addEventListener('mouseleave', () => {
+            if (isHovering) handleHoverLeave();
+        });
+
+        function handleHoverEnter() {
+            if (hoverTask) { clearTimeout(hoverTask); hoverTask = null; }
+            if (collapseTask) { clearTimeout(collapseTask); collapseTask = null; }
+
+            isHovering = true;
+            dynamicIsland.classList.add('hovering');
+
+            if (!isExpanded) {
+                // Atoll: wait minimumHoverDuration, then open if still hovering
+                hoverTask = setTimeout(() => {
+                    hoverTask = null;
+                    if (isHovering && !isExpanded) expandIsland();
+                }, HOVER_OPEN_DELAY);
+            }
+        }
+
+        function handleHoverLeave() {
+            if (hoverTask) { clearTimeout(hoverTask); hoverTask = null; }
+
+            isHovering = false;
+            dynamicIsland.classList.remove('hovering');
+
+            // Atoll: schedule auto-close after a short grace period
+            if (isExpanded) {
+                if (collapseTask) clearTimeout(collapseTask);
+                collapseTask = setTimeout(() => {
+                    collapseTask = null;
+                    if (!isHovering) collapseIsland();
+                }, HOVER_CLOSE_DELAY);
+            }
+        }
+
+        // 点击展开/收缩
+        dynamicIsland.addEventListener('click', (e) => {
+            if (e.target.classList.contains('tab') || 
+                e.target.classList.contains('close-btn') || 
+                e.target.classList.contains('media-btn')) {
+                return;
+            }
+            
+            if (isExpanded) {
+                collapseIsland();
+            } else {
+                expandIsland();
+            }
+        });
+        
+        // ── 窗口 resize + reposition 统一入口 ──
+        // Monitor info is cached after first query to avoid repeated IPC roundtrips.
+        let _cachedScreenW = screen.width;
+        let _monitorCached = false;
+        async function _ensureMonitorCache() {
+            if (_monitorCached || !window.__TAURI__) return;
+            try {
+                const win = window.__TAURI__.window.appWindow;
+                const factor = await win.scaleFactor().catch(() => 1);
+                const monitor = await win.currentMonitor().catch(() => null);
+                if (monitor) _cachedScreenW = monitor.size.width / (monitor.scaleFactor || factor || 1);
+                _monitorCached = true;
+            } catch(e) {}
+        }
+        _ensureMonitorCache(); // warm cache eagerly on load
+
+        async function resizeWindow(w, h) {
+            if (window.__TAURI__) {
+                try {
+                    const { LogicalSize, LogicalPosition } = window.__TAURI__.window;
+                    const win = window.__TAURI__.window.appWindow;
+                    await _ensureMonitorCache();
+                    const x = Math.round((_cachedScreenW - w) / 2);
+                    const y = 10;
+                    // Batch size + position in parallel to reduce IPC round-trips
+                    await Promise.all([
+                        win.setSize(new LogicalSize(w, h)),
+                        win.setPosition(new LogicalPosition(x, y)),
+                    ]);
+                    // Invalidate cached rect after window resize
+                    _cachedRect = null;
+                    return;
+                } catch(e) {
+                    console.warn('[DynamicIsland] JS API failed, fallback to invoke:', e);
+                }
+                try {
+                    await window.__TAURI__.invoke('resize_island', { expanded: w > 200 });
+                } catch(e2) {
+                    console.warn('[DynamicIsland] resize_island also failed:', e2);
+                }
+            }
+        }
+
+        // 展开函数
+        async function expandIsland() {
+            if (isExpanded) return;
+            if (collapseTask) { clearTimeout(collapseTask); collapseTask = null; }
+            isExpanded = true;
+            dynamicIsland.classList.remove('hovering', 'collapsing');
+
+            // Resize window to expanded size first, then show content
+            await resizeWindow(340, 280);
+            dynamicIsland.classList.add('expanded');
+            console.log('[DynamicIsland] Expanded');
+        }
+        
+        // 收缩函数
+        async function collapseIsland() {
+            if (!isExpanded) return;
+            if (hoverTask) { clearTimeout(hoverTask); hoverTask = null; }
+            if (collapseTask) { clearTimeout(collapseTask); collapseTask = null; }
+            isExpanded = false;
+
+            // Hide expanded content first, then shrink window
+            dynamicIsland.classList.remove('expanded', 'collapsing', 'hovering');
+            await new Promise(r => requestAnimationFrame(r));
+            await resizeWindow(180, 28);
+            console.log('[DynamicIsland] Collapsed');
+        }
+        
+        // 标签切换
+        function switchTab(tabName) {
+            currentTab = tabName;
+            
+            // 更新标签状态
+            document.querySelectorAll('.tab').forEach(tab => {
+                tab.classList.remove('active');
+            });
+            event.target.classList.add('active');
+            
+            // 更新内容显示
+            document.querySelectorAll('.tab-content').forEach(content => {
+                content.classList.remove('active');
+            });
+            document.getElementById(tabName + '-tab').classList.add('active');
+            
+            console.log('[DynamicIsland] Switched to tab:', tabName);
+        }
+        
+        // 更新系统监控数据
+        // Note: get_system_stats runs `top -l 1` which blocks ~1s on macOS.
+        // Always use mock data in the island to keep UI responsive.
+        function updateStats() { updateMockStats(); }
+
+        function updateMockStats() {
+            const cpuUsage = Math.floor(Math.random() * 30) + 30;
+            const memoryUsage = Math.floor(Math.random() * 20) + 50;
+            const networkSpeed = (Math.random() * 2 + 0.5).toFixed(1);
+            const diskUsage = Math.floor(Math.random() * 10) + 70;
+            
+            document.getElementById('cpu-value').textContent = cpuUsage + '%';
+            document.getElementById('cpu-fill').style.width = cpuUsage + '%';
+            
+            document.getElementById('memory-value').textContent = memoryUsage + '%';
+            document.getElementById('memory-fill').style.width = memoryUsage + '%';
+            
+            document.getElementById('network-value').textContent = networkSpeed + 'MB/s';
+            document.getElementById('network-fill').style.width = (parseFloat(networkSpeed) * 15) + '%';
+            
+            document.getElementById('disk-value').textContent = diskUsage + '%';
+            document.getElementById('disk-fill').style.width = diskUsage + '%';
+        }
+        
+        // 定期更新数据（间隔拉长到 4s，降低主线程压力）
+        setInterval(updateStats, 4000);
+        
+        // 初始化
+        console.log('[DynamicIsland] Initialized with Atoll-style interactions');
+    </script>
+</body>
+</html>

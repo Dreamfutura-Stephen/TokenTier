@@ -1,0 +1,21 @@
+.DS_Store
+
+# Desktop app build artifacts
+desktop/src-tauri/target/
+desktop/island-swift/.build/
+*.dmg
+
+# Local development state, private settings and generated files
+.omx/
+.agents/
+.vscode/
+.impeccable.md
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+nohup.out
+*.backup
+*.corrupted
+backend/tokenloop

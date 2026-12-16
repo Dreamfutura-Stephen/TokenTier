@@ -1,0 +1,33 @@
+.report-guide {
+  margin:auto; width:min(600px,94vw); max-height:min(92vh,820px);
+  border:var(--line); border-radius:16px; color:var(--color-text);
+  background:var(--color-surface); padding:0; font-size:13px; line-height:1.6;
+  box-shadow:0 16px 72px #0003;
+}
+.report-guide[open] {display:flex;flex-direction:column}
+.report-guide::backdrop {background:rgba(8,8,12,.52)}
+.report-guide header,.report-guide footer,.report-guide ol,.guide-selects {display:flex;gap:12px;align-items:center}
+.report-guide header {padding:18px 24px 8px}
+.report-guide header h2 {font-size:17px}
+.report-guide header button {display:flex;color:var(--color-text-dim)}
+.report-guide ol {margin:0;padding:4px 24px 14px;font-size:12px;gap:22px;color:var(--color-text-dim);list-style:none;border-bottom:var(--line)}
+.report-guide li[aria-current] {color:var(--color-primary);font-weight:600}
+.guide-scroll {overflow:auto;overscroll-behavior:contain;padding:20px 24px;min-height:0}
+.report-guide p {margin:6px 0 15px;line-height:1.65}
+.report-guide .guide-privacy {display:flex;gap:9px;margin-top:0;background:color-mix(in srgb,var(--color-primary) 6%, transparent);padding:12px;border-radius:8px;color:var(--color-text)}
+.guide-privacy span {font-size:16px;color:var(--color-primary);margin-top:2px}
+.guide-selects label {min-width:0;flex:1}
+.report-guide select,.report-guide textarea {display:block;width:100%;margin-top:6px;background:var(--color-bg);color:var(--color-text);border:var(--line);border-radius:7px;padding:8px 10px;font:inherit}
+.report-guide select {min-height:36px}
+.report-guide fieldset {display:flex;flex-wrap:wrap;gap:6px 16px;border:none;margin:0;padding:0}
+.report-guide legend {padding-bottom:5px}
+.report-guide fieldset label {display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer}
+.report-guide input {accent-color:var(--color-primary)}
+.report-guide textarea {resize:vertical;user-select:text;cursor:text}
+.report-guide .guide-preview {height:clamp(160px,37vh,340px);font:12px/1.6 ui-monospace,monospace}
+.report-guide footer {justify-content:flex-end;flex-wrap:wrap;padding:14px 24px;border-top:var(--line)}
+.report-guide footer button,.report .guide-primary {display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 13px;border:var(--line);border-radius:7px;font-size:12px}
+.report .guide-primary {background:var(--color-primary);color:var(--color-on-primary);border-color:transparent;font-weight:600}
+.report .guide-primary span {font-size:16px}
+.report .guide-primary:enabled:hover {filter:brightness(.94)}
+.report-guide :focus-visible {outline:2px solid var(--color-primary);outline-offset:2px}

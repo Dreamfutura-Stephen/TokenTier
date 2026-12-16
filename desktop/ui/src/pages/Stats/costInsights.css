@@ -1,0 +1,11 @@
+.cost-insights { margin: 0 0 18px; padding-bottom: 12px; border-bottom: var(--line) }
+.cost-readings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr)); gap: 12px 18px; margin: 4px 0 10px; color: var(--color-text-dim); font-size: 12px }
+.cost-readings b { display: block; margin-top: 4px; color: var(--color-text); font-size: 18px; font-weight: 550; overflow-wrap: anywhere }
+.cost-readings small { font-size: 11px }
+.cost-insights details { margin: 6px 0 }
+.cost-insights summary { width: fit-content; cursor: pointer; color: var(--color-text-dim); font-size: 12px }
+.cost-insights summary:hover { color: var(--color-primary) }
+.cost-insights p { margin: 6px 0 10px; line-height: 1.65 }
+.report .cost-insights h2 { margin-top: 14px }
+.cost-insights .report-scroll { max-height: 248px }
+.cost-insights thead { position: sticky; top: 0; z-index: 1 }

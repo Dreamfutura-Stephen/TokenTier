@@ -1,0 +1,105 @@
+.log-page {
+  --edge: 1px solid var(--color-border);
+  --muted: var(--color-text-dim);
+  padding:24px clamp(22px,2.6vw,42px) 42px;
+  font-size:13px;
+  font-variant-numeric:tabular-nums;
+  container-type:inline-size;
+}
+.log-page .stats-hero {gap:12px; flex-wrap:wrap}
+.log-page h1 {margin-right:auto}
+.log-page select,.log-page .stats-date-control > button {
+  max-width: 100%; min-width:0; padding:0 12px; min-height:34px;
+  background:var(--color-surface); border:var(--edge); border-radius:7px;
+  font-size:13px; color:var(--color-text); cursor:pointer; font-weight:450;
+}
+.log-summary,.log-list {border:var(--edge); border-radius:12px; background:var(--color-surface)}
+.log-summary {position:relative; margin-bottom:22px}
+.log-summary dl {display:grid; grid-template-columns:1.3fr 1.3fr 1fr 1fr 1fr;padding:20px 0}
+.log-summary dl > div {padding:0 clamp(12px,1.6cqw,24px);overflow-wrap:anywhere}
+.log-summary dl > div + div {border-left:var(--edge)}
+.log-summary dt,.log-list small,.log-page td:last-child {color:var(--muted)}
+.log-summary dd {font-size:clamp(18px,2.2cqw,28px);font-weight:600;margin-top:6px}
+.log-page .log-toggle {
+  position:absolute; z-index:2; top:calc(100% - 12px); left:calc(50% - 12px); width:24px;
+  height:24px; font-size:17px; border:var(--edge); border-radius:50%;
+  background:var(--color-surface-high); color:var(--muted)
+}
+.log-chart {border-top:var(--edge);padding:14px 22px 18px}
+.log-chart h2,.log-dialog h2 {font-size:14px;font-weight:550}
+.log-chart .workbench-usage-chart {height:164px;min-height:0;grid-template-rows:1fr;font-size:12px;padding-top:20px}
+.log-chart .workbench-chart-legend {display:none}
+.log-chart .workbench-usage-chart .total {background:color-mix(in srgb,var(--color-primary) 76%,#64ae70)}
+.log-chart .workbench-bars-pair i {width:min(60%,33px)}
+.log-chart .workbench-bars-pair:hover {background-color:var(--color-surface-high)}
+.log-chart .workbench-empty-illustration {display:none}
+.log-tools,.log-options,.log-list footer,.log-dialog header {display:flex;align-items:center;gap:14px}
+.log-tools {padding:0 18px;gap:22px;flex-wrap:wrap;border-bottom:var(--edge)}
+.log-tools > button {font-size:14px;min-height:54px;color:var(--muted);border-bottom:2px solid transparent}
+.log-tools > button[aria-pressed=true] {color:var(--color-text);border-color:var(--color-primary);font-weight:600}
+.log-tools button span {font-size:12px; margin-left:4px;background:var(--color-surface-high);border-radius:5px;padding:2px 5px}
+.log-options {margin-left:auto;gap:8px;padding:8px 0;flex-wrap:wrap}
+.log-options select {max-width:176px; font-size:12px;min-height:30px}
+.log-scroll {overflow:auto}
+.log-list table {width:100%;border-collapse:collapse;white-space:nowrap;text-align:right}
+.log-list th,.log-list td {padding:12px 10px; max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.log-list :is(th,td):nth-child(-n+4) {text-align:left}
+.log-list :is(th,td):first-child {padding-left:18px}
+.log-list th {font-weight:500;font-size:12px;color:var(--muted)}
+.log-list tbody tr,.log-list footer {border-top:var(--edge)}
+.log-list tbody tr {cursor:pointer}
+.log-list tbody tr:is(:hover,:focus-within) {background:var(--color-surface-high)}
+.log-list tbody tr:hover button,.log-tools > button:hover,.log-dialog button:hover {color:var(--color-primary)}
+.log-list td button {text-align:left}
+.log-list td strong,.log-list td small {display:block}
+.log-list td:last-child span {font-size:16px;vertical-align:middle}
+.log-list footer {justify-content:flex-end; padding:10px 18px}
+.log-list footer button {width:28px; border:var(--edge); border-radius:6px; font-size:18px}
+.log-list footer button:disabled {opacity:.35}
+.log-empty {text-align:center;color:var(--muted);padding:48px}
+.log-dialog {
+  width:min(760px,90vw);max-height:84vh; margin:auto; padding:22px; color:var(--color-text);
+  background:var(--color-surface);border:var(--edge);border-radius:14px;overflow:auto
+}
+.log-dialog[open] {display:flex;flex-direction:column;gap:14px}
+.log-dialog::backdrop {background:#0009}
+.log-dialog header {justify-content:space-between}
+.log-dialog button {font-size:20px}
+.log-info,.log-dialog p,.log-messages time {color:var(--muted);font-size:12px;line-height:1.8;overflow-wrap:anywhere}
+.log-info b {color:var(--color-text)}
+.log-messages {overflow-y:auto;overscroll-behavior:contain;min-height:100px}
+.log-messages article {padding:14px 16px;border-top:var(--edge)}
+.log-messages article[data-focused=true] {background:color-mix(in srgb,var(--color-primary) 6%,transparent)}
+.log-messages article[data-focused=true] b {color:var(--color-primary)}
+.log-messages article > div {white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.7;margin-top:6px}
+@container (max-width:780px) {
+  .log-summary dl {grid-template-columns:1fr 1fr;row-gap:14px}
+  .log-summary dl > div:nth-child(odd) {border:0}
+  .log-tools {gap:8px}
+}
+
+.log-dialog .log-info button {font:inherit;color:var(--color-primary);cursor:pointer}
+@container (max-width:1000px) {
+  .log-list :is(th,td) {padding-inline:5px;font-size:12px}
+  .log-list :is(th,td):first-child {padding-left:12px}
+}
+.log-project + .log-project {border-top:var(--edge)}
+.log-project-title {
+  width:100%;display:grid;grid-template-columns:18px 22px minmax(0,1fr) auto auto auto;
+  gap:14px;align-items:center;padding:17px 18px;text-align:left;color:var(--muted);cursor:pointer
+}
+.log-project-title:hover,.log-project-title[aria-expanded=true] {background:var(--color-surface-high)}
+.log-project-title strong,.log-dialog h2,.log-list td small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.log-project-title strong {font-size:15px;font-weight:550;color:var(--color-text)}
+.log-project-title b {font-weight:500;min-width:112px;text-align:right;color:var(--color-text)}
+.log-project-title .material-symbols-outlined {font-size:19px}
+.log-project-title span:nth-child(2) {color:var(--color-primary)}
+.more-sessions {display:block;margin:14px auto;color:var(--color-primary);cursor:pointer}
+.log-dialog .message-navigation {display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:13px}
+.message-navigation b {margin-right:auto;font-weight:500}
+.log-dialog .message-navigation button {font-size:13px;color:var(--muted);cursor:pointer}
+.log-dialog .message-navigation button:hover {color:var(--color-primary)}
+.log-dialog[open]:has(.log-messages) {width:min(920px,92vw);height:86vh;max-height:90vh}
+.log-dialog .log-messages {flex:1}
+
+.log-page .media-help {color:var(--muted); margin:0 0 14px; line-height:1.6}

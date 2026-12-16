@@ -1,0 +1,124 @@
+.stats-shell.report {
+  --line: 1px solid var(--color-border);
+  padding: 20px clamp(20px, 2.3vw, 36px) 38px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.report .stats-hero { margin-bottom: 12px; flex-wrap: wrap; gap: 8px }
+.report .stats-hero h1 { margin-right: auto; font-weight: 600 }
+.report .stats-date-control { gap: 8px }
+.report .report-control, .report .stats-date-control > button, .report select {
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: var(--line);
+  border-radius: 7px;
+  padding: 0 10px;
+  min-width: 0;
+  min-height: 32px;
+  font-size: 12px;
+  font-weight: 450;
+  cursor: pointer;
+}
+.report .report-control { display: inline-flex; align-items: center; gap: 5px }
+.report .report-control span { font-size: 17px }
+.report .report-control[aria-expanded=true], .report .report-control:enabled:hover { color: var(--color-primary) }
+.report button:disabled { opacity: .45; cursor: default }
+.report .fee-filters { margin: 20px 0 8px }
+.report .fee-filters select { max-width: 200px }
+.report .fee-filters button { color: var(--color-text-dim); margin-left: auto }
+.report-tabs { display: flex; gap: 26px; align-items: center; border-bottom: var(--line); flex-wrap: wrap }
+.report-tabs button { padding: 11px 0; color: var(--color-text-dim); font-size: 14px; border-bottom: 2px solid transparent }
+.report-tabs button[aria-pressed=true] { color: var(--color-text); border-color: var(--color-primary); font-weight: 600 }
+.report .report-link { margin-left: auto; font-size: 12px; color: var(--color-text-dim) }
+.report :is(.fee-filters,.report-tabs,th) button:enabled:hover, .report .report-link:enabled:hover { color: var(--color-primary) }
+.report dl { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 18px; padding: 22px 0; margin: 0 }
+.report dt, .report p, .report-times { color: var(--color-text-dim) }
+.report dt { font-size: 13px }
+.report dd { margin: 4px 0 0; font-size: clamp(20px, 2.55cqw, 29px); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; letter-spacing: -.025em }
+.report-charts { margin-bottom: 17px; padding: 16px 18px; border: var(--line); border-radius: 10px; background: var(--color-surface) }
+.report-charts section { min-width: 0; display: flex; flex-direction: column }
+.report h2, .report .overview-trend .overview-trend-head h2 { font-size: 15px; font-weight: 600; line-height: 32px; margin: 0 auto 0 0 }
+.report-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.report-line select { max-width: 35%; min-height: 29px }
+.report .workbench-usage-chart {
+  --input-fill: var(--color-primary);
+  --output-fill: var(--color-sage);
+  min-height: 206px;
+  font-size: 12px;
+  padding-top: 23px;
+}
+.report .workbench-bar-stage { grid-auto-columns: minmax(15px,1fr) }
+.report .workbench-bar-group { grid-template-columns: minmax(0, 1fr) }
+.report .workbench-bar-group > span { overflow: visible; font-size: 11px; justify-self: center }
+.report .workbench-usage-chart:not(.is-monthly) .workbench-bar-stage:has(:nth-child(9)) .workbench-bar-group:not(:nth-child(5n+3)) > span { visibility: hidden }
+.report .workbench-bars-pair { gap: 2px }
+.report .workbench-usage-chart.is-monthly .workbench-bar-group > span { max-width: 100%; overflow: hidden }
+.report .workbench-chart-legend { gap: 20px }
+.report .workbench-chart-legend i { width: 9px; height: 9px; border-radius: 2px }
+.report .workbench-usage-chart .total { background: var(--color-primary) }
+.report .workbench-bars-pair .total { width: min(62%, 26px) }
+.report .workbench-chart-tooltip { z-index: 5 }
+.report .workbench-empty-illustration { display: none }
+.report .workbench-empty-state { margin: auto }
+.report-charts.is-activity { display: grid; grid-template-columns: 1.6fr minmax(290px,1fr); gap: 32px }
+.report-times { display: grid; flex: 1; align-content: center; gap: 16px }
+.report-times > div { display: grid; grid-template-columns: auto 1fr auto 52px; gap: 9px; align-items: center; line-height: 24px }
+.report-times span:last-child { text-align: right }
+.report-times b { font-weight: 550; color: var(--color-text) }
+.report progress { display: block; width: 100%; height: 4px; border: 0; accent-color: var(--color-primary) }
+.report progress::-webkit-progress-bar { background: var(--color-border); border-radius: 2px }
+.report progress::-webkit-progress-value { background: var(--color-primary); border-radius: 2px }
+.report-scroll { overflow: auto; margin: 10px 0 }
+.report table { width: 100%; border-collapse: collapse; text-align: right; min-width: 630px }
+.report :is(th,td) { padding: 12px 10px; border-bottom: var(--line); font-weight: 400 }
+.report th:first-child { text-align: left; max-width: 220px; overflow-wrap: anywhere }
+.report th button { text-align: left; font-weight: 500 }
+.report thead { color: var(--color-text-dim); font-size: 12px; background: var(--color-surface) }
+.report tbody tr:hover { background: var(--color-surface) }
+.report p { font-size: 12px }
+.report .report-empty { text-align: center; padding: 100px 0 }
+@container (max-width: 705px) {
+  .report-charts.is-activity { grid-template-columns: minmax(0, 1fr) }
+  .report .stats-date-button { display: none }
+  .report .stats-hero { gap: 6px }
+  .report dl { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(110px,1fr)); gap: 14px }
+  .report-tabs { gap: 0 16px }
+}
+@container (min-width:706px) {
+  .report-charts.is-activity:has(.usage-calendar.is-compact) {grid-template-columns:minmax(270px, 36%) minmax(290px, 1fr)}
+}
+.report .price-info { font-size: 12px; line-height: 1.65; margin-top: 12px; color: var(--color-text-dim) }
+.price-info summary,.log-info summary { cursor: pointer; width: fit-content }
+.price-info summary:hover,.log-info summary:hover { color: var(--color-primary) }
+.price-info-body { padding: 14px 16px; margin-top: 8px; background: var(--color-surface); border: var(--line); border-radius: 9px }
+.price-info-body :is(strong,b) { color: var(--color-text); font-weight: 550 }
+.price-info-body p { margin: 4px 0 12px }
+.price-toolbar, .price-types, .price-search { display: flex; align-items: center }
+.price-toolbar { flex-wrap: wrap; gap: 10px; margin-bottom: 12px }
+.price-types { background: var(--color-bg); border-radius: 8px; padding: 3px; gap: 2px }
+.price-types button { border-radius: 6px; padding: 4px 10px; color: inherit; cursor: pointer }
+.price-types button[aria-pressed=true] { color: var(--color-text); background: var(--color-surface-top); font-weight: 550 }
+.price-search { min-height: 32px; gap: 6px; padding: 0 9px; border-radius: 7px; border: var(--line) }
+.price-search:focus-within { border-color: var(--color-primary) }
+.price-search .material-symbols-outlined { font-size: 16px }
+.price-search input { width: clamp(128px, 16cqw, 220px); color: var(--color-text); outline: none; background: none }
+.price-count { margin-left: auto }
+.report .price-update { color: var(--color-primary); border-color: color-mix(in srgb, currentColor 30%, transparent) }
+.report .price-update:enabled:hover { background: color-mix(in srgb, currentColor 8%, transparent) }
+.price-feedback:not(:empty) { margin: 0 0 10px }
+.price-feedback span { color: color-mix(in srgb, var(--color-error) 50%, var(--color-text)) }
+.price-scroll { overflow: auto; max-height: clamp(230px, 35.3vh, 390px); border-block: var(--line) }
+.price-scroll table { border-collapse: separate; border-spacing: 0; color: var(--color-text) }
+.price-scroll :is(th,td) { padding: 7px 10px; white-space: nowrap }
+.price-scroll thead th { position: sticky; top: 0; background: var(--color-surface-high); z-index: 1 }
+.price-scroll thead th:is(:nth-child(2),:nth-child(3)), .price-scroll td[rowspan], .price-scroll .price-spec { text-align: left }
+.price-scroll tbody th { font-weight: 550; white-space: normal; min-width: 132px }
+.price-scroll tbody:hover { background: color-mix(in srgb, var(--color-text) 3%, transparent) }
+.price-scroll tbody:last-child tr:last-child > *, .price-scroll tbody:last-child [rowspan] { border-bottom: none }
+.price-scroll small { display: block; color: var(--color-text-dim); font-size: 11px }
+.price-scroll em { color: var(--color-text-dim); font-style: normal; font-size: 11px }
+.price-scroll .price-spec { color: var(--color-text-dim) }
+.price-scroll p { padding: 22px; text-align: center }
+.price-formula { margin-top: 10px }
+.price-formula summary { margin-bottom: 4px }

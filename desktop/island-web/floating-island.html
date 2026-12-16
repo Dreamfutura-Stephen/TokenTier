@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TokenTier Island</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    overflow: hidden;
+    -webkit-user-select: none;
+    user-select: none;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  }
+
+  /* ── Island shape ── */
+  /* Mirrors IslandPanelShape: small top corners (6px), large bottom corners (20px) */
+  :root {
+    --top-r:    6px;
+    --bot-r:    20px;
+    --open-top-r:  10px;
+    --open-bot-r:  26px;
+    --pill-h:   34px;
+    --panel-w:  480px;
+    --panel-h:  360px;
+    --accent:   #d4ff00;
+  }
+
+  #island-wrap {
+    position: fixed;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: var(--panel-w);
+    height: var(--panel-h);
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  /* The visible panel — sits at the top of #island-wrap */
+  #island {
+    pointer-events: all;
+    width: var(--panel-w);
+    background: rgba(0,0,0,0.97);
+    /* NotchShape via clip-path — top concave arcs, bottom convex arcs */
+    /* Collapsed: top-r=6, bot-r=20, width=auto, height=34 */
+    overflow: hidden;
+    transition:
+      height 0.38s cubic-bezier(0.42, 0, 0.18, 1),
+      width  0.38s cubic-bezier(0.42, 0, 0.18, 1),
+      border-radius 0.38s cubic-bezier(0.42, 0, 0.18, 1),
+      transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1),
+      box-shadow 0.28s ease;
+    border-radius: var(--top-r) var(--top-r) var(--bot-r) var(--bot-r);
+    border: 0.5px solid rgba(255,255,255,0.06);
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5), 0 2px 8px rgba(0,0,0,0.4);
+    will-change: height, width, transform;
+  }
+
+  /* Collapsed state */
+  #island.collapsed {
+    height: var(--pill-h);
+    /* auto-width set via JS based on content */
+  }
+
+  /* Hover scale — compact only */
+  #island.collapsed:hover {
+    transform: scaleY(1.03);
+    transform-origin: top center;
+  }
+
+  /* Expanded state */
+  #island.expanded {
+    max-height: 346px;
+    width: var(--panel-w);
+    border-radius: var(--open-top-r) var(--open-top-r) var(--open-bot-r) var(--open-bot-r);
+    border-color: rgba(255,255,255,0.08);
+    box-shadow: 0 16px 48px rgba(0,0,0,0.7), 0 4px 16px rgba(0,0,0,0.5);
+  }
+
+  /* ── Drag handle (pill area) ── */
+  #drag-handle {
+    width: 100%;
+    height: var(--pill-h);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: grab;
+    flex-shrink: 0;
+  }
+  #drag-handle:active { cursor: grabbing; }
+
+  /* ── Compact pill content ── */
+  #pill-content {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 600;
+    color: rgba(255,255,255,0.92);
+    padding: 0 16px;
+    height: 100%;
+  }
+
+  .agent-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .agent-time { color: rgba(255,255,255,0.45); font-size: 11px; font-weight: 400; }
+  .agent-sep  {
+    width: 1px; height: 12px;
+    background: rgba(255,255,255,0.18);
+    margin: 0 10px;
+  }
+
+  /* Idle dot */
+  #idle-view {
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 16px; height: 100%;
+  }
+  .breathe {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: breathe 2.2s ease-in-out infinite;
+    flex-shrink: 0;
+  }
+  @keyframes breathe {
+    0%,100% { opacity: 1; box-shadow: 0 0 0 0 rgba(212,255,0,0.6); }
+    50%      { opacity: 0.6; box-shadow: 0 0 0 5px rgba(212,255,0,0); }
+  }
+  .idle-label { font-size: 13px; font-weight: 600; color: rgba(255,255,255,0.88); }
+
+  /* ── Expanded content ── */
+  #expanded-content {
+    display: none;
+    flex-direction: column;
+    flex: 1;
+    overflow: hidden;
+  }
+  #island.expanded #drag-handle { display: none; }
+  #island.expanded #expanded-content { display: flex; max-height: 344px; }
+
+  /* Header bar */
+  #header {
+    display: flex;
+    align-items: center;
+    padding: 8px 14px;
+    gap: 8px;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    flex-shrink: 0;
+  }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  .status-label { font-size: 11px; font-weight: 600; color: rgba(255,255,255,0.75); }
+  .sys-badge {
+    display: flex; align-items: center; gap: 4px;
+    background: rgba(255,255,255,0.07);
+    border-radius: 6px; padding: 3px 8px;
+    font-size: 11px; font-weight: 600;
+    color: rgba(255,255,255,0.8);
+  }
+  .sys-badge svg { width: 12px; height: 12px; opacity: 0.55; }
+  .header-spacer { flex: 1; }
+  .icon-btn {
+    width: 22px; height: 22px;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(255,255,255,0.07);
+    border-radius: 5px; cursor: pointer; border: none;
+    color: rgba(255,255,255,0.5); font-size: 11px;
+    transition: background 0.15s;
+  }
+  .icon-btn:hover { background: rgba(255,255,255,0.12); }
+
+  #expanded-content {
+    color: #f5f5f5;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    padding-bottom: 14px;
+  }
+  button { font: inherit; color: inherit; border: 0; background: transparent; cursor: pointer; }
+  button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+  [role=tablist] { display: flex; align-items: center; gap: 20px; padding: 0 18px; }
+  [role=tab] { padding: 10px 1px 8px; font-weight: 600; border-bottom: 2px solid transparent; color: #aaa; }
+  [role=tab][aria-selected=true] { color: var(--accent); border-color: currentColor; }
+  [role=tab]:hover { color: white; }
+  #stamp { margin-left: auto; font-size: 11px; color: #aaa; }
+  #refresh { color: var(--accent); font-size: 11px; padding: 5px 0; }
+  #refresh:disabled { color: #aaa; cursor: wait; }
+  .checking { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 62px; color: #ccc; }
+  .checking::before, #refresh:disabled::before {
+    content: ''; display: inline-block; width: 12px; height: 12px; border-radius: 50%;
+    border: 2px solid #444; border-top-color: var(--accent); animation: spin .8s linear infinite;
+  }
+  #refresh:disabled::before { width: 9px; height: 9px; margin-right: 4px; vertical-align: -2px; }
+  @keyframes spin { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) {
+    .checking::before, #refresh:disabled::before { animation: none; }
+  }
+  [role=tabpanel] { min-height: 0; overflow-y: auto; margin: 10px 12px 0; scrollbar-width: thin; }
+  .card { background: #101010; border-radius: 12px; padding: 12px 14px; }
+  .card + .card { margin-top: 8px; }
+  .row { display: flex; gap: 10px; align-items: center; }
+  .row strong { overflow-wrap: anywhere; }
+  .row em { font-style: normal; color: var(--accent); font-weight: 700; }
+  .row small { margin-left: auto; color: #aaa; font-size: 11px; }
+  .track { height: 5px; margin-top: 7px; border-radius: 3px; background: #292929; }
+  .track i { display: block; border-radius: inherit; height: 100%; }
+  .card .row + .row, .track + .row { margin-top: 10px; }
+  .detail { color: #bbb; font-size: 11px; }
+  .detail { min-height: 16px; margin-top: 6px; text-align: center; }
+  .row .active-label { color: var(--accent); }
+  .guide { color: #ccc; font-size: 12px; line-height: 1.6; margin-top: 6px; }
+  .guide code { color: white; -webkit-user-select: text; user-select: text; }
+  .guide button { color: var(--accent); }
+  summary { color: #ccc; cursor: pointer; }
+  summary:focus-visible { outline: 1px solid var(--accent); }
+  details .guide-row { border-top: 1px solid #262626; margin-top: 10px; padding-top: 10px; }
+  .metrics { display: flex; align-items: center; gap: 20px; }
+  .metrics span { display: block; color: #aaa; font-size: 11px; }
+  .metrics strong { font-size: 19px; }
+  .usage-note { margin-top: 3px; color: #ffb351; font-size: 11px; line-height: 15px; }
+  .usage-note + .bars { margin-top: 4px; }
+  .period { display: flex; margin-left: auto; padding: 3px; background: #1e1e1e; border-radius: 7px; }
+  .period button { font-size: 11px; padding: 4px 8px; color: #bbb; border-radius: 5px; }
+  .period [aria-pressed=true] { background: #383838; color: #fff; }
+  .usage-trend {
+    --series-0: var(--accent); --series-1: #d6a36e; --series-2: #82b8a3;
+    --series-3: #cf91aa; --series-4: #a395c6; --series-5: #8c8c95; --series-lightness: 68%;
+  }
+  .bars { display: flex; margin: 8px 0 4px; height: 60px; border-bottom: 1px solid #373737;
+    background: repeating-linear-gradient(to bottom, #272727 0px 1px, transparent 1px 33.33%); }
+  .bar { display: flex; align-items: flex-end; justify-content: center; flex: 1; }
+  .bar span { display: flex; flex-direction: column-reverse; overflow: hidden; opacity: .82;
+    width: 68%; max-width: 26px; border-radius: 3px 3px 0 0; }
+  .bar i { flex-basis: 0; min-height: 1px; }
+  .bar.active { background: #292929; }
+  .bar.active span { opacity: 1; }
+  .bar:focus-visible { outline: 1px solid white; }
+  .model-list { margin-top: 4px; max-height: 133px; overflow-y: auto; scrollbar-width: thin; }
+  .model-list table { width: 100%; font-size: 11px; text-align: right; border-collapse: collapse; }
+  .model-list th { color: #aaa; font-weight: 400; position: sticky; top: 0; z-index: 1; background: #101010; }
+  .model-list th:nth-child(2) { min-width: 65px; }
+  .model-list th:nth-child(3) { min-width: 102px; }
+  .model-list th:nth-child(4) { min-width: 54px; }
+  .model-list :is(th,td) { height: 19px; padding-left: 10px; white-space: nowrap; }
+  .model-list :is(th,td):first-child { text-align: left; padding-left: 0; width: 100%; max-width: 0;
+    overflow: hidden; text-overflow: ellipsis; }
+  .model-list i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+  .model-list td:nth-child(even) { color: #bbb; }
+  .model-list .inactive { opacity: .52; }
+  .axis { display: flex; justify-content: space-between; color: #aaa; font-size: 10px; }
+  .usage-calendar { border-top: 1px solid #292929; margin-top: 9px; padding-top: 9px; }
+  .legend { margin-left: auto; display: flex; align-items: center; gap: 4px; color: #aaa; font-size: 10px; }
+  .calendar { display: grid; margin-top: 6px; gap: 3px; align-items: center; font-size: 10px; color: #aaa; }
+  .cell { display: block; width: 100%; aspect-ratio: 1; border-radius: 3px; background: #292929; }
+  .cell[data-level="1"] { background: #49532a; }
+  .cell[data-level="2"] { background: #738828; }
+  .cell[data-level="3"] { background: #9fc526; }
+  .cell[data-level="4"] { background: var(--accent); }
+  .legend .cell { width: 10px; }
+  .calendar .cell:hover { outline: 1px solid white; }
+  .calendar .month { white-space: nowrap; }
+  .calendar .month:last-of-type { justify-self: end; }
+
+  /* The Windows flyout uses the whole notification-area window, without a draggable pill. */
+  #dashboard { display: none; }
+  .tray { --panel-w: 100vw; --panel-h: 100vh; }
+  .tray #island.expanded {
+    height: 100%; max-height: none; border-radius: 14px; transition: none;
+    box-shadow: none; background: #101012; border: 1px solid #363639;
+  }
+  .tray #island.expanded #expanded-content {
+    display: grid; grid-template-columns: auto minmax(0,1fr) 28px 28px;
+    grid-template-rows: 46px minmax(0,1fr); align-items: center; gap: 0 6px;
+    height: 100%; max-height: none; padding: 0 10px 10px;
+  }
+  .tray #header { display: contents; }
+  .tray #header :is(.sys-badge,.status-dot,.status-label,.header-spacer) { display: none; }
+  .tray #dashboard { display: flex; align-items: center; gap: 4px; margin: 0 9px 0 6px; font-size: 14px; font-weight: 650; }
+  .tray #dashboard svg { width: 14px; color: #a5a5ad; }
+  .tray #dashboard:hover svg { color: var(--accent); }
+  .tray .icon-btn { width: 28px; height: 28px; border-radius: 6px; color: #ccc; }
+  .tray [role=tablist] { grid-area: 1 / 2; font-size: 13px; gap: 12px; padding: 0 6px 0 0; }
+  .tray [role=tab] { padding: 7px 3px; }
+  .tray #content { grid-area: 2 / 1 / 3 / -1; align-self: stretch; margin: 0; }
+  .tray #content:focus-visible { outline-offset: -2px; }
+  .tray .card:only-child:has(.empty, .checking) { height: 100%; min-height: 165px; }
+  .tray .checking { height: 100%; }
+  .tray .empty { display: grid; justify-items: center; align-content: center; text-align: center; height: 100%; }
+  .tray .empty strong { font-size: 15px; }
+  .tray .empty p { margin: 8px 0 16px; color: #aaa; line-height: 1.6; }
+  .tray .empty button { color: var(--accent); padding: 7px 12px; border-radius: 6px; background: #2d321d; }
+  @media (max-width: 408px) {
+    .tray #stamp { display: none; }
+    .tray #refresh { margin-left: auto; }
+  }
+  @media (max-width: 336px) {
+    .tray #dashboard { font-size: 0; margin-right: 3px; }
+    .tray .metrics { flex-wrap: wrap; }
+  }
+  .tray .card, .tray .model-list th { background: #1b1b1e; }
+  .tray .track, .tray .cell[data-level="0"] { background: #343437; }
+  .tray .track { height: 6px; }
+  .tray #content[aria-labelledby="quota"] .card { padding: 15px 16px; }
+  .tray .row:first-child strong { font-size: 13px; }
+  .tray .period { background: #28282c; }
+  .tray .period [aria-pressed=true] { background: #444449; }
+  .tray .metrics { gap: 14px; }
+  .tray .model-list th:nth-child(3) { min-width: 80px; }
+  .tray .model-list th:nth-child(4) { min-width: 46px; }
+  .tray .model-list :is(th,td) { padding-left: 6px; }
+  .tray .model-list :is(th,td):first-child { padding-left: 0; }
+  .tray .guide-row, .tray .usage-calendar { border-color: #333337; }
+  .tray .calendar { gap: 2px; }
+  .tray .usage-calendar { margin-top: 7px; padding-top: 7px; }
+  .tray .detail { margin-top: 4px; min-height: 14px; }
+  .icon-btn svg { width: 15px; height: 15px; }
+</style>
+</head>
+<body>
+
+<div id="island-wrap">
+  <div id="island" class="collapsed">
+
+    <!-- Drag handle = pill area -->
+    <div id="drag-handle">
+      <!-- Idle state -->
+      <div id="idle-view">
+        <div class="breathe"></div>
+        <span class="idle-label">TokenTier</span>
+      </div>
+      <!-- Agent marquee (hidden when no agents) -->
+      <div id="pill-content" style="display:none"></div>
+    </div>
+
+    <!-- Expanded body (hidden when collapsed) -->
+    <div id="expanded-content">
+      <div id="header">
+        <button id="dashboard" title="打开看板" aria-label="打开看板">
+          TokenTier
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 12 12 4M4 4h8v8"/></svg>
+        </button>
+        <div class="status-dot"></div>
+        <span class="status-label">网关 · —</span>
+        <div class="sys-badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+          <span id="cpu-pct">--</span>
+        </div>
+        <div class="sys-badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 9V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4"/><rect x="2" y="9" width="20" height="12" rx="2"/></svg>
+          <span id="mem-pct">--</span>
+        </div>
+        <div class="header-spacer"></div>
+        <button class="icon-btn" id="settings" title="设置" aria-label="设置">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+            <path d="m10 2-.6 2.5-2.5 1.4-2.5-.7-2.1 3.6 1.9 1.8v2.8l-1.9 1.8 2.1 3.6 2.5-.7 2.5 1.4L10 22h4l.6-2.5 2.5-1.4 2.5.7 2.1-3.6-1.9-1.8v-2.8l1.9-1.8-2.1-3.6-2.5.7-2.5-1.4L14 2z"/><circle cx="12" cy="12" r="3.3"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="close-btn" title="关闭" aria-label="关闭">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m3 3 10 10M3 13 13 3"/></svg>
+        </button>
+      </div>
+      <nav role="tablist" aria-label="用量概览">
+        <button role="tab" id="quota" aria-selected="true" aria-controls="content">额度</button>
+        <button role="tab" id="usage" aria-selected="false" aria-controls="content">用量</button>
+        <span id="stamp"></span>
+        <button id="refresh" hidden>重新检测</button>
+      </nav>
+      <div id="content" role="tabpanel" aria-labelledby="quota" tabindex="0"></div>
+    </div>
+
+  </div>
+</div>
+
+<script type="module">
+import { usageCalendar } from '/src/lib/usageCalendar.ts';
+import { modelColorOrder, seriesColor } from '/src/pages/Workbench/rankingData.ts';
+import { invoke } from '@tauri-apps/api/tauri';
+
+import { isWindowsPlatform } from '/src/lib/tauri.ts';
+
+const tray = isWindowsPlatform();
+document.documentElement.classList.toggle('tray', tray);
+const island = document.getElementById("island");
+const closeBtn = document.getElementById("close-btn");
+const pill = document.getElementById("pill-content");
+const idle = document.getElementById("idle-view");
+const panel = document.getElementById("content");
+const tabs = [...document.querySelectorAll('[role="tab"]')];
+const stamp = document.getElementById("stamp");
+const refresh = document.getElementById("refresh");
+let isExpanded = false;
+let hoverTimer = null, collapseTimer = null;
+let agents = [], balances = [], quota = {}, usage = {};
+let activeAgentIds, showOthers = false, lastQuotaHTML = '';
+let selected = "quota", period = 1, renderedDay = "";
+let quotaFailed = false;
+
+const pad = value => String(value).padStart(2, "0");
+const dayKey = date => [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join("-");
+const clock = date => pad(date.getHours()) + ":" + pad(date.getMinutes());
+const updated = seconds => seconds ? "更新于 " + clock(new Date(seconds * 1000)) : "";
+const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 2 });
+const escapeText = text => String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+function freshQuota(now, checked = quota.checked) {
+  return checked > 0 && now >= checked && now - checked <= 240;
+}
+
+function freshWindows(now, rows, checked) {
+  if (!freshQuota(now, checked)) return [];
+  return (rows ?? []).filter(w => Number.isSafeInteger(w.minutes) && w.minutes > 0 &&
+    Number.isFinite(w.remaining) && w.remaining >= 0 && w.remaining <= 100 &&
+    (w.reset == null || (Number.isSafeInteger(w.reset) && w.reset > now && w.reset <= 8640000000000)));
+}
+
+function duration(minutes) {
+  if (minutes === 10080) return '周额度';
+  if (minutes === 1440) return '日额度';
+  return minutes % 60 === 0 ? minutes / 60 + ' 小时' : minutes + ' 分钟';
+}
+
+function meter(name, remaining, limit, unit, reset) {
+  const percent = limit > 0 ? Math.max(0, Math.min(100, 100 * remaining / limit)) : null;
+  const color = percent == null || percent > 25 ? 'var(--accent)' : percent > 10 ? '#ffb351' : '#ff716c';
+  const value = remaining.toLocaleString('zh-CN', { maximumFractionDigits: 6 });
+  const when = reset && new Date(reset * 1000);
+  const right = when ? '重置 ' + (when.getMonth() + 1) + '月' + when.getDate() + '日 ' + clock(when)
+    : unit !== '%' && limit > 0 ? '共 ' + limit.toLocaleString() : '';
+  return '<div class="row"><strong>' + escapeText(name) + '</strong><em style="color:' + color + '">剩余 ' +
+    value + (unit === '%' ? '%' : ' ' + escapeText(unit)) + '</em><small>' + right + '</small></div>' +
+    (percent == null ? '' : '<div class="track"><i style="background:' + color + ';width:' + percent + '%"></i></div>');
+}
+
+const units = { tokens: 'Token', requests: '次', credits: '积分', balance: '余额' };
+
+function agentId(agent) {
+  const id = (agent.agentType || agent.shortName || agent.name || '').toLowerCase().replace(/ agent$/, '').replaceAll(' ', '_');
+  if (id === 'codex_desktop') return 'codex';
+  if (['claudecode', 'claudecode_desktop', 'claude_code'].includes(id)) return 'claude';
+  return id === 'hermes_desktop' ? 'hermes_agent' : id;
+}
+
+// Local accounts and gateway plans can have different limits. Never merge their values.
+function quotaRows(now) {
+  const active = activeAgentIds ?? agents.filter(a => a.status === 'Running').map(agentId);
+  const rows = [];
+  const installed = new Map((quota.installed ?? []).map(tool => [tool.id, tool]));
+  const fresh = freshQuota(now);
+  const codexChecked = quota.checked || quota.codexChecked;
+  const codexWindows = freshWindows(now, quota.windows, codexChecked);
+  const codexPlan = freshQuota(now, codexChecked) ? quota.plan : undefined;
+  if ((codexPlan || codexWindows.length) && !installed.has('codex')) installed.set('codex', { name: 'Codex' });
+  for (const [id, tool] of installed) {
+    // The top-level windows are exclusively Codex, even if other tools have no readings.
+    const local = freshWindows(now, tool.windows ?? []);
+    const windows = id === 'codex' && !local.length ? codexWindows : local;
+    const plan = id === 'codex' && codexPlan ? codexPlan : fresh ? tool.plan : undefined;
+    rows.push({ id, name: tool.name, plan, issue: fresh ? tool.issue : undefined, limits: windows.map(w => ({
+      label: duration(w.minutes), remaining: w.remaining, limit: 100, unit: '%', reset: w.reset,
+    })) });
+  }
+  for (const agent of agents) {
+    const id = agentId(agent);
+    const limits = [
+      ['日额度', agent.dailyLimit, agent.dailyUsed, agent.dailyResetAt],
+      ['周额度', agent.weeklyLimit, agent.weeklyUsed, agent.weeklyResetAt],
+    ].filter(([,limit,used,reset]) => limit > 0 && used >= 0 && !(Date.parse(reset) / 1000 <= now))
+      .map(([label,limit,used,reset]) => ({
+        label, remaining: Math.max(0, limit - used), limit,
+        unit: units[agent.quotaUnit] ?? agent.quotaUnit, reset: Date.parse(reset) / 1000,
+      }));
+    if (!limits.length && (!active.includes(id) || rows.some(r => r.id === id))) continue;
+    rows.push({ id, name: agent.name, plan: agent.plan, limits, agent });
+  }
+  // Recent calls may arrive before installation discovery finishes.
+  for (const id of active) {
+    const name = { codex: 'Codex', minimax: 'MiniMax Code', claude: 'Claude', dsh: 'DeepSeek Harness' }[id];
+    if (name && !rows.some(row => row.id === id)) rows.push({ id, name, limits: [] });
+  }
+  for (const row of rows) row.rank = active.indexOf(row.id);
+  // Preserve order within each source; a valid quota takes precedence over a guide for the same tool.
+  const order = row => row.rank < 0 ? Infinity : row.rank;
+  return rows.filter(row => row.limits.length || row.plan || !rows.some(other => other.id === row.id && other.limits.length))
+    .sort((a, b) => order(a) - order(b) || Number(!!b.limits.length) - Number(!!a.limits.length));
+}
+
+function guideFor(id, issue) {
+  switch (id) {
+    case 'codex': return '暂未获取额度。可在 Codex CLI 输入 <code>/status</code> 查看，或点击「重新检测」。';
+    case 'mmx': return '暂未获取额度。可在终端运行 <code>mmx quota show</code> 查看，或点击「重新检测」。';
+    case 'workbuddy': return '暂不支持自动同步积分。请点击头像 → 设置 → 套餐与积分。';
+    case 'minimax': {
+      const reason = {
+        client: '未找到可用的 mcode 或 Node.js。',
+        login: '请登录 MiniMax Code 后重新检测。',
+        incompatible: '当前 mcode 版本不兼容。',
+        network: '额度服务暂时无法连接，请稍后重试。',
+        failed: '读取额度失败，请重新检测。',
+        noLimit: '套餐未返回可显示的限额。',
+      }[issue] ?? '暂未获取额度。';
+      return reason + '可在「设置 → 用量与模型」中查看。';
+    }
+    case 'codebuddy': return '登录 CodeBuddy 官网，点击头像 → 个人主页 → 套餐与用量。';
+    case 'claude': return '在 Claude Code 会话中输入 <code>/usage</code>，查看套餐使用情况。';
+    default: return '登录智能体官网，在账户中查看套餐用量。使用 API 时请前往' +
+      (window.__TAURI_IPC__ ? '<button data-provider>供应商配置 ↗</button>' : '供应商配置') + '。';
+  }
+}
+
+function quotaCard(row) {
+  const { id, name, limits, plan } = row;
+  const tag = row.rank < 0 ? '' : '<small class="active-label">最近活跃</small>';
+  const title = escapeText(name) + (plan ? ' · ' + escapeText(plan) : '');
+  let html = '<div class="row"><strong>' + title + '</strong>' + tag + '</div>';
+  html += limits.map(w => meter(w.label, w.remaining, w.limit, w.unit, w.reset)).join('');
+  if (limits.length) return html;
+  return html + '<p class="guide">' + guideFor(id, row.issue) + '</p>';
+}
+
+function renderQuota() {
+  const now = Math.floor(Date.now() / 1000);
+  const rows = quotaRows(now);
+  const loading = refresh.disabled || (!quota.checked && !quotaFailed);
+  panel.setAttribute('aria-busy', String(loading));
+  refresh.textContent = loading ? '检测中' : quotaFailed ? '重试' : '重新检测';
+  stamp.textContent = quotaFailed ? '更新失败' : rows.some(row => !row.agent && row.limits.length) ? updated(quota.checked || quota.codexChecked) : '';
+  const cards = [], others = [];
+  for (const row of rows) {
+    if ((loading || !quota.checked) && !row.limits.length) continue;
+    const content = quotaCard(row);
+    if (row.rank >= 0 || row.limits.length || row.plan) cards.push(content);
+    else others.push('<div class="guide-row">' + content + '</div>');
+  }
+  for (const row of balances) {
+    cards.push(meter(row.name, row.remaining, row.limit, units[row.unit] ?? row.unit));
+  }
+  if (others.length) {
+    const title = cards.length ? '其他智能体 · 查看额度指引' : '查看智能体额度指引';
+    cards.push('<details><summary>' + title + '（' + others.length + '）</summary>' +
+      '<p class="guide">部分智能体仅在应用运行时自动获取额度。若未同步，请查看下方指引。</p>' +
+      others.join('') + '</details>');
+  }
+  refresh.hidden = !window.__TAURI_IPC__ || (loading && (!cards.length || !refresh.disabled));
+  if (loading && (!cards.length || !refresh.disabled)) {
+    cards.push('<div class="checking" role="status">正在读取套餐与额度…</div>');
+  } else if (!cards.length) {
+    if (quotaFailed) cards.push('读取额度失败，请重试。');
+    else if (tray) cards.push('<div class="empty"><strong>暂未获取额度</strong>' +
+      '<p>打开并登录智能体后，点击「重新检测」。<br>使用 API 时，可在供应商配置中关联账号。</p>' +
+      '<button data-provider>供应商配置 ↗</button></div>');
+    else cards.push('先登录并使用智能体，然后重新检测额度。');
+  }
+  // Keep scroll position, text selection and keyboard focus on system-only frames.
+  const html = cards.map(content => '<section class="card">' + content + '</section>').join('');
+  if (lastQuotaHTML === html) return;
+  lastQuotaHTML = html;
+  panel.innerHTML = html;
+  const details = panel.querySelector('details');
+  if (details) {
+    details.open = showOthers;
+    details.ontoggle = () => { showOthers = details.open; };
+  }
+}
+
+function renderPill() {
+  const row = quotaRows(Math.floor(Date.now() / 1000))[0];
+  const items = [];
+  if (row && (row.rank >= 0 || row.limits.length)) {
+    const name = escapeText(row.agent?.shortName || row.name);
+    const hint = refresh.disabled || (!quota.checked && !quotaFailed) ? '正在读取额度…' : '展开查看额度指引';
+    if (!row.limits.length) items.push('<b>' + name + '</b> <span class="agent-time">' + hint + '</span>');
+    row.limits.slice(0, 2).forEach((w, i) => {
+      items.push('<b>' + (i ? '' : name + ' · ') + w.label + '</b> <span style="color:var(--accent)">剩 ' +
+        compact.format(w.remaining) + escapeText(w.unit) + '</span>');
+    });
+  }
+  idle.style.display = items.length ? 'none' : 'flex';
+  pill.style.display = items.length ? 'flex' : 'none';
+  pill.innerHTML = items.map(item => '<div class="agent-item">' + item + '</div>').join('<div class="agent-sep"></div>');
+  pill.style.width = 'max-content';
+  island.style.width = Math.min(480, Math.max(180, pill.scrollWidth + 12)) + 'px';
+}
+
+function addModel(rows, model, tokens, calls) {
+  const row = rows.get(model) ?? { model, totalTokens: 0, calls: 0 };
+  row.totalTokens += tokens;
+  row.calls += calls;
+  rows.set(model, row);
+}
+
+function usageSummary(buckets, today, models) {
+  const logs = [], days = new Map();
+  const point = label => ({ label, tokens: 0, calls: 0, models: new Map() });
+  const hours = Array.from({length: 24}, (_, hour) => point(pad(hour) + ':00'));
+  for (const [timestampSecs, totalTokens, calls] of buckets) {
+    const date = new Date(timestampSecs * 1000), key = dayKey(date);
+    const daily = days.get(key) ?? point(key.slice(5).replace('-', '/'));
+    daily.tokens += totalTokens;
+    daily.calls += calls;
+    days.set(key, daily);
+    if (key === today) {
+      const hour = hours[date.getHours()];
+      hour.tokens += totalTokens;
+      hour.calls += calls;
+    }
+    logs.push({ timestampSecs, totalTokens });
+  }
+  // The model bins only partition the counters above. Never add them to the heatmap or totals.
+  for (const [model, bins] of Object.entries(models ?? {})) {
+    for (const [stamp, tokens, calls] of bins) {
+      const date = new Date(stamp * 1000), key = dayKey(date);
+      if (!days.has(key)) continue;
+      addModel(days.get(key).models, model.trim(), tokens, calls);
+      if (key === today) addModel(hours[date.getHours()].models, model.trim(), tokens, calls);
+    }
+  }
+  return { days, hours, logs };
+}
+
+function modelTable(order) {
+  if (!order?.size) return '';
+  const rows = [...order].map(([name, index]) =>
+    '<tr><td><i style="background:' + seriesColor(index) + '"></i>' + escapeText(name || '未识别模型') +
+    '</td><td></td><td></td><td></td></tr>').join('');
+  const heading = order.size > 5 ? '模型 (' + order.size + ') ↕' : '模型';
+  return '<div class="model-list"><table><thead><tr><th>' + heading + '</th><th>调用次数</th><th>Token</th><th>占比</th></tr></thead>' +
+    '<tbody>' + rows + '</tbody></table></div>';
+}
+
+function trend(summary, today) {
+  const points = period === 1 ? summary.hours : Array.from({length: period}, (_, i) => {
+    const date = new Date(today + 'T12:00:00');
+    date.setDate(date.getDate() + i + 1 - period);
+    const iso = dayKey(date);
+    return summary.days.get(iso) ?? { label: iso.slice(5).replace('-', '/'), tokens: 0, calls: 0, models: new Map() };
+  });
+  const max = Math.max(1, ...points.map(p => p.tokens));
+  const tokens = points.reduce((n, p) => n + p.tokens, 0);
+  const calls = points.reduce((n, p) => n + p.calls, 0);
+  const models = new Map();
+  for (const point of points) {
+    for (const row of point.models.values()) addModel(models, row.model, row.totalTokens, row.calls);
+  }
+  const order = modelColorOrder([...models.values()]);
+  function bar(point, i) {
+    const height = point.tokens ? Math.max(2, 100 * point.tokens / max) : 0;
+    let layers = '';
+    for (const [name, index] of order) {
+      const value = point.models.get(name)?.totalTokens;
+      if (value) layers += '<i style="flex-grow:' + value + ';background:' + seriesColor(index) + '"></i>';
+    }
+    return '<div class="bar" data-index="' + i + '"' + (point.calls ? ' tabindex="0"' : '') + '>' +
+      '<span style="height:' + height + '%">' + (layers || '<i style="flex-grow:1;background:var(--accent)"></i>') + '</span></div>';
+  }
+  const labels = period === 1 ? [0,6,12,18,23] : period === 7 ? [0,2,4,6] : [0,7,14,21,29];
+  const note = usage.partial && !usage.failed && !usage.scanning
+    ? '<div class="usage-note">无权读取或无法解析的本地记录不计入统计</div>' : '';
+  const html = '<div class="metrics"><div><span>Token 用量</span><strong>' + compact.format(tokens) +
+    '</strong></div><div><span>调用次数</span><strong>' + calls.toLocaleString() +
+    '</strong></div><div class="period">' + [1,7,30].map(n =>
+      '<button data-days="' + n + '" aria-pressed="' + (period === n) + '">' + (n === 1 ? '今天' : n + ' 天') + '</button>'
+    ).join('') + '</div></div>' + note + '<div class="bars">' + points.map(bar).join('') +
+    '</div><div class="axis">' + labels.map(i => '<span>' + points[i].label + '</span>').join('') + '</div>';
+  return { html, points, order, total: { tokens, models },
+    tip: calls ? tokens.toLocaleString() + ' Token · ' + calls.toLocaleString() + ' 次调用' : '这段时间暂无调用' };
+}
+
+function heatmap(summary, today) {
+  const { days, weeks } = usageCalendar(summary.logs, today);
+  const points = days.map(d => ({label: d.iso, tokens: d.tokens, calls: summary.days.get(d.iso)?.calls ?? 0}));
+  function cell(level, index) {
+    return '<i class="cell" data-level="' + level + '"' + (index == null ? '' : ' data-index="' + index + '"') + '></i>';
+  }
+  let html = '<div class="row"><strong>使用热力图 · 近 6 个月</strong><div class="legend">少' +
+    [0,1,2,3,4].map(level => cell(level)).join('') + '多</div></div>' +
+    '<div class="calendar" style="grid-template-columns:22px repeat(' + weeks + ',minmax(0,1fr))"><span></span>';
+  for (let i = 0; i < weeks; i++) {
+    const first = days.slice(i * 7, i * 7 + 7).find(d => !d.outside && d.iso.endsWith('-01'));
+    html += '<div class="month">' + (first ? Number(first.iso.slice(5,7)) + '月' : '') + '</div>';
+  }
+  for (let row = 0; row < 7; row++) {
+    html += '<span>' + ['一','','三','','五','','日'][row] + '</span>';
+    for (let col = 0; col < weeks; col++) {
+      const i = col * 7 + row, d = days[i];
+      html += d && !d.outside ? cell(d.level, i) : '<i></i>';
+    }
+  }
+  return { html: html + '</div>', points, tip: '活跃 ' + points.filter(p => p.calls > 0).length + ' 天 · 移入查看每日用量' };
+}
+
+function renderChart(container, { html, points, tip, order, total }) {
+  container.innerHTML = html + '<div class="detail"></div>' + modelTable(order);
+  const detail = container.querySelector('.detail');
+  const rows = container.querySelectorAll('.model-list tbody tr');
+  rows.forEach(row => { row.cells[0].title = row.cells[0].textContent; });
+  // Keep ranks and the number of rows stable so the list can be read while scrolling.
+  function show(el, point, text) {
+    detail.textContent = text;
+    if (!rows.length) return;
+    container.querySelector('.bar.active')?.classList.remove('active');
+    el?.classList.add('active');
+    for (const [name, index] of order) {
+      const row = rows[index], item = point.models.get(name);
+      const percent = item && point.tokens ? item.totalTokens * 100 / point.tokens : null;
+      row.classList.toggle('inactive', !item);
+      row.cells[1].textContent = item?.calls.toLocaleString() ?? '—';
+      row.cells[2].textContent = item?.totalTokens.toLocaleString() ?? '—';
+      row.cells[3].textContent = percent == null ? '—' : percent > 0 && percent < .1 ? '<0.1%' : percent.toFixed(1) + '%';
+    }
+  }
+  const reset = () => show(null, total, tip);
+  reset();
+  container.onmouseleave = reset;
+  if (rows.length) container.querySelector('.metrics').onmouseenter = reset;
+  container.querySelectorAll('[data-index]').forEach(el => {
+    const p = points[el.dataset.index];
+    const text = p.label + ' · ' + p.tokens.toLocaleString() + ' Token · ' + p.calls.toLocaleString() + ' 次调用';
+    el.setAttribute('aria-label', text);
+    el.onmouseenter = el.onfocus = () => show(el, p, text);
+    el.onblur = reset;
+    if (!rows.length) el.onmouseleave = reset;
+  });
+}
+
+function renderTab() {
+  if (selected === "quota") return renderQuota();
+  refresh.hidden = true;
+  panel.removeAttribute('aria-busy');
+  lastQuotaHTML = '';
+  const today = dayKey(new Date());
+  renderedDay = today;
+  stamp.textContent = usage.failed ? '读取失败' : usage.scanning ? '统计中…' : updated(usage.checked);
+  if (!usage.checked || (usage.failed && !usage.buckets?.length)) {
+    panel.innerHTML = '<section class="card">' + (usage.failed ? '无法读取本机用量' : '正在读取本机用量…') + '</section>';
+    return;
+  }
+  const summary = usageSummary(usage.buckets ?? [], today, usage.models);
+  panel.innerHTML = '<section class="card"><div class="usage-trend"></div><div class="usage-calendar"></div></section>';
+  const chart = panel.querySelector('.usage-trend');
+  renderChart(chart, trend(summary, today));
+  renderChart(panel.querySelector('.usage-calendar'), heatmap(summary, today));
+  chart.onclick = event => {
+    const days = event.target.closest('[data-days]')?.dataset.days;
+    if (!days || Number(days) === period) return;
+    period = Number(days);
+    renderChart(chart, trend(summary, today));
+    chart.querySelector('[aria-pressed=true]').focus({ preventScroll: true });
+  };
+}
+
+function acceptQuota(next) {
+  if (next.checked > (quota.checked ?? 0)) quotaFailed = false;
+  quota = next;
+}
+
+function applySnapshot(snapshot) {
+  if (!snapshot) return;
+  if (!tray && snapshot.system) {
+    const { cpuPct, memPct, networkOk } = snapshot.system;
+    document.getElementById('cpu-pct').textContent = Math.round(cpuPct) + '%';
+    document.getElementById('mem-pct').textContent = Math.round(memPct) + '%';
+    document.querySelector('.status-label').textContent = networkOk ? '网关 · 已连接' : '网关 · 离线';
+    document.querySelector('.status-dot').style.background = networkOk ? 'var(--accent)' : '#ff716c';
+  }
+  if (snapshot.agents) agents = snapshot.agents;
+  if (snapshot.balances) balances = snapshot.balances;
+  if (snapshot.activeAgentIds) activeAgentIds = snapshot.activeAgentIds;
+  if (snapshot.quota) acceptQuota(snapshot.quota);
+  const changed = snapshot.usage && ['checked', 'partial', 'scanning', 'failed'].some(key => snapshot.usage[key] !== usage[key]);
+  if (snapshot.usage) usage = snapshot.usage;
+  if (!isExpanded) renderPill();
+  else if (selected === 'quota' || changed || renderedDay !== dayKey(new Date())) renderTab();
+}
+
+function revealQuota() {
+  if (!isExpanded) return renderPill();
+  if (selected !== 'quota') return;
+  renderQuota();
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const bar of panel.querySelectorAll('.track i')) {
+    bar.animate([{ transform: 'scaleX(0)', transformOrigin: 'left' },
+      { transform: 'scaleX(1)', transformOrigin: 'left' }], { duration: 250, easing: 'ease-out' });
+  }
+}
+
+async function refreshQuota() {
+  if (refresh.disabled) return;
+  refresh.disabled = true;
+  quotaFailed = false;
+  if (isExpanded && selected === 'quota') renderQuota();
+  try {
+    await invoke('refresh_local_quota');
+    const latest = (await invoke('get_local_channels')).quota;
+    if (!latest?.checked) throw new Error('No quota snapshot');
+    quota = latest;
+  } catch {
+    quotaFailed = true;
+  } finally {
+    refresh.disabled = false;
+    revealQuota();
+  }
+}
+
+function openQuota() {
+  if (refresh.disabled) return;
+  const now = Math.floor(Date.now() / 1000);
+  const age = now - (quota.checked ?? 0);
+  const missing = quotaRows(now).some(row =>
+    !row.agent && ['codex', 'minimax', 'mmx'].includes(row.id) && !row.limits.length);
+  // Reuse a recent check, including a short cooldown for unavailable accounts.
+  if (window.__TAURI_IPC__ && (age < 0 || age >= 30 || (age >= 5 && missing))) {
+    void refreshQuota();
+  } else {
+    revealQuota();
+  }
+}
+
+function expand() {
+  if (isExpanded) return;
+  isExpanded = true;
+  island.className = 'expanded';
+  island.style.width = 'var(--panel-w)';
+  renderTab();
+  if (!tray) openQuota();
+}
+
+function collapse() {
+  if (!isExpanded) return;
+  isExpanded = false;
+  island.className = 'collapsed';
+  renderPill();
+}
+
+for (const tab of tabs) tab.onclick = () => {
+  selected = tab.id;
+  for (const button of tabs) button.setAttribute('aria-selected', String(tab === button));
+  panel.setAttribute('aria-labelledby', selected);
+  panel.scrollTop = 0;
+  renderTab();
+};
+// ── Hover intent (open delay 0.15s, close delay 0.55s) ────────────────────
+if (!tray) island.addEventListener("mouseenter", () => {
+  if (collapseTimer) { clearTimeout(collapseTimer); collapseTimer = null; }
+  if (!isExpanded && !hoverTimer) {
+    hoverTimer = setTimeout(() => { hoverTimer = null; expand(); }, 150);
+  }
+});
+
+if (!tray) island.addEventListener("mouseleave", () => {
+  if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
+  if (isExpanded && !collapseTimer) {
+    collapseTimer = setTimeout(() => { collapseTimer = null; collapse(); }, 550);
+  }
+});
+
+if (tray) {
+  // Keep keyboard navigation in the same order as the compact header.
+  document.getElementById('settings').before(document.querySelector('[role=tablist]'));
+  expand();
+}
+else {
+  renderPill();
+  closeBtn.onclick = collapse;
+}
+
+if (window.__TAURI_IPC__) {
+  const { appWindow } = await import('@tauri-apps/api/window');
+  await appWindow.listen('island-data', event => applySnapshot(event.payload));
+  if (tray) {
+    // The same hidden WebView is reused across tray clicks.
+    await appWindow.listen('tray-open', event => {
+      if (event.payload) acceptQuota(event.payload);
+      openQuota();
+    });
+    closeBtn.onclick = () => appWindow.hide();
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') appWindow.hide();
+    });
+    document.getElementById('dashboard').onclick = () => invoke('open_main_window', { page: 'workbench' });
+    await appWindow.emit('tray-ready');
+  } else {
+    appWindow.listen('island-expand', expand);
+    appWindow.listen('island-collapse', collapse);
+    for (const id of ['drag-handle', 'header']) {
+      document.getElementById(id).onmousedown = e => {
+        if (e.button === 0 && !e.target.closest('button')) appWindow.startDragging();
+      };
+    }
+  }
+  panel.addEventListener('click', event => {
+    if (event.target.closest('[data-provider]')) invoke('open_main_window', { page: 'gateway' });
+  });
+  refresh.onclick = refreshQuota;
+  document.getElementById('settings').onclick = () => invoke('open_main_window', { page: 'settings' });
+}
+</script>
+</body>
+</html>

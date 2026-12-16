@@ -1,0 +1,40 @@
+{
+  "nodes": [
+    {
+      "id": "NODE_A1B2C3",
+      "model": "Claude 3.5 Sonnet",
+      "price": 0.0125,
+      "delay": 230,
+      "score": 98.5,
+      "avatar": "🤖"
+    },
+    {
+      "id": "NODE_F4G5H6",
+      "model": "GPT-4o",
+      "price": 0.0210,
+      "delay": 150,
+      "score": 99.1,
+      "avatar": "⚡️"
+    },
+    {
+      "id": "NODE_Z7X8Y9",
+      "model": "Llama 3 70B",
+      "price": 0.0050,
+      "delay": 310,
+      "score": 96.0,
+      "avatar": "🔥"
+    },
+    {
+      "id": "NODE_R1S2T3",
+      "model": "Gemini 1.5 Pro",
+      "price": 0.0150,
+      "delay": 200,
+      "score": 97.4,
+      "avatar": "🌐"
+    }
+  ],
+  "stats": {
+    "total_nodes": 14208,
+    "avg_price": 0.02
+  }
+}

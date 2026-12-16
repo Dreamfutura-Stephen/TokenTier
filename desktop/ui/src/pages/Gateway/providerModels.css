@@ -1,0 +1,80 @@
+.model-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  font-size: 12px;
+  color: var(--color-text);
+}
+
+.model-actions, .model-search, .model-actions button, .model-row, .model-row label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.model-actions .material-symbols-outlined { font-size: 16px; }
+.model-actions button, .model-actions select, .model-search, .model-input {
+  min-height: 34px;
+  padding: 0 11px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  font: inherit;
+  font-size: 12px;
+}
+
+.model-actions button, .model-actions select { cursor: pointer; }
+.model-actions button { white-space: nowrap; }
+.model-actions button:disabled { opacity: .5; cursor: default; }
+.model-actions button:enabled:hover, .model-search:focus-within, .model-input:focus {
+  border-color: var(--color-primary);
+  outline: none;
+}
+
+.model-search, .model-input, .model-search input { min-width: 0; flex: 1; }
+.model-search input {
+  font: inherit;
+  background: transparent;
+  color: var(--color-text);
+  border: none;
+  outline: none;
+}
+.model-note, .model-search, .model-count, .model-empty, .model-row small {
+  font-size: 12px;
+  color: var(--color-text-dim);
+}
+.model-note[role=status] { margin-top: 10px; }
+.model-empty { padding: 16px 8px; text-align: center; }
+.model-list {
+  max-height: 210px;
+  overflow: auto;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+.model-row { padding: 0 12px; gap: 12px; }
+.model-row + .model-row { border-top: 1px solid var(--color-border); }
+.model-row:hover, .model-row:focus-within {
+  background: color-mix(in srgb, var(--color-primary) 5%, transparent);
+}
+.model-row label { flex: 1; min-height: 39px; gap: 10px; cursor: pointer; }
+.model-row input { width: 15px; height: 15px; flex-shrink: 0; accent-color: var(--color-primary); }
+.model-row label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-row button {
+  background: none;
+  border: none;
+  color: var(--color-text-dim);
+  cursor: pointer;
+  font: inherit;
+  padding: 6px 0;
+}
+.model-row button:hover, .model-row strong { color: var(--color-primary); }
+.model-row strong {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--color-primary) 9%, transparent);
+}

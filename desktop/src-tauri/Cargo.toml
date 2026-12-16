@@ -1,0 +1,29 @@
+[package]
+name = "tokentier-desktop"
+version = "1.2.0"
+edition = "2021"
+authors = ["tokentier Team"]
+description = "tokentier AI Workbench Gateway"
+build = "build.rs"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "1.5.6", features = [] }
+
+[dependencies]
+tauri = { version = "1.5.0", features = [ "window-all", "notification-all", "macos-private-api", "system-tray", "shell-open", "dialog-open"] }
+tokio = { version = "1.32", features = ["full"] }
+warp = "0.3" # Used for the local 127.0.0.1:18080 proxy listener
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml_edit = "0.22.27"
+reqwest = { version = "0.11", features = ["json", "rustls-tls", "socks"] }
+aes-gcm = "0.10" # Phase 3.2 End-to-End Encryption
+regex = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+cocoa = "0.24"
+objc = "0.2"

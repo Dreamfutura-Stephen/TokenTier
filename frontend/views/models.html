@@ -1,0 +1,354 @@
+<div id="view-models" class="view-section" style="display:none;">
+<style>
+  /* -- Kinetic Ledger: Local Models -- */
+  .mdl-wrap { max-width:1100px; margin:0 auto; display:flex; flex-direction:column; gap:16px; padding:0 0 40px; }
+
+  .mdl-tabbar { display:flex; align-items:center; gap:0; border-bottom:1px solid rgba(72,72,73,0.2); margin-bottom:8px; }
+  .mdl-tab { position:relative; padding:12px 20px; font-family:"Space Grotesk",sans-serif; font-size:11px; font-weight:700; letter-spacing:0.12em; text-transform:uppercase; color:#adaaab; cursor:pointer; background:none; border:none; transition:color 0.2s; }
+  .mdl-tab.active { color:#6dfe9c; }
+  .mdl-tab.active::after { content:""; position:absolute; bottom:-1px; left:0; width:100%; height:2px; background:#6dfe9c; box-shadow:0 0 10px rgba(110,254,156,0.5); }
+
+  .mdl-glass { background:rgba(26,25,27,0.7); backdrop-filter:blur(12px); border:1px solid rgba(72,72,73,0.15); border-radius:12px; padding:32px; position:relative; overflow:hidden; margin-bottom:16px; }
+  .mdl-glass-glow::before { content:""; position:absolute; right:-48px; top:-48px; width:256px; height:256px; background:rgba(109,254,156,0.05); border-radius:50%; filter:blur(48px); pointer-events:none; }
+
+  .mdl-active-badge { display:inline-flex; align-items:center; background:rgba(109,254,156,0.1); color:#6dfe9c; padding:2px 8px; border-radius:4px; font-family:"Space Grotesk",sans-serif; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.15em; }
+  .mdl-model-name { font-family:"Space Grotesk",sans-serif; font-size:36px; font-weight:700; color:#fff; letter-spacing:-0.02em; margin:6px 0 8px; }
+  .mdl-model-desc { color:#adaaab; font-size:13px; max-width:600px; line-height:1.6; }
+
+  .mdl-switch-btn { display:flex; align-items:center; gap:8px; background:#2c2c2d; border:1px solid rgba(72,72,73,0.3); border-radius:8px; color:#fff; padding:10px 18px; cursor:pointer; font-family:"Space Grotesk",sans-serif; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.1em; transition:border-color 0.2s; white-space:nowrap; }
+  .mdl-switch-btn:hover { border-color:rgba(109,254,156,0.5); }
+
+  .mdl-modes { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .mdl-mode-card { padding:12px; border-radius:8px; border:1px solid rgba(72,72,73,0.2); cursor:pointer; transition:border-color 0.2s, background 0.2s; }
+  .mdl-mode-card:hover { border-color:rgba(109,254,156,0.3); }
+  .mdl-mode-card.active-green { border-color:#6dfe9c; background:rgba(109,254,156,0.05); }
+  .mdl-mode-card.active-blue  { border-color:#64a8fe; background:rgba(100,168,254,0.05); }
+  .mdl-mode-card.active-white { border-color:rgba(255,255,255,0.4); background:rgba(255,255,255,0.03); }
+  .mdl-mode-inner { display:flex; align-items:center; gap:12px; }
+  .mdl-mode-title { font-family:"Space Grotesk",sans-serif; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.08em; color:#fff; }
+  .mdl-mode-desc  { font-size:9px; color:#adaaab; line-height:1.4; margin-top:2px; }
+
+  .mdl-launch-btn { width:100%; background:#6dfe9c; color:#005f2e; border:none; border-radius:12px; padding:20px; display:flex; align-items:center; justify-content:center; gap:16px; font-family:"Space Grotesk",sans-serif; font-size:20px; font-weight:700; letter-spacing:0.2em; text-transform:uppercase; cursor:pointer; transition:filter 0.2s, transform 0.15s; box-shadow:0 0 25px rgba(110,254,156,0.25); margin-top:8px; }
+  .mdl-launch-btn:hover { filter:brightness(1.1); transform:scaleY(1.01); }
+  .mdl-launch-btn:active { transform:scaleY(0.99); }
+  .mdl-launch-btn.running { background:#2c2c2d; color:#ff716c; border:1px solid rgba(255,113,108,0.3); box-shadow:0 0 20px rgba(255,113,108,0.15); }
+
+  .mdl-section-head { display:flex; align-items:center; gap:8px; padding:0 4px; margin-bottom:4px; }
+  .mdl-section-title { font-family:"Space Grotesk",sans-serif; font-size:15px; font-weight:700; text-transform:uppercase; letter-spacing:0.05em; color:#fff; }
+
+  .mdl-metrics-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:20px; }
+  .mdl-metric-card { background:#1a191b; border-radius:12px; padding:24px; border:1px solid rgba(72,72,73,0.1); transition:border-color 0.2s; }
+  .mdl-metric-card:hover { border-color:rgba(109,254,156,0.2); }
+  .mdl-metric-card.blue:hover { border-color:rgba(100,168,254,0.2); }
+  .mdl-metric-card.teal:hover { border-color:rgba(124,230,255,0.2); }
+  .mdl-metric-head { display:flex; align-items:center; gap:8px; margin-bottom:20px; }
+  .mdl-metric-label { font-family:"Space Grotesk",sans-serif; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.1em; color:#fff; }
+
+  .mdl-perf-row { display:flex; justify-content:space-between; align-items:flex-end; }
+  .mdl-stat-val { font-family:"Space Grotesk",sans-serif; font-size:26px; font-weight:700; color:#6dfe9c; }
+  .mdl-stat-unit { font-size:11px; color:#adaaab; margin-left:4px; }
+  .mdl-mini-bars { display:flex; align-items:flex-end; gap:2px; height:32px; width:64px; }
+  .mdl-bar { flex:1; border-radius:1px 1px 0 0; background:rgba(109,254,156,0.2); }
+  .mdl-perf-sub { display:grid; grid-template-columns:1fr 1fr; gap:12px; padding-top:16px; border-top:1px solid rgba(72,72,73,0.1); margin-top:16px; }
+  .mdl-sub-label { font-family:"Space Grotesk",sans-serif; font-size:9px; text-transform:uppercase; letter-spacing:0.1em; color:#adaaab; margin-bottom:2px; }
+  .mdl-sub-val { font-family:"Space Grotesk",sans-serif; font-size:17px; font-weight:500; color:#fff; }
+
+  .mdl-hw-label { font-family:"Space Grotesk",sans-serif; font-size:9px; text-transform:uppercase; letter-spacing:0.1em; color:#adaaab; }
+  .mdl-hw-val { font-size:11px; font-weight:700; color:#64a8fe; }
+  .mdl-progress-track { width:100%; height:6px; background:#0e0e0f; border-radius:99px; overflow:hidden; margin-top:6px; }
+  .mdl-progress-fill { height:100%; border-radius:99px; background:#64a8fe; box-shadow:0 0 8px rgba(100,168,254,0.4); transition:width 0.6s; }
+  .mdl-hw-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:16px; }
+  .mdl-hw-chip { background:#131314; border-radius:8px; padding:10px; border:1px solid rgba(72,72,73,0.05); }
+  .mdl-hw-chip-label { font-family:"Space Grotesk",sans-serif; font-size:9px; text-transform:uppercase; letter-spacing:0.1em; color:#adaaab; margin-bottom:4px; }
+  .mdl-hw-chip-val { font-size:13px; font-weight:700; color:#fff; }
+  .mdl-hw-tag { display:inline-block; font-size:9px; padding:1px 6px; border-radius:4px; background:rgba(100,168,254,0.1); color:#64a8fe; border:1px solid rgba(100,168,254,0.2); margin-left:4px; }
+  .mdl-mini-bar-h { flex:1; height:4px; background:#0e0e0f; border-radius:99px; overflow:hidden; }
+  .mdl-mini-fill-h { height:100%; background:#64a8fe; transition:width 0.6s; }
+
+  .mdl-stab-row { display:flex; align-items:center; justify-content:space-between; padding:10px; background:#201f21; border-radius:8px; border:1px solid rgba(72,72,73,0.1); }
+  .mdl-stab-label { font-family:"Space Grotesk",sans-serif; font-size:9px; text-transform:uppercase; letter-spacing:0.1em; color:#adaaab; margin-bottom:2px; }
+  .mdl-stab-val { font-size:13px; font-weight:700; color:#fff; }
+  .mdl-stab-dim { color:#adaaab; font-weight:400; }
+  .mdl-stab-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; }
+  .mdl-stab-sub-label { font-family:"Space Grotesk",sans-serif; font-size:9px; text-transform:uppercase; letter-spacing:0.1em; color:#adaaab; margin-bottom:2px; }
+  .mdl-stab-sub-val { font-family:"Space Grotesk",sans-serif; font-size:17px; font-weight:700; }
+
+  .mdl-expand-btn { display:flex; align-items:center; gap:8px; margin:4px auto 0; padding:8px 24px; border-radius:99px; background:#262627; border:1px solid rgba(72,72,73,0.2); color:#adaaab; font-family:"Space Grotesk",sans-serif; font-size:11px; text-transform:uppercase; letter-spacing:0.1em; cursor:pointer; transition:color 0.2s, border-color 0.2s; }
+  .mdl-expand-btn:hover { color:#6dfe9c; border-color:rgba(109,254,156,0.5); }
+
+  .mdl-log-legend { display:flex; align-items:center; gap:16px; }
+  .mdl-log-dot { display:inline-block; width:8px; height:8px; border-radius:50%; }
+  .mdl-log-legend-label { font-family:"Space Grotesk",sans-serif; font-size:10px; text-transform:uppercase; letter-spacing:0.1em; color:#adaaab; display:flex; align-items:center; gap:4px; }
+  .mdl-terminal { background:#000; border-radius:12px; border:1px solid rgba(72,72,73,0.2); overflow:hidden; }
+  .mdl-terminal-bar { display:flex; align-items:center; justify-content:space-between; padding:8px 16px; background:#262627; border-bottom:1px solid rgba(72,72,73,0.1); }
+  .mdl-terminal-dots { display:flex; gap:6px; }
+  .mdl-terminal-dot { width:10px; height:10px; border-radius:50%; }
+  .mdl-terminal-filename { font-family:"Space Grotesk",sans-serif; font-size:10px; text-transform:uppercase; letter-spacing:0.1em; color:#adaaab; }
+  .mdl-log-body { padding:20px; height:256px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; font-family:"Space Grotesk",monospace; }
+  .mdl-log-body::-webkit-scrollbar { width:4px; }
+  .mdl-log-body::-webkit-scrollbar-track { background:#0e0e0f; }
+  .mdl-log-body::-webkit-scrollbar-thumb { background:#262627; border-radius:2px; }
+  .mdl-log-row { display:flex; gap:16px; font-size:12px; }
+  .mdl-log-ts { color:#adaaab; flex-shrink:0; }
+  .mdl-log-level { flex-shrink:0; font-size:10px; font-weight:700; text-transform:uppercase; }
+  .mdl-log-level.info    { color:#19be64; }
+  .mdl-log-level.success { color:#6dfe9c; }
+  .mdl-log-level.warn    { color:#ff716c; }
+  .mdl-log-msg { color:rgba(255,255,255,0.8); }
+  .mdl-log-msg.success { color:#fff; font-weight:500; }
+  .mdl-log-msg.warn    { color:#d7383b; }
+
+  .mdl-inst-card { background:rgba(26,25,27,0.7); backdrop-filter:blur(12px); border:1px solid rgba(72,72,73,0.15); border-radius:12px; padding:24px; }
+  .mdl-inst-title { font-family:"Space Grotesk",sans-serif; font-size:14px; font-weight:700; color:#fff; }
+  .mdl-inst-sub { font-size:12px; color:#adaaab; margin-top:4px; }
+  .mdl-inst-table { width:100%; border-collapse:collapse; margin-top:16px; }
+  .mdl-inst-table th { padding:8px 12px; text-align:left; font-family:"Space Grotesk",sans-serif; font-size:10px; text-transform:uppercase; letter-spacing:0.08em; color:#adaaab; border-bottom:1px solid rgba(72,72,73,0.2); }
+  .mdl-inst-table td { padding:10px 12px; font-size:12px; border-bottom:1px solid rgba(72,72,73,0.08); }
+  .mdl-inst-name { font-weight:600; color:#fff; font-size:13px; }
+  .mdl-inst-ctx  { font-size:10px; color:#adaaab; font-family:"Space Grotesk",sans-serif; }
+  .mdl-quota-bar { width:100%; height:3px; background:rgba(255,255,255,0.06); border-radius:2px; margin-top:4px; }
+  .mdl-quota-fill { height:100%; background:#6dfe9c; border-radius:2px; }
+  .mdl-empty { padding:32px; text-align:center; color:#adaaab; font-size:13px; }
+
+  @media (max-width:800px) {
+    .mdl-metrics-grid { grid-template-columns:1fr; }
+    .mdl-modes { grid-template-columns:1fr; }
+  }
+</style>
+
+<div class="mdl-wrap">
+
+  <!-- Tab bar -->
+  <div class="mdl-tabbar">
+    <button class="mdl-tab active" data-mdl-tab="console">操作台</button>
+    <button class="mdl-tab" data-mdl-tab="instances">实例管理</button>
+  </div>
+
+  <!-- CONSOLE PANEL -->
+  <div id="mdl-panel-console">
+
+    <!-- Section 1: Model control -->
+    <section class="mdl-glass mdl-glass-glow">
+      <div style="position:relative;z-index:1;display:flex;flex-direction:column;gap:28px;">
+
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:20px;">
+          <div style="flex:1;">
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
+              <span class="mdl-active-badge">活跃模型</span>
+              <span style="font-family:'Space Grotesk',sans-serif;font-size:11px;color:#adaaab;">v3.1 Stable</span>
+            </div>
+            <div class="mdl-model-name" id="mdlActiveModelName">Llama-3-8B-Instruct</div>
+            <div class="mdl-model-desc" id="mdlActiveModelDesc">高性能指令对齐语言模型，已通过 FP16 量化优化，适配当前硬件环境。支持长上下文推理及复杂逻辑任务执行。</div>
+          </div>
+          <button class="mdl-switch-btn" id="btnSwitchModel">
+            <span class="material-symbols-outlined" style="font-size:18px;">swap_horiz</span>
+            切换模型
+          </button>
+        </div>
+
+        <div class="mdl-modes">
+          <div class="mdl-mode-card active-green" data-mode="performance">
+            <div class="mdl-mode-inner">
+              <span class="material-symbols-outlined" style="color:#6dfe9c;font-size:20px;">bolt</span>
+              <div>
+                <div class="mdl-mode-title">性能优先模式</div>
+                <div class="mdl-mode-desc">最大化 GPU 利用率，降低延迟。</div>
+              </div>
+            </div>
+          </div>
+          <div class="mdl-mode-card" data-mode="balance">
+            <div class="mdl-mode-inner">
+              <span class="material-symbols-outlined" style="color:#64a8fe;font-size:20px;">eco</span>
+              <div>
+                <div class="mdl-mode-title">节能平衡模式</div>
+                <div class="mdl-mode-desc">优化功率负载，平衡硬件发热。</div>
+              </div>
+            </div>
+          </div>
+          <div class="mdl-mode-card" data-mode="expert">
+            <div class="mdl-mode-inner">
+              <span class="material-symbols-outlined" style="color:#fff;font-size:20px;">settings_input_component</span>
+              <div>
+                <div class="mdl-mode-title">专家自定义</div>
+                <div class="mdl-mode-desc">手动调节参数，实现极致调优。</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button class="mdl-launch-btn" id="mdlLaunchBtn">
+          <span class="material-symbols-outlined" style="font-size:28px;font-variation-settings:'FILL' 1;">play_arrow</span>
+          启动运行
+        </button>
+      </div>
+    </section>
+
+    <!-- Section 2: Realtime metrics -->
+    <section style="display:flex;flex-direction:column;gap:12px;margin-bottom:16px;">
+      <div class="mdl-section-head">
+        <span class="material-symbols-outlined" style="color:#6dfe9c;font-size:20px;">monitoring</span>
+        <span class="mdl-section-title">实时监控数据看板</span>
+      </div>
+      <div class="mdl-metrics-grid">
+
+        <!-- Perf card -->
+        <div class="mdl-metric-card">
+          <div class="mdl-metric-head">
+            <span class="material-symbols-outlined" style="color:#6dfe9c;font-size:18px;">speed</span>
+            <span class="mdl-metric-label">推理性能</span>
+          </div>
+          <div class="mdl-perf-row">
+            <div>
+              <div class="mdl-sub-label" style="margin-bottom:4px;">生成速度</div>
+              <div class="mdl-stat-val" id="mdlStatTps">-- <span class="mdl-stat-unit">token/s</span></div>
+            </div>
+            <div class="mdl-mini-bars">
+              <div class="mdl-bar" style="height:40%;"></div>
+              <div class="mdl-bar" style="height:60%;"></div>
+              <div class="mdl-bar" style="height:55%;"></div>
+              <div class="mdl-bar" style="height:80%;background:rgba(109,254,156,0.4);"></div>
+              <div class="mdl-bar" style="height:70%;background:rgba(109,254,156,0.6);"></div>
+              <div class="mdl-bar" style="height:100%;background:#6dfe9c;"></div>
+            </div>
+          </div>
+          <div class="mdl-perf-sub">
+            <div>
+              <div class="mdl-sub-label">首字延迟 (TTFT)</div>
+              <div class="mdl-sub-val" id="mdlStatLatency">-- <span style="font-size:10px;">ms</span></div>
+            </div>
+            <div>
+              <div class="mdl-sub-label">总生成耗时</div>
+              <div class="mdl-sub-val" id="mdlStatTotal">-- <span style="font-size:10px;">s</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- HW card -->
+        <div class="mdl-metric-card blue">
+          <div class="mdl-metric-head">
+            <span class="material-symbols-outlined" style="color:#64a8fe;font-size:18px;">memory</span>
+            <span class="mdl-metric-label">硬件资源占用</span>
+          </div>
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <span class="mdl-hw-label">显存占用 (GPU VRAM)</span>
+              <span class="mdl-hw-val" id="mdlStatVram">-- / 24 GB</span>
+            </div>
+            <div class="mdl-progress-track"><div class="mdl-progress-fill" id="mdlStatVramBar" style="width:0%;"></div></div>
+          </div>
+          <div class="mdl-hw-grid">
+            <div class="mdl-hw-chip">
+              <div class="mdl-hw-chip-label">系统内存 (RAM)</div>
+              <div style="display:flex;align-items:center;">
+                <span class="mdl-hw-chip-val">32.4 GB</span>
+                <span class="mdl-hw-tag">54% 负载</span>
+              </div>
+            </div>
+            <div class="mdl-hw-chip">
+              <div class="mdl-hw-chip-label">GPU 利用率</div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="mdl-hw-chip-val" style="color:#64a8fe;" id="mdlStatGpuPct">88%</span>
+                <div class="mdl-mini-bar-h" style="flex:1;"><div class="mdl-mini-fill-h" id="mdlStatGpuBar" style="width:88%;"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Stability card -->
+        <div class="mdl-metric-card teal">
+          <div class="mdl-metric-head">
+            <span class="material-symbols-outlined" style="color:#7ce6ff;font-size:18px;">verified_user</span>
+            <span class="mdl-metric-label">模型运行稳定性</span>
+          </div>
+          <div class="mdl-stab-row">
+            <div>
+              <div class="mdl-stab-label">上下文窗口使用</div>
+              <div class="mdl-stab-val">4096 <span class="mdl-stab-dim">/ 8192</span></div>
+            </div>
+            <svg width="40" height="40" viewBox="0 0 36 36" style="transform:rotate(-90deg);">
+              <path fill="none" stroke="#0e0e0f" stroke-width="3" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"/>
+              <path fill="none" stroke="#7ce6ff" stroke-width="3" stroke-dasharray="50,100" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"/>
+            </svg>
+          </div>
+          <div class="mdl-stab-grid">
+            <div>
+              <div class="mdl-stab-sub-label">错误率 (OOM/Crash)</div>
+              <div class="mdl-stab-sub-val" style="color:#ff716c;">0.02%</div>
+            </div>
+            <div>
+              <div class="mdl-stab-sub-label">模型加载耗时</div>
+              <div class="mdl-stab-sub-val" style="color:#7ce6ff;">4.2s</div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+      <div style="display:flex;justify-content:center;padding-top:4px;">
+        <button class="mdl-expand-btn">
+          <span>查看更多指标</span>
+          <span class="material-symbols-outlined" style="font-size:14px;">expand_more</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Section 3: Log -->
+    <section>
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:0 4px;margin-bottom:12px;">
+        <div class="mdl-section-head" style="margin-bottom:0;">
+          <span class="material-symbols-outlined" style="color:#6dfe9c;font-size:20px;">terminal</span>
+          <span class="mdl-section-title">系统运行日志</span>
+        </div>
+        <div class="mdl-log-legend">
+          <span class="mdl-log-legend-label"><span class="mdl-log-dot" style="background:#19be64;"></span>信息</span>
+          <span class="mdl-log-legend-label"><span class="mdl-log-dot" style="background:#6dfe9c;"></span>成功</span>
+          <span class="mdl-log-legend-label"><span class="mdl-log-dot" style="background:#ff716c;"></span>警告</span>
+        </div>
+      </div>
+      <div class="mdl-terminal">
+        <div class="mdl-terminal-bar">
+          <div class="mdl-terminal-dots">
+            <div class="mdl-terminal-dot" style="background:rgba(255,113,108,0.4);"></div>
+            <div class="mdl-terminal-dot" style="background:rgba(0,96,172,0.4);"></div>
+            <div class="mdl-terminal-dot" style="background:rgba(25,190,100,0.4);"></div>
+          </div>
+          <span class="mdl-terminal-filename">ledger_node_v2.log</span>
+        </div>
+        <div class="mdl-log-body" id="mdlLogBody">
+          <div class="mdl-log-row"><span class="mdl-log-ts">[2023-10-27 14:02:11]</span><span class="mdl-log-level info">[INFO]</span><span class="mdl-log-msg">正在初始化模型引擎: Llama-3-8B-Instruct...</span></div>
+          <div class="mdl-log-row"><span class="mdl-log-ts">[2023-10-27 14:02:13]</span><span class="mdl-log-level info">[INFO]</span><span class="mdl-log-msg">加载 GPU 核心权重分配计划 (Shard 0-128)...</span></div>
+          <div class="mdl-log-row"><span class="mdl-log-ts">[2023-10-27 14:02:15]</span><span class="mdl-log-level success">[SUCCESS]</span><span class="mdl-log-msg success">模型载入完成，已就绪。当前延迟: 24ms。</span></div>
+          <div class="mdl-log-row"><span class="mdl-log-ts">[2023-10-27 14:02:16]</span><span class="mdl-log-level info">[INFO]</span><span class="mdl-log-msg">正在建立 P2P 隧道连接至远程协调节点...</span></div>
+          <div class="mdl-log-row"><span class="mdl-log-ts">[2023-10-27 14:02:18]</span><span class="mdl-log-level warn">[WARN]</span><span class="mdl-log-msg warn">节点 [77x2-AF] 响应超时，正在自动切换备用网关。</span></div>
+          <div class="mdl-log-row"><span class="mdl-log-ts">[2023-10-27 14:02:20]</span><span class="mdl-log-level info">[INFO]</span><span class="mdl-log-msg">本地算力贡献已开启。当前贡献率: 1.2 TF/s。</span></div>
+          <div class="mdl-log-row"><span class="mdl-log-ts">[2023-10-27 14:02:22]</span><span class="mdl-log-level success">[SUCCESS]</span><span class="mdl-log-msg success">全局状态同步完成，节点运行稳定。</span></div>
+          <div class="mdl-log-row"><span class="mdl-log-ts">[2023-10-27 14:02:24]</span><span class="mdl-log-level info">[INFO]</span><span class="mdl-log-msg">正在监听入站推理请求...</span></div>
+        </div>
+      </div>
+    </section>
+
+  </div><!-- /console -->
+
+  <!-- INSTANCES PANEL -->
+  <div id="mdl-panel-instances" style="display:none;">
+    <div class="mdl-inst-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <div>
+          <div class="mdl-inst-title">本地开源模型</div>
+          <div class="mdl-inst-sub">管理 Ollama、vLLM 等本地推理后端，开启后可作为网关渠道使用。</div>
+        </div>
+        <button class="btn-primary btn-sm" id="btnAddNewOpenModel" style="white-space:nowrap;">+ 配置本地实例</button>
+      </div>
+      <table class="mdl-inst-table">
+        <thead>
+          <tr>
+            <th>实例</th><th>接入端点</th><th>模型</th><th>运行时</th>
+            <th>额度使用</th><th>延迟</th><th>共享</th><th>状态</th><th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="openModelsList"></tbody>
+      </table>
+    </div>
+  </div>
+
+</div><!-- /mdl-wrap -->
+</div>

@@ -1,0 +1,119 @@
+export const localUsageAgents = {
+  codex: 'Codex',
+  claude: 'Claude Code',
+  dsh: 'DeepSeek Harness',
+  minimax: 'MiniMax Code',
+  media: 'Media API',
+} as const
+
+// Token details are subsets of the API's gross input/output, including cache reads.
+// Counts and durations are independent units, never converted to text tokens.
+export type MediaUsage = {
+  generatedImages?: number
+  inputImages?: number
+  durationSeconds?: number
+  characters?: number
+  resolution?: string
+  hasVideoInput?: boolean
+  generateAudio?: boolean
+  textInputTokens?: number
+  imageInputTokens?: number
+  audioInputTokens?: number
+  cachedImageTokens?: number
+  cachedAudioTokens?: number
+  textOutputTokens?: number
+  imageOutputTokens?: number
+  audioOutputTokens?: number
+}
+
+export type RequestLog = {
+  media?: MediaUsage
+  eventId?: string
+  sessionId?: string | null
+  projectId?: string | null
+  projectName?: string | null
+  billingAccountId?: string
+  channelId?: number
+  planType?: string
+  usageAvailable?: boolean
+  debit?: string
+  debitUnit?: string
+  billedAmount?: string
+  billedCurrency?: string
+  timestampSecs: number
+  agentId: number
+  agentName: string
+  agentType: string
+  provider: string
+  model: string
+  promptTokens: number | null
+  completionTokens: number | null
+  cacheReadTokens?: number | null
+  cacheWriteTokens?: number | null
+  cacheWriteLongTokens?: number | null // subset of cacheWriteTokens, never added to the total
+  totalTokens: number
+  status: string
+  latencyMs: number
+}
+
+export function logsForRange(logs: RequestLog[], start: Date, end: Date) {
+  const from = new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime() / 1000
+  const until = new Date(end.getFullYear(), end.getMonth(), end.getDate() + 1).getTime() / 1000
+  return logs.filter((log) => log.timestampSecs >= from && log.timestampSecs < until)
+}
+
+// A gateway request can also be in a local transcript. Never sum the two sources.
+export function selectUsage(source: string, local: RequestLog[], gateway: RequestLog[]) {
+  if (source === 'gateway') return gateway
+  if (source === 'local') return local
+  return local.filter((log) => log.agentType === source)
+}
+
+export function tokenBreakdown(logs: RequestLog[]) {
+  let total = 0
+  let input: number | null = null
+  let fresh: number | null = null
+  let write: number | null = null
+  let output: number | null = null
+  let cache: number | null = null
+  for (const log of logs) {
+    if (log.usageAvailable === false) continue
+    total += log.totalTokens
+    if (log.promptTokens != null) fresh = (fresh ?? 0) + log.promptTokens
+    if (log.cacheWriteTokens != null) write = (write ?? 0) + log.cacheWriteTokens
+    if (log.promptTokens != null || log.cacheReadTokens != null || log.cacheWriteTokens != null) {
+      input = (input ?? 0) + (log.promptTokens ?? 0) + (log.cacheReadTokens ?? 0) + (log.cacheWriteTokens ?? 0)
+    }
+    if (log.completionTokens != null) output = (output ?? 0) + log.completionTokens
+    if (log.cacheReadTokens != null) cache = (cache ?? 0) + log.cacheReadTokens
+  }
+  return { total, input, output, cache, fresh, write, share: input && cache != null ? cache / input * 100 : null }
+}
+
+// One imported usage event is one call, including calls without reported tokens.
+export function modelCalls(logs: RequestLog[]) {
+  const groups = new Map<string, { model: string; calls: number; tokens: number | null }>()
+  for (const log of logs) {
+    const model = log.model?.trim() || '—'
+    const row = groups.get(model) ?? { model, calls: 0, tokens: null }
+    row.calls++
+    if (log.usageAvailable !== false) row.tokens = (row.tokens ?? 0) + log.totalTokens
+    groups.set(model, row)
+  }
+  return Array.from(groups.values()).sort((a,b) => b.calls - a.calls)
+    .map(row => ({ ...row, share: row.calls / logs.length }))
+}
+
+// Keep empty months on the axis and respect partial first/last months in local time.
+export function monthlyUsage(logs: RequestLog[], start: Date, end: Date) {
+  const key = (date: Date) => date.getFullYear() * 12 + date.getMonth()
+  const first = key(start)
+  const months = Array.from({ length: key(end) - first + 1 }, (_, i) => ({
+    date: new Date(start.getFullYear(), start.getMonth() + i, 1),
+    logs: [] as RequestLog[],
+  }))
+  for (const log of logsForRange(logs, start, end)) {
+    months[key(new Date(log.timestampSecs * 1000)) - first].logs.push(log)
+  }
+  return months.map(month => ({ ...month, ...tokenBreakdown(month.logs) }))
+}

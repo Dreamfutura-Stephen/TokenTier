@@ -1,0 +1,37 @@
+.usage-details { padding: 4px 0 18px; margin-bottom: 16px; border-bottom: var(--line) }
+.usage-details .report-line { margin-bottom: 9px }
+.usage-details .log-dialog { --edge: var(--line); --muted: var(--color-text-dim) }
+.usage-details p { padding: 12px 0; margin: 0 }
+.ud-options, .ud-more { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--color-text-dim) }
+.ud-options button, .ud-more button { padding: 5px 0 }
+.ud-options button[aria-pressed=true] { color: var(--color-primary); font-weight: 550 }
+.ud-more { justify-content: center; margin-top: 6px }
+.ud-row, .ud-open, .ud-expand { display: flex; align-items: center; min-width: 0; gap: 8px; text-align: left }
+.ud-row { width: 100%; min-height: 38px; border-radius: 6px; padding-inline: 3px; gap: 14px }
+.ud-row:is(:hover,:focus-within) { background: var(--color-surface) }
+.ud-expand, .ud-open { min-height: 38px }
+.ud-open { margin-left: auto; justify-content: flex-end; gap: 14px }
+.ud-open:only-child { width: 100%; padding-left: 25px }
+.ud-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-right: auto }
+.ud-row .material-symbols-outlined { font-size: 17px; color: var(--color-text-dim) }
+.ud-open:hover, .ud-session:hover, .ud-expand:hover, .ud-more button:hover, .ud-options button:hover,
+.ud-row button:hover .material-symbols-outlined, .ud-session:hover .material-symbols-outlined { color: var(--color-primary) }
+.ud-tree .ud-tree { border-left: var(--line); margin-left: 11px; padding-left: 12px }
+.ud-calls, .ud-id, .ud-row small, .ud-bin span:nth-child(3) { font-size: 12px; color: var(--color-text-dim); white-space: nowrap }
+.ud-id { margin-right: 12px }
+.ud-row small { font-weight: 400; margin-right: 8px }
+.ud-row strong, .ud-bin strong { font-weight: 550; text-align: right; white-space: nowrap; min-width: 108px }
+.ud-bin { display: grid; align-items: center; gap: 18px; grid-template-columns: 125px minmax(0, 1fr) max-content 56px; min-height: 36px }
+.ud-bin span:nth-child(3) { min-width: 100px; text-align: right }
+.ud-bin strong { min-width: 0 }
+@container (max-width: 600px) {
+  .ud-row, .ud-open, .ud-bin, .ud-options { gap: 8px }
+  .ud-row strong { min-width: 90px }
+  .ud-bin { grid-template-columns: 110px minmax(0, 1fr) max-content 48px; font-size: 12px }
+  .ud-id { margin-right: 0 }
+  .ud-session .ud-calls { display: none }
+}
+@container (max-width: 440px) {
+  .ud-calls, .ud-bin progress { display: none }
+  .ud-bin { grid-template-columns: minmax(0, 1fr) max-content 48px }
+}

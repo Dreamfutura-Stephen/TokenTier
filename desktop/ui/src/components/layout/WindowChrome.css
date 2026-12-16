@@ -1,0 +1,127 @@
+.chrome-back-home {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--color-text-dim);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.chrome-back-home .material-symbols-outlined {
+  font-size: 18px;
+}
+
+.chrome-back-home:hover {
+  color: var(--color-text);
+  background: var(--color-surface-high);
+}
+
+.chrome-page-title {
+  border-left: 1px solid var(--color-border);
+  padding-left: 20px;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.chrome-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  color: var(--color-text);
+}
+
+.chrome-actions > div,
+.chrome-icon {
+  position: relative;
+}
+
+.chrome-actions button {
+  cursor: pointer;
+  color: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chrome-actions .material-symbols-outlined {
+  font-size: 18px;
+}
+
+.chrome-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-dim);
+}
+
+.chrome-icon:hover,
+.chrome-actions button[aria-expanded=true],
+.chrome-user-button:hover {
+  background: var(--color-surface-high);
+}
+
+.chrome-user-button {
+  padding: 0 8px;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 650;
+  border-radius: 22px;
+}
+
+.chrome-name {
+  max-width: 140px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.chrome-user-button .material-symbols-outlined {
+  font-size: 17px;
+  color: var(--color-text-dim);
+}
+
+.chrome-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--color-primary) 13%, transparent);
+  color: var(--color-primary);
+  display: grid;
+  place-items: center;
+}
+
+.chrome-popup {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 200;
+  min-width: 168px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  padding: 5px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 18%);
+}
+
+.chrome-popup button {
+  white-space: nowrap;
+  width: 100%;
+  padding: 9px 12px;
+  font-size: 13px;
+  border-radius: 6px;
+  gap: 9px;
+  justify-content: flex-start;
+}
+
+.chrome-popup button:hover,
+.chrome-popup button[aria-pressed=true] {
+  background: color-mix(in srgb, var(--color-primary) 9%, transparent);
+  color: var(--color-primary);
+}

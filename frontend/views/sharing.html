@@ -1,0 +1,75 @@
+<div id="view-sharing" class="view-section" style="display:none;">
+  <section class="panel-stack">
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="stat-label">GLOBAL_KARMA</div>
+        <div class="stat-val" id="sharingKarmaVal">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">SHARING_RATIO</div>
+        <div class="stat-val" id="sharingRatioVal">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">NETWORK_RANK</div>
+        <div class="stat-val">TOP 1%</div>
+      </div>
+    </div>
+
+    <div class="tabs-control">
+      <button class="tab-btn active" data-subtarget="sharing-market">算力市场</button>
+      <button class="tab-btn" data-subtarget="sharing-karma">Karma 详情</button>
+      <button class="tab-btn" data-subtarget="sharing-seeding">做种计划</button>
+    </div>
+
+    <div id="subview-sharing-market" class="subview-content">
+      <div class="market-grid-container" style="display:grid; gap:20px;">
+        <section class="surface-card">
+          <div class="section-head">
+            <div class="section-title">P2P 互助概览</div>
+          </div>
+          <div class="market-grid" id="marketLeaderboard"></div>
+        </section>
+        <div class="split-grid">
+          <section class="surface-card">
+            <div class="section-head compact"><div class="section-title">全网供给</div></div>
+            <div id="marketSupplyList"></div>
+          </section>
+          <section class="surface-card">
+            <div class="section-head compact"><div class="section-title">实时需求</div></div>
+            <div id="marketDemandList"></div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <div id="subview-sharing-karma" class="subview-content" style="display:none;">
+      <section class="surface-card">
+        <div class="section-head"><div class="section-title">Karma 账单</div></div>
+        <div id="karmaLedgerList"></div>
+      </section>
+    </div>
+
+    <div id="subview-sharing-seeding" class="subview-content" style="display:none;">
+      <div class="control-card-grid" style="margin-bottom:20px;">
+        <label class="switch-card">
+          <div>
+            <div class="switch-card-title">互助做种模式</div>
+            <div class="switch-card-copy">启用后将贡献本地开源模型算力以获取 Karma。</div>
+          </div>
+          <input type="checkbox" id="seedingMasterSwitch">
+        </label>
+      </div>
+      <section class="surface-card">
+        <div class="section-head"><div class="section-title">做种矩阵</div></div>
+        <div class="table-container">
+          <table class="data-table">
+            <thead>
+              <tr><th>实例</th><th>模型</th><th>运行时</th><th>Karma 速率</th><th>QPS</th><th>操作</th></tr>
+            </thead>
+            <tbody id="seedingList"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </section>
+</div>

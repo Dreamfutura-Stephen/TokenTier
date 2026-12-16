@@ -1,0 +1,33 @@
+export type BillingMode = 'subscription' | 'api' | 'trial' | 'local' | 'unknown'
+export type Price = { model: string; input: string; output: string; read: string; write: string }
+export type Rule = {
+  from: number // unix seconds inclusive
+  currency: string
+  unit: string
+  paid: string
+  credited: string // direct ratio uses credited='1'
+  kind: 'tokens' | 'model' | 'debit'
+  packSize: string // tokens per unit
+  prices: Price[]
+}
+export type Account = {
+  id: string
+  name: string
+  mode: Exclude<BillingMode, 'unknown'>
+  rules: Rule[]
+  plan?: string
+  monthly?: string
+  currency?: string
+}
+export type Assignment = {
+  id: string
+  accountId: string
+  agentType: string // '' = all
+  provider?: string
+  from: number
+  until?: number // exclusive
+  eventId?: string
+  debit?: string
+  debitUnit?: string
+}
+export type BillingConfig = { accounts: Account[]; assignments: Assignment[] }

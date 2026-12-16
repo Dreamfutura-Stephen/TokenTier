@@ -1,0 +1,41 @@
+{
+  "tauri": {
+    "systemTray": {
+      "iconPath": "icons/icon.ico"
+    },
+    "bundle": {
+      "icon": ["icons/icon.ico"]
+    },
+    "windows": [
+      {
+        "fullscreen": false,
+        "height": 900,
+        "minHeight": 760,
+        "minWidth": 1280,
+        "resizable": true,
+        "title": "tokentier",
+        "center": true,
+        "decorations": false,
+        "transparent": true,
+        "width": 1280,
+        "visible": false
+      },
+      {
+        "label": "floating-island",
+        "title": "TokenTier",
+        "url": "floating-island.html",
+        "width": 432,
+        "height": 480,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "minimizable": false,
+        "maximizable": false,
+        "visible": false,
+        "focus": false
+      }
+    ]
+  }
+}

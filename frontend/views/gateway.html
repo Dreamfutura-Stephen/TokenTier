@@ -1,0 +1,21 @@
+<div id="view-gateway" class="view-section" style="display:none;">
+  <header class="view-header gw-view-header">
+    <div>
+      <h1 class="view-title">网关配置</h1>
+      <p class="view-description">管理 API 集成、账号配额及算力分配详情。</p>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <button class="btn-secondary gw-add-btn" id="btnAcctConfig" onclick="GatewayModule.openAcctConfig()">
+        <span class="material-symbols-outlined">manage_accounts</span>
+        账号配置
+      </button>
+      <button class="btn-primary gw-add-btn" id="btnAddNewChannel">
+        <span class="material-symbols-outlined">tune</span>
+        API配置
+      </button>
+    </div>
+  </header>
+
+  <!-- Channel Card Grid — rendered by gateway.js -->
+  <div class="gw-grid" id="channelGrid"></div>
+</div>

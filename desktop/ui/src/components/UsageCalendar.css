@@ -1,0 +1,40 @@
+.usage-calendar {
+  --base-cell:color-mix(in srgb,var(--color-text) 9%,transparent);
+  --cell:clamp(13px,1.2vw,18px);
+  --space:4px;
+  min-width:0;font-size:12px;color:var(--color-text-dim);
+}
+.usage-calendar header,.calendar-key {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.usage-calendar header {min-height:30px;margin-bottom:10px}
+.usage-calendar header h2 {margin:0;color:var(--color-text);font-size:16px;font-weight:600}
+.calendar-key {margin-left:auto;gap:5px}
+.calendar-key i {width:11px;height:11px}
+.usage-calendar [data-level] {border-radius:3px;background:var(--base-cell);border:none;padding:0}
+.usage-calendar [data-level="1"] {background:color-mix(in srgb,var(--color-primary) 25%,var(--base-cell))}
+.usage-calendar [data-level="2"] {background:color-mix(in srgb,var(--color-primary) 48%,var(--base-cell))}
+.usage-calendar [data-level="3"] {background:color-mix(in srgb,var(--color-primary) 74%,var(--base-cell))}
+.usage-calendar [data-level="4"] {background:var(--color-primary)}
+.calendar-content {position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px}
+.calendar-scroll {overflow:auto;scrollbar-width:thin}
+.calendar-days,.calendar-grid {display:grid;gap:var(--space);line-height:var(--cell)}
+.calendar-days {grid-template-rows:repeat(7,var(--cell));align-self:end}
+.calendar-grid {grid-template-rows:21px repeat(7,var(--cell));text-align:center}
+.calendar-grid span {white-space:nowrap;justify-self:center;font-size:11px}
+.calendar-grid span:first-child {justify-self:start}
+.calendar-grid span:last-of-type {justify-self:end}
+.calendar-grid button[aria-disabled=true] {cursor:default}
+.calendar-grid button.unknown {outline:1px dashed var(--color-text-dim);outline-offset:-2px}
+.calendar-grid button:is(:hover,:focus-visible) {outline:1px solid var(--color-text);outline-offset:-1px}
+.calendar-tooltip {
+  pointer-events:none;position:absolute;z-index:3;left:50%;transform:translateX(-50%);
+  color:var(--color-text);background:var(--color-surface-high);border:1px solid var(--color-border);
+  box-shadow:0 3px 12px #0002;border-radius:7px;padding:6px 10px;width:max-content;max-width:100%;
+}
+@media(max-height:810px) {.usage-calendar {--cell:13px;--space:3px}}
+.usage-calendar.is-compact {--cell:22px;--space:5px}
+.is-compact .calendar-grid button {width:var(--cell);justify-self:center;border-radius:5px}
+.is-compact .calendar-grid span {justify-self:center}
+.is-compact .calendar-content {max-width:450px}
+.is-compact .calendar-scroll {max-width:max-content;justify-self:start}
+.is-compact .calendar-grid {width:max-content}
+.is-compact .calendar-grid span {min-width:38px}

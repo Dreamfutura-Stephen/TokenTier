@@ -1,0 +1,157 @@
+# TokenNet LLamaEngine Configuration Example
+# This is an optional component for local LLM inference
+# Users must explicitly install llama.cpp to use this component
+
+# Component identification
+id: llama-engine
+name: LLama.cpp Inference Engine
+type: binary
+version: 0.0.0
+builtin: false
+default_enabled: false
+
+# Resource requirements
+resources:
+  min_cpu: 2.0
+  min_memory: 4096
+  disk_space: 10240
+  gpu: true  # GPU is optional but recommended
+
+# Network configuration
+network:
+  port: 8080
+  protocol: http
+  health_endpoint: /health
+
+# Runtime configuration
+config:
+  enabled: false  # Disabled by default
+  auto_start: false
+  log_level: info
+  host: 127.0.0.1
+  port: 8080
+  
+  # Data directories
+  data_dir: ~/.tokennet/llama-engine/data
+  config_dir: ~/.tokennet/llama-engine
+  log_dir: ~/.tokennet/llama-engine/logs
+  
+  # LLamaEngine-specific settings
+  extra:
+    # Model files directory
+    model_path: ~/.tokennet/llama-engine/models
+    
+    # Default model to load (must be downloaded manually)
+    default_model: null
+    # Example: meta-llama-3-8b-Q4_K_M
+    
+    # Context size (tokens)
+    context_size: 4096
+    
+    # GPU acceleration
+    # 0 = CPU only
+    # -1 = All layers on GPU
+    # N = N layers on GPU
+    gpu_layers: 0
+    
+    # Number of CPU threads
+    threads: 4
+    
+    # Batch size for prompt processing
+    batch_size: 512
+    
+    # Quantization format (auto-detected from filename)
+    quantization: Q4_K_M
+    
+    # Flash Attention (reduces memory usage)
+    flash_attention: false
+    
+    # Memory mapping (load model from disk on demand)
+    mmap: true
+    
+    # Memory locking (prevent swapping to disk)
+    mlock: false
+
+# Example model configurations
+example_models:
+  llama-3-8b:
+    name: "Llama 3 8B"
+    filename: "meta-llama-3-8b-Q4_K_M.gguf"
+    description: "Good balance of quality and speed"
+    parameters: "8B"
+    quantization: "Q4_K_M"
+    context_size: 8192
+    min_ram_gb: 6
+    
+  llama-3-70b:
+    name: "Llama 3 70B"
+    filename: "meta-llama-3-70b-Q4_K_M.gguf"
+    description: "High quality but requires significant resources"
+    parameters: "70B"
+    quantization: "Q4_K_M"
+    context_size: 8192
+    min_ram_gb: 48
+    
+  qwen2-7b:
+    name: "Qwen2 7B"
+    filename: "qwen2-7b-Q4_K_M.gguf"
+    description: "Strong multilingual capabilities"
+    parameters: "7B"
+    quantization: "Q4_K_M"
+    context_size: 32768
+    min_ram_gb: 5
+    
+  phi-3-mini:
+    name: "Phi-3 Mini"
+    filename: "Phi-3-mini-4k-instruct-Q4_K_M.gguf"
+    description: "Compact but capable"
+    parameters: "3.8B"
+    quantization: "Q4_K_M"
+    context_size: 4096
+    min_ram_gb: 3
+
+# Download sources (for reference)
+download_sources:
+  - name: Hugging Face
+    url: https://huggingface.co/models
+    format: GGUF
+    
+  - name: TheBloke (quantized models)
+    url: https://huggingface.co/TheBloke
+    format: GGUF
+    
+  - name: Ollama Library
+    url: https://ollama.com/library
+    format: Ollama (needs conversion)
+
+# Installation instructions
+installation:
+  macos:
+    - "brew install llama.cpp"
+    - "Or build from source: https://github.com/ggerganov/llama.cpp"
+    
+  linux:
+    - "Build from source with make or cmake"
+    - "See: https://github.com/ggerganov/llama.cpp/blob/master/docs/build.md"
+    
+  windows:
+    - "Use pre-built binaries from releases"
+    - "Or build with CMake + Visual Studio"
+
+# Performance tuning notes
+performance_notes:
+  cpu_only:
+    - "Use fewer threads (4-8) for better latency"
+    - "Enable mmap to reduce memory usage"
+    - "Q4_K_M quantization offers good quality/speed balance"
+    
+  gpu_acceleration:
+    - "Metal for Apple Silicon (macOS)"
+    - "CUDA for NVIDIA GPUs"
+    - "Vulkan for cross-platform GPU support"
+    - "Set gpu_layers to -1 to offload all layers"
+    
+  memory_optimization:
+    - "Enable mmap to load model on demand"
+    - "Reduce context_size if memory is limited"
+    - "Use smaller quantized models (Q3 or Q2)

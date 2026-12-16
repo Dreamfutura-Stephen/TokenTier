@@ -1,0 +1,123 @@
+import type { Filter } from '../lib/billingFilter'
+import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
+
+export type NavPage = 'workbench' | 'agents' | 'gateway' | 'stats' | 'logs' | 'settings' | 'terminal'
+export type SettingsSection = 'general' | 'appearance' | 'shortcuts' | 'agents-config' | 'network' | 'notifications' | 'account' | 'about'
+export type Theme = 'dark' | 'light' | 'system'
+export type Lang = 'zh' | 'en' | 'zh-tw' | 'ja' | 'ko' | 'es' | 'fr'
+
+export const ACCENT_PRESETS = [
+  { key: 'yellow', label: 'Laser Yellow', labelKey: 'settings.accentYellow', dark: '#d4ff00', light: '#596b00', on: '#3a4500' },
+  { key: 'iris', label: 'Iris', labelKey: 'settings.accentIris', dark: '#a6aff1', light: '#5459ac', on: '#22254a' },
+  { key: 'green',  label: 'Glow Green',   labelKey: 'settings.accentGreen',  dark: '#6dfe9c', light: '#0f8f5f', on: '#005f2e' },
+  { key: 'blue',   label: 'Electric Blue', labelKey: 'settings.accentBlue',  dark: '#64a8fe', light: '#1a5fd4', on: '#002a80' },
+  { key: 'purple', label: 'Amethyst',      labelKey: 'settings.accentPurple', dark: '#c084fc', light: '#7c3aed', on: '#3b0764' },
+  { key: 'orange', label: 'Flame Orange',  labelKey: 'settings.accentOrange', dark: '#fb923c', light: '#c2410c', on: '#431407' },
+] as const
+export type AccentKey = typeof ACCENT_PRESETS[number]['key']
+const DEFAULT_ACCENT = ACCENT_PRESETS[0].key
+
+export function isMacPlatform() {
+  if (typeof navigator === 'undefined') return false
+  return /mac/i.test(navigator.platform || navigator.userAgent || '')
+}
+
+export type LogScope = {
+  projectId?: string
+  bucket?: number
+  start: string
+  end: string
+  model?: string
+  agent?: string
+  vendor?: string
+  source?: string
+  billing?: Filter
+}
+
+interface AppState {
+  logScope?: LogScope
+  openLogs: (scope: LogScope) => void
+  currentPage: NavPage
+  setPage: (page: NavPage) => void
+
+  settingsSection: SettingsSection
+  setSettingsSection: (section: SettingsSection) => void
+
+  islandVisible: boolean
+  setIslandVisible: (v: boolean) => void
+  trayVisible: boolean
+  setTrayVisible: (v: boolean) => void
+  traySyncFailed: boolean
+  startInTray: boolean
+  setStartInTray: (v: boolean) => void
+  closeToTray: boolean
+  setCloseToTray: (v: boolean) => void
+
+  theme: Theme
+  setTheme: (t: Theme) => void
+
+  lang: Lang
+  setLang: (l: Lang) => void
+
+  accent: AccentKey
+  setAccent: (a: AccentKey) => void
+}
+
+export const useAppStore = create<AppState>()(
+  persist(
+    (set) => ({
+      currentPage: 'workbench',
+      setPage: (page) => set({ currentPage: page, logScope: undefined }),
+      openLogs: (logScope) => set({ currentPage: 'logs', logScope }),
+
+      settingsSection: 'general',
+      setSettingsSection: (settingsSection) => set({ settingsSection }),
+
+      islandVisible: true,
+      setIslandVisible: (v) => set({ islandVisible: v }),
+      trayVisible: true,
+      setTrayVisible: (trayVisible) => set({ trayVisible, traySyncFailed: false }),
+      traySyncFailed: false,
+      startInTray: false,
+      setStartInTray: (startInTray) => set({ startInTray }),
+      closeToTray: true,
+      setCloseToTray: (closeToTray) => set({ closeToTray }),
+
+      theme: 'dark',
+      setTheme: (theme) => set({ theme }),
+
+      lang: 'zh',
+      setLang: (lang) => set({ lang }),
+
+      accent: DEFAULT_ACCENT,
+      setAccent: (accent) => set({ accent }),
+    }),
+    {
+      name: 'tokentier-app-state',
+      version: 2,
+      migrate: (persisted, version) => {
+        const saved = persisted as Pick<AppState, 'theme' | 'lang' | 'accent' | 'islandVisible'>
+        // Version 1 persisted Iris even when the user never opened Appearance.
+        return version === 1 && saved?.accent === 'iris' ? { ...saved, accent: DEFAULT_ACCENT } : saved
+      },
+      partialize: (s) => ({
+        theme: s.theme, lang: s.lang, accent: s.accent, islandVisible: s.islandVisible,
+        trayVisible: s.trayVisible, startInTray: s.startInTray, closeToTray: s.closeToTray,
+      }),
+      merge: (persisted: unknown, current) => {
+        const saved = persisted as Partial<AppState> | undefined
+        return {
+          ...current,
+          theme: saved?.theme ?? current.theme,
+          lang: saved?.lang ?? current.lang,
+          accent: saved?.accent ?? DEFAULT_ACCENT,
+          islandVisible: saved?.islandVisible ?? current.islandVisible,
+          trayVisible: saved?.trayVisible ?? current.trayVisible,
+          startInTray: saved?.startInTray ?? current.startInTray,
+          closeToTray: saved?.closeToTray ?? current.closeToTray,
+        }
+      },
+    }
+  )
+)

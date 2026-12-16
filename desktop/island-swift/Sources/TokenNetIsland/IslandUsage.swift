@@ -1,0 +1,139 @@
+import Foundation
+
+enum IslandTab: CaseIterable {
+    case quota, usage
+}
+
+enum UsageRange: Int, CaseIterable {
+    case today = 1, week = 7, month = 30
+}
+
+struct ModelCount {
+    var tokens = 0
+    var calls = 0
+}
+
+struct UsagePoint {
+    let date: Date
+    var tokens = 0
+    var calls = 0
+    var models: [String: ModelCount] = [:]
+
+    // Per-model rows split the same requests. Only aggregate rows affect the chart total.
+    mutating func add(tokens: Int, calls: Int, model: String? = nil) {
+        if let model {
+            models[model, default: ModelCount()].tokens += tokens
+            models[model, default: ModelCount()].calls += calls
+        } else {
+            self.tokens += tokens
+            self.calls += calls
+        }
+    }
+}
+
+struct UsageTrendData {
+    let points: [UsagePoint]
+    let total: UsagePoint
+    let order: [String]
+
+    init(_ points: [UsagePoint]) {
+        self.points = points
+        var sum = UsagePoint(date: points[0].date)
+        for point in points {
+            sum.add(tokens: point.tokens, calls: point.calls)
+            for (id, count) in point.models {
+                sum.add(tokens: count.tokens, calls: count.calls, model: id)
+            }
+        }
+        total = sum
+        // Match the dashboard: each model keeps one color for the entire range.
+        order = sum.models.sorted { a, b in
+            if a.value.tokens != b.value.tokens { return a.value.tokens > b.value.tokens }
+            return a.key.localizedCompare(b.key) == .orderedAscending
+        }.map(\.key)
+    }
+}
+
+// A quarter-hour UTC bucket falls entirely within one local hour, including
+// half- and quarter-hour offsets. Group by the user's calendar, not by UTC day.
+struct IslandUsage {
+    let checked: Int
+    let failed: Bool
+    let scanning: Bool
+    let partial: Bool
+    let hours: [UsagePoint]
+    let days: [UsagePoint]
+    let leadingDays: Int
+    let levels: [Int]
+    let months: [(column: Int, date: Date)]
+
+    init(_ data: [String: Any] = [:], now: Date = Date(), calendar: Calendar = Calendar(identifier: .gregorian)) {
+        checked = data["checked"] as? Int ?? 0
+        scanning = data["scanning"] as? Bool ?? false
+        failed = data["failed"] as? Bool ?? false
+        partial = data["partial"] as? Bool ?? false
+
+        let today = calendar.startOfDay(for: now)
+        let thisMonth = calendar.dateInterval(of: .month, for: today)!.start
+        let first = calendar.date(byAdding: .month, value: -5, to: thisMonth)!
+        let offset = (calendar.component(.weekday, from: first) + 5) % 7
+        leadingDays = offset
+        var dates: [UsagePoint] = []
+        var labels: [(column: Int, date: Date)] = []
+        var indexes: [Date: Int] = [:]
+        var date = first
+        while date <= today {
+            if calendar.component(.day, from: date) == 1 {
+                labels.append(((dates.count + offset) / 7, date))
+            }
+            indexes[date] = dates.count
+            dates.append(UsagePoint(date: date))
+            date = calendar.date(byAdding: .day, value: 1, to: date)!
+        }
+        months = labels
+        var hourly = Array(repeating: UsagePoint(date: today), count: 24)
+        func collect(_ buckets: [[Int]], model: String? = nil) {
+            for row in buckets where row.count == 3 && row[0] > 0 && row[1] >= 0 && row[2] > 0 {
+                let stamp = Date(timeIntervalSince1970: TimeInterval(row[0]))
+                guard stamp >= first, stamp <= now else { continue }
+                let day = calendar.startOfDay(for: stamp)
+                guard let i = indexes[day] else { continue }
+                dates[i].add(tokens: row[1], calls: row[2], model: model)
+                if day == today {
+                    hourly[calendar.component(.hour, from: stamp)].add(tokens: row[1], calls: row[2], model: model)
+                }
+            }
+        }
+        collect(data["buckets"] as? [[Int]] ?? [])
+        for (id, rows) in data["models"] as? [String: [[Int]]] ?? [:] {
+            collect(rows, model: id)
+        }
+        hours = hourly
+        days = dates
+        // Same square-root scale and Monday-first layout as the desktop calendar.
+        let peak = Double(max(1, dates.map(\.tokens).max() ?? 0))
+        levels = dates.map { Int(ceil(4 * sqrt(Double($0.tokens) / peak))) }
+    }
+
+    var weeks: Int { (leadingDays + days.count + 6) / 7 }
+
+    func series(_ range: UsageRange) -> [UsagePoint] {
+        range == .today ? hours : Array(days.suffix(range.rawValue))
+    }
+}
+
+struct IslandBalance {
+    let name: String
+    let unit: String
+    let remaining: Double
+    let limit: Double?
+
+    init?(_ item: [String: Any]) {
+        guard let name = item["name"] as? String, !name.isEmpty,
+              let remaining = item["remaining"] as? Double, remaining.isFinite else { return nil }
+        self.name = name
+        self.remaining = remaining
+        unit = item["unit"] as? String ?? ""
+        limit = (item["limit"] as? Double).flatMap { $0 > 0 && $0.isFinite ? $0 : nil }
+    }
+}

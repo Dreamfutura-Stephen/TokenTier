@@ -1,0 +1,414 @@
+<!-- ============================================================
+     Settings Overlay — independent full-screen page
+     Loaded dynamically by js/modules/settings.js
+     ============================================================ -->
+<div id="settingsOverlay" class="stg-overlay">
+  <!-- Top bar with back button -->
+  <div class="stg-topbar">
+    <button class="stg-back-btn" onclick="SettingsModule.close()">
+      <span class="material-symbols-outlined">arrow_back</span>
+      返回
+    </button>
+    <div class="stg-topbar-divider"></div>
+    <span class="stg-topbar-title">设置</span>
+  </div>
+  <!-- Body -->
+  <div class="stg-page">
+    <div class="stg-sidebar">
+      <nav class="stg-nav">
+        <a class="stg-nav-item stg-nav-active" data-stg="general">
+          <span class="material-symbols-outlined">tune</span>通用
+        </a>
+        <a class="stg-nav-item" data-stg="appearance">
+          <span class="material-symbols-outlined">palette</span>外观
+        </a>
+        <a class="stg-nav-item" data-stg="shortcuts">
+          <span class="material-symbols-outlined">keyboard</span>快捷键
+        </a>
+        <a class="stg-nav-item" data-stg="agents-config">
+          <span class="material-symbols-outlined">smart_toy</span>智能体
+        </a>
+        <a class="stg-nav-item" data-stg="network">
+          <span class="material-symbols-outlined">wifi</span>网络代理
+        </a>
+        <a class="stg-nav-item" data-stg="notifications">
+          <span class="material-symbols-outlined">notifications</span>通知
+        </a>
+        <a class="stg-nav-item" data-stg="account">
+          <span class="material-symbols-outlined">manage_accounts</span>账号与安全
+        </a>
+        <a class="stg-nav-item" data-stg="about">
+          <span class="material-symbols-outlined">info</span>关于
+        </a>
+      </nav>
+    </div>
+    <div class="stg-content">
+
+      <!-- ── 通用 ─────────────────────────────────────────── -->
+      <div class="stg-panel" id="stg-general">
+        <h2 class="stg-panel-title">通用</h2>
+        <div class="stg-group">
+          <div class="stg-group-label">启动行为</div>
+          <div class="stg-row">
+            <div class="stg-row-info">
+              <div class="stg-row-name">开机自启动</div>
+              <div class="stg-row-desc">系统登录后自动启动 TokenNet</div>
+            </div>
+            <label class="ch-toggle"><input type="checkbox" id="toggle-autostart"><span class="ch-toggle-slider"></span></label>
+          </div>
+          <div class="stg-row">
+            <div class="stg-row-info">
+              <div class="stg-row-name">启动时最小化到托盘</div>
+              <div class="stg-row-desc">启动后不显示主窗口</div>
+            </div>
+            <label class="ch-toggle"><input type="checkbox" id="toggle-tray"><span class="ch-toggle-slider"></span></label>
+          </div>
+        </div>
+        <div class="stg-group">
+          <div class="stg-group-label">数据与缓存</div>
+          <div class="stg-row">
+            <div class="stg-row-info">
+              <div class="stg-row-name">自动清理日志缓存</div>
+              <div class="stg-row-desc">超过 7 天的日志将被自动清除</div>
+            </div>
+            <label class="ch-toggle"><input type="checkbox" id="toggle-autoclean" checked><span class="ch-toggle-slider"></span></label>
+          </div>
+          <div class="stg-row">
+            <div class="stg-row-info">
+              <div class="stg-row-name">清除所有缓存</div>
+              <div class="stg-row-desc">删除本地缓存数据，不影响渠道配置</div>
+            </div>
+            <button class="stg-btn-danger" id="btn-clear-cache">立即清除</button>
+          </div>
+        </div>
+        <div class="stg-group">
+          <div class="stg-group-label">语言</div>
+          <div class="stg-row">
+            <div class="stg-row-info">
+              <div class="stg-row-name">界面语言</div>
+              <div class="stg-row-desc">需要重启应用后生效</div>
+            </div>
+            <select class="stg-select" id="select-language">
+              <option value="en">English</option>
+              <option value="zh">简体中文</option>
+              <option value="zh-tw">繁體中文</option>
+              <option value="ja">日本語</option>
+              <option value="ko">한국어</option>
+              <option value="es">Español</option>
+              <option value="fr">Français</option>
+            </select>
+          </div>
+        </div>
+        <div class="stg-group">
+          <div class="stg-group-label">更新</div>
+          <div class="stg-row">
+            <div class="stg-row-info">
+              <div class="stg-row-name">自动检查更新</div>
+              <div class="stg-row-desc">当前版本 v1.0.0</div>
+            </div>
+            <label class="ch-toggle"><input type="checkbox" id="toggle-autoupdate" checked><span class="ch-toggle-slider"></span></label>
+          </div>
+          <div class="stg-row">
+            <div class="stg-row-info">
+              <div class="stg-row-name">检查更新</div>
+              <div class="stg-row-desc">手动检查是否有新版本</div>
+            </div>
+            <button class="stg-btn-ghost" id="btn-check-update">检查</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── 外观 ─────────────────────────────────────────── -->
+      <div class="stg-panel" id="stg-appearance" style="display:none">
+        <h2 class="stg-panel-title">外观</h2>
+        <div class="stg-group">
+          <div class="stg-group-label">主题</div>
+          <div class="stg-theme-grid">
+            <div class="stg-theme-card stg-theme-active" data-theme="dark">
+              <div class="stg-theme-preview stg-theme-preview--dark"></div>
+              <div class="stg-theme-name">深色</div>
+            </div>
+            <div class="stg-theme-card" data-theme="light">
+              <div class="stg-theme-preview stg-theme-preview--light"></div>
+              <div class="stg-theme-name">浅色</div>
+            </div>
+            <div class="stg-theme-card" data-theme="system">
+              <div class="stg-theme-preview stg-theme-preview--system"></div>
+              <div class="stg-theme-name">跟随系统</div>
+            </div>
+          </div>
+        </div>
+                <div class="stg-group">
+          <div class="stg-group-label">浮动弹窗</div>
+          <div class="stg-row">
+            <div class="stg-row-info">
+              <div class="stg-row-name">启用浮动弹窗</div>
+              <div class="stg-row-desc">在桌面顶部显示状态信息浮动窗口</div>
+            </div>
+            <label class="ch-toggle"><input type="checkbox" id="floatingIslandEnabled" checked><span class="ch-toggle-slider"></span></label>
+          </div>
+          <div class="stg-row">
+            <div class="stg-row-info">
+              <div class="stg-row-name">显示智能体状态</div>
+              <div class="stg-row-desc">显示运行中的智能体数量</div>
+            </div>
+            <label class="ch-toggle"><input type="checkbox" id="islandShowAgents" checked><span class="ch-toggle-slider"></span></label>
+          </div>
+          <div class="stg-row">
+            <div class="stg-row-info">
+              <div class="stg-row-name">显示套餐额度</div>
+              <div class="stg-row-desc">显示API套餐使用情况</div>
+            </div>
+            <label class="ch-toggle"><input type="checkbox" id="islandShowQuota" checked><span class="ch-toggle-slider"></span></label>
+          </div>
+          <div class="stg-row">
+            <div class="stg-row-info">
+              <div class="stg-row-name">显示网络状态</div>
+              <div class="stg-row-desc">显示网络连接状态</div>
+            </div>
+            <label class="ch-toggle"><input type="checkbox" id="islandShowNetwork" checked><span class="ch-toggle-slider"></span></label>
+          </div>
+          <div class="stg-row">
+            <div class="stg-row-info">
+              <div class="stg-row-name">显示位置</div>
+              <div class="stg-row-desc">浮动窗口在屏幕上的位置</div>
+            </div>
+            <select class="stg-select" id="islandPosition">
+              <option value="center">居中</option>
+              <option value="left">左侧</option>
+              <option value="right">右侧</option>
+            </select>
+          </div>
+        </div>
+        <div class="stg-group">
+          <div class="stg-group-label">主色调</div>
+          <div class="stg-row">
+            <div class="stg-row-info">
+              <div class="stg-row-name">强调色</div>
+              <div class="stg-row-desc">当前: 霓虹绿 #6DFE9C</div>
+            </div>
+            <div style="width:24px;height:24px;border-radius:50%;background:#6DFE9C;border:2px solid rgba(255,255,255,0.2);flex-shrink:0"></div>
+          </div>
+        </div>
+        <div class="stg-group">
+          <div class="stg-group-label">界面密度</div>
+          <div class="stg-row">
+            <div class="stg-row-info">
+              <div class="stg-row-name">紧凑模式</div>
+              <div class="stg-row-desc">减小内边距与组件间距</div>
+            </div>
+            <label class="ch-toggle"><input type="checkbox" id="toggle-compact"><span class="ch-toggle-slider"></span></label>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── 快捷键 ────────────────────────────────────────── -->
+      <div class="stg-panel" id="stg-shortcuts" style="display:none">
+        <h2 class="stg-panel-title">快捷键</h2>
+
+        <div class="stg-group">
+          <div class="stg-group-label">界面</div>
+          <div class="sc-row" data-sc-id="zoom-in">
+            <div class="sc-name">放大界面</div>
+            <div class="sc-binding-wrap">
+              <div class="sc-binding" data-sc-id="zoom-in"></div>
+              <button class="sc-btn-reset" data-sc-id="zoom-in" title="恢复默认"><span class="material-symbols-outlined">history</span></button>
+              <button class="sc-btn-record" data-sc-id="zoom-in" title="录制新快捷键"><span class="material-symbols-outlined">keyboard</span></button>
+              <label class="ch-toggle sc-toggle"><input type="checkbox" data-sc-id="zoom-in" checked><span class="ch-toggle-slider"></span></label>
+            </div>
+          </div>
+          <div class="sc-row" data-sc-id="zoom-out">
+            <div class="sc-name">缩小界面</div>
+            <div class="sc-binding-wrap">
+              <div class="sc-binding" data-sc-id="zoom-out"></div>
+              <button class="sc-btn-reset" data-sc-id="zoom-out" title="恢复默认"><span class="material-symbols-outlined">history</span></button>
+              <button class="sc-btn-record" data-sc-id="zoom-out" title="录制新快捷键"><span class="material-symbols-outlined">keyboard</span></button>
+              <label class="ch-toggle sc-toggle"><input type="checkbox" data-sc-id="zoom-out" checked><span class="ch-toggle-slider"></span></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="stg-group">
+          <div class="stg-group-label">应用</div>
+          <div class="sc-row" data-sc-id="open-settings">
+            <div class="sc-name">打开设置</div>
+            <div class="sc-binding-wrap">
+              <div class="sc-binding" data-sc-id="open-settings"></div>
+              <button class="sc-btn-reset" data-sc-id="open-settings" title="恢复默认"><span class="material-symbols-outlined">history</span></button>
+              <button class="sc-btn-record" data-sc-id="open-settings" title="录制新快捷键"><span class="material-symbols-outlined">keyboard</span></button>
+              <label class="ch-toggle sc-toggle"><input type="checkbox" data-sc-id="open-settings" checked><span class="ch-toggle-slider"></span></label>
+            </div>
+          </div>
+          <div class="sc-row" data-sc-id="toggle-window">
+            <div class="sc-name">显示 / 隐藏窗口</div>
+            <div class="sc-binding-wrap">
+              <div class="sc-binding" data-sc-id="toggle-window"></div>
+              <button class="sc-btn-reset" data-sc-id="toggle-window" title="恢复默认"><span class="material-symbols-outlined">history</span></button>
+              <button class="sc-btn-record" data-sc-id="toggle-window" title="录制新快捷键"><span class="material-symbols-outlined">keyboard</span></button>
+              <label class="ch-toggle sc-toggle"><input type="checkbox" data-sc-id="toggle-window" checked><span class="ch-toggle-slider"></span></label>
+            </div>
+          </div>
+          <div class="sc-row" data-sc-id="new-chat">
+            <div class="sc-name">新建对话</div>
+            <div class="sc-binding-wrap">
+              <div class="sc-binding" data-sc-id="new-chat"></div>
+              <button class="sc-btn-reset" data-sc-id="new-chat" title="恢复默认"><span class="material-symbols-outlined">history</span></button>
+              <button class="sc-btn-record" data-sc-id="new-chat" title="录制新快捷键"><span class="material-symbols-outlined">keyboard</span></button>
+              <label class="ch-toggle sc-toggle"><input type="checkbox" data-sc-id="new-chat" checked><span class="ch-toggle-slider"></span></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="stg-group">
+          <div class="stg-group-label">节点</div>
+          <div class="sc-row" data-sc-id="open-gateway">
+            <div class="sc-name">打开网关</div>
+            <div class="sc-binding-wrap">
+              <div class="sc-binding" data-sc-id="open-gateway"></div>
+              <button class="sc-btn-reset" data-sc-id="open-gateway" title="恢复默认"><span class="material-symbols-outlined">history</span></button>
+              <button class="sc-btn-record" data-sc-id="open-gateway" title="录制新快捷键"><span class="material-symbols-outlined">keyboard</span></button>
+              <label class="ch-toggle sc-toggle"><input type="checkbox" data-sc-id="open-gateway" checked><span class="ch-toggle-slider"></span></label>
+            </div>
+          </div>
+          <div class="sc-row" data-sc-id="open-models">
+            <div class="sc-name">打开模型</div>
+            <div class="sc-binding-wrap">
+              <div class="sc-binding" data-sc-id="open-models"></div>
+              <button class="sc-btn-reset" data-sc-id="open-models" title="恢复默认"><span class="material-symbols-outlined">history</span></button>
+              <button class="sc-btn-record" data-sc-id="open-models" title="录制新快捷键"><span class="material-symbols-outlined">keyboard</span></button>
+              <label class="ch-toggle sc-toggle"><input type="checkbox" data-sc-id="open-models" checked><span class="ch-toggle-slider"></span></label>
+            </div>
+          </div>
+          <div class="sc-row" data-sc-id="open-agents">
+            <div class="sc-name">打开智能体</div>
+            <div class="sc-binding-wrap">
+              <div class="sc-binding" data-sc-id="open-agents"></div>
+              <button class="sc-btn-reset" data-sc-id="open-agents" title="恢复默认"><span class="material-symbols-outlined">history</span></button>
+              <button class="sc-btn-record" data-sc-id="open-agents" title="录制新快捷键"><span class="material-symbols-outlined">keyboard</span></button>
+              <label class="ch-toggle sc-toggle"><input type="checkbox" data-sc-id="open-agents" checked><span class="ch-toggle-slider"></span></label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Recording hint -->
+        <div class="sc-recording-hint" id="scRecordingHint" style="display:none">
+          <span class="material-symbols-outlined">keyboard</span>
+          <span id="scRecordingHintText">请按下快捷键组合…</span>
+          <button id="scRecordingCancel">取消</button>
+        </div>
+      </div>
+
+      <!-- ── 智能体 ─────────────────────────────────────────── -->
+      <div class="stg-panel" id="stg-agents-config" style="display:none">
+        <h2 class="stg-panel-title">智能体</h2>
+        <div class="stg-group" id="agentOrderGroup">
+          <div class="stg-group-label">首页展示与排序（拖拽调整顺序）</div>
+          <div class="stg-row agent-sortable-row" id="agent-row-claudecode" draggable="true" data-agent-id="claudecode">
+            <span class="agent-drag-handle material-symbols-outlined">drag_indicator</span>
+            <div class="stg-row-info">
+              <div class="stg-row-name">ClaudeCode</div>
+              <div class="stg-row-desc">Engineered by Anthropic</div>
+            </div>
+            <label class="ch-toggle"><input type="checkbox" id="agent-visible-claudecode" checked><span class="ch-toggle-slider"></span></label>
+          </div>
+          <div class="stg-row agent-sortable-row" id="agent-row-codex" draggable="true" data-agent-id="codex">
+            <span class="agent-drag-handle material-symbols-outlined">drag_indicator</span>
+            <div class="stg-row-info">
+              <div class="stg-row-name">Codex</div>
+              <div class="stg-row-desc">Microsoft Optimized</div>
+            </div>
+            <label class="ch-toggle"><input type="checkbox" id="agent-visible-codex" checked><span class="ch-toggle-slider"></span></label>
+          </div>
+          <div class="stg-row agent-sortable-row" id="agent-row-opencode" draggable="true" data-agent-id="opencode">
+            <span class="agent-drag-handle material-symbols-outlined">drag_indicator</span>
+            <div class="stg-row-info">
+              <div class="stg-row-name">OpenCode</div>
+              <div class="stg-row-desc">Distributed OSS</div>
+            </div>
+            <label class="ch-toggle"><input type="checkbox" id="agent-visible-opencode" checked><span class="ch-toggle-slider"></span></label>
+          </div>
+          <div class="stg-row agent-sortable-row" id="agent-row-openclaw" draggable="true" data-agent-id="openclaw">
+            <span class="agent-drag-handle material-symbols-outlined">drag_indicator</span>
+            <div class="stg-row-info">
+              <div class="stg-row-name">OpenClaw</div>
+              <div class="stg-row-desc">Kinetic Sub-protocol</div>
+            </div>
+            <label class="ch-toggle"><input type="checkbox" id="agent-visible-openclaw" checked><span class="ch-toggle-slider"></span></label>
+          </div>
+          <div class="stg-row agent-sortable-row" id="agent-row-hermes" draggable="true" data-agent-id="hermes">
+            <span class="agent-drag-handle material-symbols-outlined">drag_indicator</span>
+            <div class="stg-row-info">
+              <div class="stg-row-name">Hermes</div>
+              <div class="stg-row-desc">Nous Research Agent</div>
+            </div>
+            <label class="ch-toggle"><input type="checkbox" id="agent-visible-hermes" checked><span class="ch-toggle-slider"></span></label>
+          </div>
+          <div class="stg-row agent-sortable-row" id="agent-row-cursor" draggable="true" data-agent-id="cursor">
+            <span class="agent-drag-handle material-symbols-outlined">drag_indicator</span>
+            <div class="stg-row-info">
+              <div class="stg-row-name">Cursor</div>
+              <div class="stg-row-desc">Native IDE Bridge</div>
+            </div>
+            <label class="ch-toggle"><input type="checkbox" id="agent-visible-cursor" checked><span class="ch-toggle-slider"></span></label>
+          </div>
+          <div class="stg-row agent-sortable-row" id="agent-row-windsurf" draggable="true" data-agent-id="windsurf">
+            <span class="agent-drag-handle material-symbols-outlined">drag_indicator</span>
+            <div class="stg-row-info">
+              <div class="stg-row-name">Windsurf</div>
+              <div class="stg-row-desc">Visual Programming</div>
+            </div>
+            <label class="ch-toggle"><input type="checkbox" id="agent-visible-windsurf" checked><span class="ch-toggle-slider"></span></label>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── 网络代理 ──────────────────────────────────────── -->
+      <div class="stg-panel" id="stg-network" style="display:none">
+        <h2 class="stg-panel-title">网络代理</h2>
+        <div class="stg-placeholder"><span class="material-symbols-outlined">wifi</span><p>网络代理配置即将推出</p></div>
+      </div>
+
+      <!-- ── 通知 ─────────────────────────────────────────── -->
+      <div class="stg-panel" id="stg-notifications" style="display:none">
+        <h2 class="stg-panel-title">通知</h2>
+        <div class="stg-placeholder"><span class="material-symbols-outlined">notifications</span><p>通知配置即将推出</p></div>
+      </div>
+
+      <!-- ── 账号与安全 ─────────────────────────────────────── -->
+      <div class="stg-panel" id="stg-account" style="display:none">
+        <h2 class="stg-panel-title">账号与安全</h2>
+        <div class="stg-placeholder"><span class="material-symbols-outlined">manage_accounts</span><p>账号设置即将推出</p></div>
+      </div>
+
+      <!-- ── 关于 ─────────────────────────────────────────── -->
+      <div class="stg-panel" id="stg-about" style="display:none">
+        <h2 class="stg-panel-title">关于 TokenNet</h2>
+        <div class="stg-group">
+          <div class="stg-group-label">版本信息</div>
+          <div class="stg-row">
+            <div class="stg-row-info"><div class="stg-row-name">当前版本</div></div>
+            <span style="font-family:var(--font-headline);font-size:0.82rem;color:var(--primary)">v1.0.0</span>
+          </div>
+          <div class="stg-row">
+            <div class="stg-row-info"><div class="stg-row-name">构建标识</div></div>
+            <span style="font-family:var(--font-headline);font-size:0.82rem;color:var(--on-surface-variant)">desktop-tauri-1.0.0</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- Confirm Dialog — generic lightweight -->
+<div class="modal-shell" id="confirmDialog">
+  <div class="modal-card confirm-card">
+    <div class="confirm-icon"><span class="material-symbols-outlined">warning</span></div>
+    <div class="confirm-title" id="confirmTitle">确认操作</div>
+    <div class="confirm-body" id="confirmBody">此操作不可撤销，确认继续？</div>
+    <div class="confirm-actions">
+      <button class="confirm-btn-cancel" id="confirmCancel">取消</button>
+      <button class="confirm-btn-ok" id="confirmOk">确认</button>
+    </div>
+  </div>
+</div>

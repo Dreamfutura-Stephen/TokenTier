@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TokenNet — AI 算力 P2P 互助网络 (PT Station)</title>
+  <meta name="description" content="全球第一个大模型算力 P2P 极客互助网络。使用您的闲置 API Key 做种换取全局分享率 (Karma)，零法币交易，构建纯粹的开源 AI 算力乌托邦。">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="index.css">
+</head>
+<body>
+  <!-- Ambient background -->
+  <div class="ambient-bg">
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+    <div class="ambient-orb orb-3"></div>
+  </div>
+
+  <!-- Navigation -->
+  <nav class="navbar" id="navbar">
+    <div class="nav-inner">
+      <div class="nav-brand">
+        <div class="brand-icon">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+            <circle cx="14" cy="14" r="12" stroke="url(#brandGrad)" stroke-width="2"/>
+            <path d="M9 14L12.5 17.5L19 10.5" stroke="url(#brandGrad)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <defs>
+              <linearGradient id="brandGrad" x1="0" y1="0" x2="28" y2="28">
+                <stop offset="0%" stop-color="#6EE7B7"/>
+                <stop offset="100%" stop-color="#3B82F6"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <span class="brand-name">TokenNet</span>
+      </div>
+      <div class="nav-links">
+        <a href="#architecture" class="nav-link">P2P 协议族</a>
+        <a href="#marketplace" class="nav-link">当前在线做种池</a>
+        <a href="#dashboard" class="nav-link">我的数据面板</a>
+        <a href="#dispatch" class="nav-link">零知识网关</a>
+      </div>
+      <div class="nav-actions">
+        <!-- Replaced balance with PT Ratio stats -->
+        <div class="user-stats" style="display:flex; align-items:center; gap: 16px; margin-right: 16px; font-family: 'JetBrains Mono', monospace;">
+           <div style="display:flex; flex-direction:column; align-items:flex-end;">
+              <span style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase;">分享率 (Ratio)</span>
+              <span style="font-size: 0.9rem; color: var(--success); font-weight: 600;">1.84</span>
+           </div>
+           <div style="display:flex; flex-direction:column; align-items:flex-end;">
+              <span style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase;">累计做种</span>
+              <span style="font-size: 0.9rem; color: #fff;">4.5M Tks</span>
+           </div>
+        </div>
+        <button class="btn-ghost" id="btn-whitepaper">极客公约</button>
+        <button class="btn-primary" id="btn-join">连接我的桌面端</button>
+      </div>
+      <button class="nav-toggle" id="nav-toggle" aria-label="切换菜单">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Hero Section -->
+  <section class="hero" id="hero">
+    <div class="hero-content">
+      <div class="hero-badge">
+        <span class="badge-dot"></span>
+        <span>全球首个去中心化 AI 算力 P2P 互助网络</span>
+      </div>
+      <h1 class="hero-title">
+        <span class="title-line">AI 时代的</span>
+        <span class="title-line gradient-text">Private Tracker 协议</span>
+      </h1>
+      <p class="hero-subtitle">
+        电驴做种模型 <span class="sep">×</span> PT 站分享率控制 <span class="sep">×</span> 零知识网关
+      </p>
+      <p class="hero-desc">
+        将您高昂且用不完的官方 API Key 化作种子挂载。用您的闲置信用 (Karma) 免费调用全球极客池中的所有闭源大模型。
+      </p>
+      <div class="hero-actions">
+        <button class="btn-primary btn-lg" id="btn-explore">
+          <span>开源白皮书</span>
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+            <path d="M4 10H16M16 10L11 5M16 10L11 15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <button class="btn-outline btn-lg" id="btn-demo">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+            <polygon points="8,5 16,10 8,15" fill="currentColor"/>
+          </svg>
+          <span>观看黑客演示</span>
+        </button>
+      </div>
+      <div class="hero-stats">
+        <div class="stat-item">
+          <span class="stat-value" data-target="1542">1,542</span>
+          <span class="stat-label">全局做种节点</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-item">
+          <span class="stat-value" data-target="100">100</span><span class="stat-value" style="font-size:0.5em">%</span>
+          <span class="stat-label">开源且无币</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-item">
+          <span class="stat-value">E2E</span>
+          <span class="stat-label">全内存混淆中继</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-item">
+          <span class="stat-value">0</span>
+          <span class="stat-label">法币交易风险</span>
+        </div>
+      </div>
+    </div>
+    <div class="hero-visual">
+      <div class="hero-diagram">
+        <!-- Animated network diagram -->
+        <canvas id="networkCanvas"></canvas>
+        <div class="diagram-overlay">
+          <div class="diagram-node node-center">
+            <div class="node-pulse"></div>
+            <div class="node-icon">⚡</div>
+            <div class="node-label">Tracker 引擎</div>
+          </div>
+          <div class="diagram-node node-tl">
+            <div class="node-icon">🧑‍💻</div>
+            <div class="node-label">Seeder 做种</div>
+          </div>
+          <div class="diagram-node node-tr">
+            <div class="node-icon">🏢</div>
+            <div class="node-label">SuperSeeder</div>
+          </div>
+          <div class="diagram-node node-bl">
+            <div class="node-icon">📱</div>
+            <div class="node-label">Leecher 端</div>
+          </div>
+          <div class="diagram-node node-br">
+            <div class="node-icon">🌏</div>
+            <div class="node-label">零知识网关</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- P2P Protocol Architecture -->
+  <section class="section" id="architecture">
+    <div class="section-container">
+      <div class="section-header">
+        <span class="section-tag">P2P PROTOCOL</span>
+        <h2 class="section-title">互助协议架构</h2>
+        <p class="section-desc">零法币、零中间商，纯粹的极客算力以物易物网络</p>
+      </div>
+      <div class="core-system">
+        <div class="core-header"><div class="core-indicator"></div><h3>Tracker 核心系统</h3></div>
+        <div class="core-modules">
+          <div class="core-module" data-delay="0">
+            <div class="module-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M12 2L2 7L12 12L22 7L12 2Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 17L12 22L22 17" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 12L12 17L22 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <h4>P2P 匹配引擎</h4><p>毫秒级 Seeder<br>寻优匹配</p>
+          </div>
+          <div class="core-module" data-delay="100">
+            <div class="module-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.5"/><path d="M12 1V3M12 21V23M4.22 4.22L5.64 5.64M18.36 18.36L19.78 19.78M1 12H3M21 12H23M4.22 19.78L5.64 18.36M18.36 5.64L19.78 4.22" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></div>
+            <h4>智能路由</h4><p>基于 Ratio 评分<br>动态选优分发</p>
+          </div>
+          <div class="core-module" data-delay="200">
+            <div class="module-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none"><rect x="2" y="3" width="20" height="18" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M2 9H22M8 9V21" stroke="currentColor" stroke-width="1.5"/></svg></div>
+            <h4>Karma 结算</h4><p>实时 Token 计量<br>零抽水双向记账</p>
+          </div>
+          <div class="core-module" data-delay="300">
+            <div class="module-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M12 22C12 22 20 18 20 12V5L12 2L4 5V12C4 18 12 22 12 22Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 12L11 14L15 10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+            <h4>暗水印探针</h4><p>模型真伪验证<br>防作弊仲裁</p>
+          </div>
+        </div>
+      </div>
+      <div class="node-tiers">
+        <div class="tier-card tier-weak" data-tier="casual">
+          <div class="tier-badge">轻种子</div><div class="tier-emoji">🧑‍💻</div>
+          <h3>个人闲置做种</h3><p class="tier-desc">用不完的 API 额度随手挂上</p>
+          <ul class="tier-features"><li><span class="feature-icon">✦</span><span>个人 GPT/Claude 剩余额度</span></li><li><span class="feature-icon">✦</span><span>随开随停，灵活挂载</span></li><li><span class="feature-icon">✦</span><span>低 QPS 安全做种</span></li></ul>
+          <div class="tier-metric"><span class="metric-label">稳定性</span><div class="metric-bar"><div class="metric-fill" style="--fill: 35%"></div></div></div>
+          <div class="tier-metric"><span class="metric-label">Karma 产出</span><div class="metric-bar"><div class="metric-fill" style="--fill: 50%"></div></div></div>
+        </div>
+        <div class="tier-card tier-mid" data-tier="dedicated">
+          <div class="tier-badge">中种子</div><div class="tier-emoji">🏪</div>
+          <h3>专业做种节点</h3><p class="tier-desc">多账号长期稳定做种</p>
+          <ul class="tier-features"><li><span class="feature-icon">✦</span><span>多 Key 批量挂载</span></li><li><span class="feature-icon">✦</span><span>7×24 在线做种</span></li><li><span class="feature-icon">✦</span><span>高 Karma 积累速度</span></li></ul>
+          <div class="tier-metric"><span class="metric-label">稳定性</span><div class="metric-bar"><div class="metric-fill" style="--fill: 75%"></div></div></div>
+          <div class="tier-metric"><span class="metric-label">Karma 产出</span><div class="metric-bar"><div class="metric-fill" style="--fill: 80%"></div></div></div>
+        </div>
+        <div class="tier-card tier-strong" data-tier="superseeder">
+          <div class="tier-badge">超级种子</div><div class="tier-emoji">🏢</div>
+          <h3>SuperSeeder 节点</h3><p class="tier-desc">社区贡献者 / 高可用集群</p>
+          <ul class="tier-features"><li><span class="feature-icon">✦</span><span>高并发集群做种</span></li><li><span class="feature-icon">✦</span><span>极高 Ratio 信誉</span></li><li><span class="feature-icon">✦</span><span>社区治理投票权</span></li></ul>
+          <div class="tier-metric"><span class="metric-label">稳定性</span><div class="metric-bar"><div class="metric-fill" style="--fill: 95%"></div></div></div>
+          <div class="tier-metric"><span class="metric-label">Karma 产出</span><div class="metric-bar"><div class="metric-fill" style="--fill: 95%"></div></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Dashboard: Karma Stats -->
+  <section class="section section-dark" id="dashboard">
+    <div class="section-container">
+      <div class="section-header">
+        <span class="section-tag">MY KARMA</span>
+        <h2 class="section-title">个人 Karma 数据面板</h2>
+        <p class="section-desc">实时追踪做种贡献与分享率，掌握你在全网的信誉等级</p>
+      </div>
+      <div class="dashboard-mock">
+        <div class="dash-sidebar"><ul><li class="active">Karma 概览</li><li>做种记录</li><li>吸血记录</li><li>节点状态</li></ul></div>
+        <div class="dash-main">
+          <div class="dash-cards">
+            <div class="dash-card"><h4>当前 Karma 余额</h4><div class="dash-value gradient-text">12,450</div></div>
+            <div class="dash-card"><h4>分享率 (Ratio)</h4><div class="dash-value">1.84</div></div>
+            <div class="dash-card"><h4>累计做种 Tokens</h4><div class="dash-value">84.5M</div></div>
+          </div>
+          <div class="dash-chart"><div class="chart-title">过去 7 天 做种 / 吸血 Karma 流水</div><div class="chart-area" id="mockChart"></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Zero-Knowledge Gateway -->
+  <section class="section" id="dispatch">
+    <div class="section-container">
+      <div class="section-header">
+        <span class="section-tag">ZERO-KNOWLEDGE GATEWAY</span>
+        <h2 class="section-title">零知识路由网关</h2>
+        <p class="section-desc">请求全程内存中转、Header 洗胃、做种者零感知的安全隧道</p>
+      </div>
+      <div class="dispatch-flow">
+        <div class="dispatch-step step-request"><div class="step-number">01</div><div class="step-content"><div class="step-icon-wrap"><div class="step-icon">📱</div></div><h3>Leecher 发起请求</h3><p>选择模型 + 校验 Karma 余额</p></div></div>
+        <div class="dispatch-connector"><div class="connector-line"><div class="connector-particle"></div></div></div>
+        <div class="dispatch-step step-gateway"><div class="step-number">02</div><div class="step-content"><div class="step-icon-wrap gateway-icon"><div class="step-icon">🔀</div></div><h3>Tracker 匹配路由</h3><div class="gateway-tasks"><div class="gateway-task"><span class="task-num">①</span><span>内容安全前置过滤</span></div><div class="gateway-task"><span class="task-num">②</span><span>模型 & Seeder 寻优</span></div><div class="gateway-task"><span class="task-num">③</span><span>Ratio 信誉权重排序</span></div></div></div></div>
+        <div class="dispatch-connector"><div class="connector-line split"><div class="connector-particle"></div></div></div>
+        <div class="dispatch-split">
+          <div class="split-branch branch-left"><div class="branch-tag">轻种子 / 闲置节点</div><div class="branch-target"><div class="branch-icon">🧑‍💻</div><span>个人桌面做种端</span></div></div>
+          <div class="split-or">智能<br>匹配</div>
+          <div class="split-branch branch-right"><div class="branch-tag">超级种子 / 高可用</div><div class="branch-target"><div class="branch-icon">🏢</div><span>SuperSeeder 集群</span></div></div>
+        </div>
+        <div class="dispatch-connector"><div class="connector-line merge"><div class="connector-particle"></div></div></div>
+        <div class="dispatch-step step-verify"><div class="step-number">03</div><div class="step-content"><div class="step-icon-wrap verify-icon"><div class="step-icon">✅</div></div><h3>校验 & Karma 结算</h3><div class="verify-items"><span class="verify-tag">暗水印探针验真</span><span class="verify-tag">截取 usage 计量</span><span class="verify-tag">双向 Karma 原子结算</span></div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Final CTA -->
+  <section class="section section-cta" id="cta">
+    <div class="section-container">
+      <div class="cta-content">
+        <h2 class="cta-title">不是代理站，不是交易所<br><span class="gradient-text">是 AI 时代的 Private Tracker 协议</span></h2>
+        <p class="cta-desc">做种你的闲置 API Key，白嫖全球大模型。零法币，纯开源。</p>
+        <div class="cta-tags"><span class="cta-tag">电驴做种</span><span class="cta-tag-sep">+</span><span class="cta-tag">PT 分享率</span><span class="cta-tag-sep">+</span><span class="cta-tag">零知识网关</span></div>
+        <div class="cta-actions">
+          <button class="btn-primary btn-xl"><span>下载桌面端开始做种</span><svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M5 12H19M19 12L13 6M19 12L13 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button class="btn-outline btn-xl">GitHub 开源仓库</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <div class="brand-icon"><svg width="24" height="24" viewBox="0 0 28 28" fill="none"><circle cx="14" cy="14" r="12" stroke="url(#brandGrad2)" stroke-width="2"/><path d="M9 14L12.5 17.5L19 10.5" stroke="url(#brandGrad2)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><defs><linearGradient id="brandGrad2" x1="0" y1="0" x2="28" y2="28"><stop offset="0%" stop-color="#6EE7B7"/><stop offset="100%" stop-color="#3B82F6"/></linearGradient></defs></svg></div>
+        <span class="brand-name">TokenNet</span>
+      </div>
+      <p class="footer-copy">© 2026 TokenNet — Open-source P2P AI Compute Mutual Aid Network. tokennet.org</p>
+    </div>
+  </footer>
+
+  <!-- Modal: Join P2P Network -->
+  <div class="modal-overlay" id="joinModal">
+    <div class="modal-content">
+      <button class="modal-close" id="joinModalClose">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M18 6L6 18M6 6L18 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <div class="modal-header">
+        <div class="brand-icon" style="margin: 0 auto 16px;">
+          <svg width="40" height="40" viewBox="0 0 28 28" fill="none"><circle cx="14" cy="14" r="12" stroke="url(#modalBrandGrad)" stroke-width="2"/><path d="M9 14L12.5 17.5L19 10.5" stroke="url(#modalBrandGrad)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><defs><linearGradient id="modalBrandGrad" x1="0" y1="0" x2="28" y2="28"><stop offset="0%" stop-color="#6EE7B7"/><stop offset="100%" stop-color="#3B82F6"/></linearGradient></defs></svg>
+        </div>
+        <h3 class="modal-title">加入 TokenNet P2P 互助网络</h3>
+        <p class="modal-desc">成为首批参与全球 AI 算力互助的极客节点。做种赚 Karma，白嫖全球大模型。</p>
+      </div>
+      <form class="join-form" id="joinForm">
+        <div class="form-group">
+          <label>您希望作为什么角色加入？</label>
+          <div class="role-selector">
+            <label class="role-option">
+              <input type="radio" name="role" value="seeder" checked>
+              <div class="role-card"><span class="role-icon">🌱</span><span class="role-name">做种者 (Seeder)</span><span class="role-sub">贡献闲置额度</span></div>
+            </label>
+            <label class="role-option">
+              <input type="radio" name="role" value="leecher">
+              <div class="role-card"><span class="role-icon">💻</span><span class="role-name">调用者 (Leecher)</span><span class="role-sub">消耗 Karma 使用</span></div>
+            </label>
+            <label class="role-option">
+              <input type="radio" name="role" value="both">
+              <div class="role-card"><span class="role-icon">🔄</span><span class="role-name">双向互助</span><span class="role-sub">做种 + 调用</span></div>
+            </label>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="email">联系邮箱</label>
+          <input type="email" id="email" class="form-input" placeholder="your@email.com" required>
+        </div>
+        <div class="form-group">
+          <label for="details">使用场景（选填）</label>
+          <textarea id="details" class="form-input" rows="3" placeholder="例如：我有 Claude Pro 的闲置额度，想做种赚 Karma..."></textarea>
+        </div>
+        <button type="submit" class="btn-primary btn-lg" style="width: 100%; margin-top: 16px;">加入互助网络</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Peer Connect -->
+  <div class="modal-overlay" id="buyModal">
+    <div class="modal-content" style="max-width: 480px;">
+      <button class="modal-close" id="buyModalClose">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M18 6L6 18M6 6L18 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <div class="modal-header" style="margin-bottom: 24px;">
+        <h3 class="modal-title">P2P 对等配对确认</h3>
+        <p class="modal-desc" id="buyModalDesc">与做种节点建立安全隧道</p>
+      </div>
+      <div class="buy-node-preview" style="background: rgba(0,0,0,0.3); padding: 16px; border-radius: 12px; margin-bottom: 24px; border: 1px solid var(--border-color);">
+        <div style="display: flex; justify-content: space-between; margin-bottom: 12px;">
+          <strong style="color: var(--text-primary);" id="buyNodeName">Peer_XXXXXX</strong>
+          <span style="color: var(--text-secondary); background: rgba(255,255,255,0.1); padding: 2px 8px; border-radius: 8px; font-size: 0.8rem;" id="buyNodeModel">Claude 3.5 Sonnet</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; font-size: 0.9rem;">
+          <span style="color: var(--text-muted);">Karma 消耗率</span>
+          <span style="color: var(--accent-green); font-weight: bold; font-family: var(--font-mono);" id="buyNodePrice">0.03 R / 1K Tks</span>
+        </div>
+      </div>
+      <form class="join-form" id="buyForm">
+        <div class="form-group">
+          <label>预计调用 Token 量</label>
+          <div style="display: flex; gap: 12px;">
+            <button type="button" class="btn-outline buy-amount-btn" style="flex: 1;" data-val="1">1M</button>
+            <button type="button" class="btn-outline buy-amount-btn" style="flex: 1; border-color: var(--primary-color); background: rgba(59,130,246,0.1);" data-val="5">5M</button>
+            <button type="button" class="btn-outline buy-amount-btn" style="flex: 1;" data-val="10">10M</button>
+          </div>
+        </div>
+        <div class="form-group" style="margin-top: 16px;">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span style="color: var(--text-muted); font-size: 0.9rem;">预计消耗 Karma</span>
+            <span style="color: var(--text-primary); font-size: 1.5rem; font-weight: bold; font-family: var(--font-mono);" id="buyTotalAmount">150 Karma</span>
+          </div>
+        </div>
+        <button type="submit" class="btn-primary btn-lg" style="width: 100%; margin-top: 24px; background: var(--accent-green);">确认配对连通</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

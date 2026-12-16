@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>TokenNet - Sovereign Compute Node</title>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="window-header" data-tauri-drag-region>
+    <div class="window-header-left">
+      <div class="traffic-lights">
+        <button class="tl-btn tl-close" id="btnClose" title="关闭"></button>
+        <button class="tl-btn tl-minimize" id="btnMinimize" title="最小化"></button>
+        <button class="tl-btn tl-maximize" id="btnMaximize" title="最大化"></button>
+      </div>
+    </div>
+    <div class="window-branding" data-tauri-drag-region>
+      <span class="topbar-brand-title">TOKENNET</span>
+    </div>
+    
+        <div class="window-actions">
+      <!-- Update Badge -->
+      <button class="upd-badge" id="btnUpdateBadge" style="display:none" title="有可用更新">
+        <span class="upd-badge-icon"><span class="material-symbols-outlined">sync</span></span>
+        <span class="upd-badge-text">有可用更新</span>
+        <div class="upd-progress-bar"><div class="upd-progress-fill" id="updProgressFill"></div></div>
+        <span class="upd-badge-status" id="updBadgeStatus"></span>
+      </button>
+      <!-- Language Switcher -->
+      <div class="lang-switcher-wrap">
+        <button class="win-btn win-btn-ghost win-btn-icon" id="btnLangSwitcher" title="切换语言">
+          <span class="material-symbols-outlined">translate</span>
+        </button>
+        <!-- Language Dropdown Menu -->
+        <div class="lang-dropdown" id="langDropdown">
+        <div class="lang-option active" data-lang="en">
+          <span>English</span>
+        </div>
+        <div class="lang-option" data-lang="zh">
+          <span>简体中文</span>
+        </div>
+        <div class="lang-option" data-lang="zh-tw">
+          <span>繁體中文</span>
+        </div>
+        <div class="lang-option" data-lang="ja">
+          <span>日本語</span>
+        </div>
+        <div class="lang-option" data-lang="ko">
+          <span>한국어</span>
+        </div>
+        <div class="lang-option" data-lang="es">
+          <span>Español</span>
+        </div>
+        <div class="lang-option" data-lang="fr">
+          <span>Français</span>
+        </div>
+        </div><!-- /lang-dropdown -->
+      </div><!-- /lang-switcher-wrap -->
+
+      <button class="win-btn win-btn-ghost win-btn-icon" id="btnNotifications" title="通知">
+        <span class="material-symbols-outlined">notifications</span>
+      </button>
+      <button class="win-btn win-btn-ghost win-btn-icon" id="btnSettingsShortcut" title="设置">
+        <span class="material-symbols-outlined">settings</span>
+      </button>
+
+      <button class="win-btn win-btn-primary" id="btnConnectNodeHeader">Sign In</button>
+    </div>
+  </div>
+  <div class="app-container">
+    <aside class="sidebar">
+      <!-- Brand Logo Area -->
+      <div class="sidebar-brand">
+        <div class="brand-logo">
+          <img src="assets/logo.png" alt="TokenNet Logo" class="brand-logo-img">
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">TokenNet</div>
+          <div class="brand-subtitle">The Kinetic Ledger</div>
+        </div>
+      </div>
+
+      <nav class="nav-menu">
+        <a href="#" class="nav-item active" data-target="agents">
+          <span class="nav-icon"><span class="material-symbols-outlined">smart_toy</span></span>
+          <span>智能体配置</span>
+        </a>
+        <a href="#" class="nav-item" data-target="gateway">
+          <span class="nav-icon"><span class="material-symbols-outlined">lan</span></span>
+          <span>网关配置</span>
+        </a>
+        <a href="#" class="nav-item" data-target="models">
+          <span class="nav-icon"><span class="material-symbols-outlined">psychology_alt</span></span>
+          <span>本地模型</span>
+        </a>
+        <a href="#" class="nav-item" data-target="sharing">
+          <span class="nav-icon"><span class="material-symbols-outlined">share_reviews</span></span>
+          <span>算力共享</span>
+        </a>
+        <a href="#" class="nav-item" data-target="stats">
+          <span class="nav-icon"><span class="material-symbols-outlined">leaderboard</span></span>
+          <span>数据统计</span>
+        </a>
+      </nav>
+
+
+      <div class="sidebar-footer">
+        <a href="#" class="nav-item sidebar-footer-item" data-target="logs">
+          <span class="nav-icon">📋</span>
+          <span>LOGS</span>
+        </a>
+        <a href="#" class="nav-item sidebar-footer-item" data-target="terminal">
+          <span class="nav-icon">⌘</span>
+          <span>TERMINAL</span>
+        </a>
+      </div>
+
+      <div class="status-panel">
+        <div class="status-indicator online" id="globalStatusDot"></div>
+        <div class="status-info">
+          <div class="status-title" id="masterSwitchLabel">网关：已启动</div>
+          <div class="status-ip" id="globalStatusText">本地网关运行中</div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <!-- All views injected dynamically from views/*.html by main.js loadView() -->
+      <!-- view-agents / view-gateway / view-models / view-sharing / view-stats / view-logs / view-terminal -->
+    </main>
+  </div>
+
+  <!-- settingsOverlay + confirmDialog injected dynamically from views/settings.html -->
+
+  <div class="modal-shell" id="channelModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <div class="section-title">API配置</div>
+          <div class="section-subtitle">配置基础参数、映射模型和做种能力。</div>
+        </div>
+        <button class="modal-close" data-close-modal="channelModal">×</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="form-grid">
+          <label class="field">
+            <span class="form-label">渠道名称</span>
+            <input id="chName" class="input-field" type="text" placeholder="例如 OpenRouter / Anthropic 官方">
+          </label>
+          <label class="field">
+            <span class="form-label">渠道协议 / 订阅号</span>
+            <select id="chType" class="input-field">
+              <optgroup label="接入方案">
+                <option value="OpenAI">标准 API (OpenAI 兼容)</option>
+                <option value="Anthropic">标准 API (Anthropic)</option>
+                <option value="Google">标准 API (Google Gemini)</option>
+                <option value="Local">本地模型代理 (Ollama/vLLM)</option>
+              </optgroup>
+              <optgroup label="Coding Plan 隔离会话">
+                <option value="Cursor">Cursor (Session Token)</option>
+                <option value="Windsurf">Windsurf (Session Token)</option>
+                <option value="Cline">Cline (Session Token)</option>
+              </optgroup>
+            </select>
+          </label>
+          <label class="field">
+            <span class="form-label">权重</span>
+            <input id="chWeight" class="input-field" type="number" value="10" min="1">
+          </label>
+          <label class="field">
+            <span class="form-label">QPS</span>
+            <input id="chQPS" class="input-field" type="number" value="5" min="1">
+          </label>
+        </div>
+
+        <div id="chCredentialArea" style="margin-top:20px;">
+          <label class="field" id="fieldChApiKey">
+            <span class="form-label">API Key</span>
+            <input id="chApiKey" class="input-field" type="password" placeholder="输入 API 密钥 (sk-...)">
+          </label>
+          <label class="field" id="fieldChSessionToken" style="display:none;">
+            <span class="form-label">Session Token / Cookie</span>
+            <input id="chSessionToken" class="input-field" type="password" placeholder="输入从浏览器提取的会话凭证">
+          </label>
+        </div>
+
+        <div class="surface-subcard">
+          <div class="section-head compact">
+            <div>
+              <div class="section-title">模型矩阵</div>
+              <div class="section-subtitle">支持多个模型和自定义模型名称。</div>
+            </div>
+            <div class="actions-inline">
+              <button class="btn-outline btn-sm" onclick="selectAllModels(true)">全选</button>
+              <button class="btn-outline btn-sm" onclick="selectAllModels(false)">清空</button>
+            </div>
+          </div>
+          <div id="modelMatrixContainer" class="model-matrix"></div>
+          <input id="chCustomModel" class="input-field" type="text" placeholder="输入自定义模型名后回车添加">
+        </div>
+
+        <div class="surface-subcard">
+          <div class="section-head compact">
+            <div>
+              <div class="section-title">连通与路由</div>
+              <div class="section-subtitle">商业渠道只用于私有调用，不会进入共享做种池。</div>
+            </div>
+          </div>
+          <div class="actions-inline">
+            <button class="btn-outline" id="btnTestLatency">⚡ 连通测速</button>
+            <span class="tag">私有专用</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-foot">
+        <button class="btn-outline" id="btnCancel">取消</button>
+        <button class="btn-primary" id="btnSave">保存配置</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-shell" id="confirmDialog">
+    <div class="modal-card confirm-card">
+      <div class="confirm-icon"><span class="material-symbols-outlined">warning</span></div>
+      <div class="confirm-title" id="confirmTitle">确认操作</div>
+      <div class="confirm-message" id="confirmMessage">确定要执行此操作吗？</div>
+      <div class="confirm-actions">
+        <button class="btn-outline" id="confirmCancel">取消</button>
+        <button class="btn-primary" id="confirmOk">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗提示组件 -->
+  <div class="notification-popup" id="notificationPopup">
+    <div class="notification-popup-content">
+      <div class="notification-popup-header">
+        <div class="notification-popup-icon">
+          <span class="material-symbols-outlined" id="notificationIcon">info</span>
+        </div>
+        <div class="notification-popup-title" id="notificationTitle">系统提示</div>
+        <button class="notification-popup-close" id="notificationClose">
+          <span class="material-symbols-outlined">close</span>
+        </button>
+      </div>
+      <div class="notification-popup-body">
+        <div class="notification-popup-message" id="notificationMessage">提示内容</div>
+        <div class="notification-popup-actions" id="notificationActions">
+          <button class="btn-primary" id="notificationPrimaryBtn">确定</button>
+          <button class="btn-outline" id="notificationSecondaryBtn">取消</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-shell" id="openModelModal">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-head">
+        <div>
+          <div class="section-title" id="openModelModalTitle">新增开源模型实例</div>
+          <div class="section-subtitle">配置本地或自托管的开源模型接入端点，并决定是否开放给算力互助计划。</div>
+        </div>
+        <button class="modal-close" data-close-modal="openModelModal">×</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="form-grid">
+          <label class="field">
+            <span class="form-label">实例名称</span>
+            <input id="omName" class="input-field" type="text" placeholder="例如 本地 Qwen 节点">
+          </label>
+          <label class="field">
+            <span class="form-label">运行时</span>
+            <select id="omRuntime" class="input-field">
+              <option value="Ollama">Ollama</option>
+              <option value="vLLM">vLLM</option>
+              <option value="LM Studio">LM Studio</option>
+              <option value="OpenAI Compatible">OpenAI Compatible</option>
+              <option value="Custom">Custom</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="form-label">模型标识</span>
+            <input id="omModelName" class="input-field" type="text" placeholder="例如 qwen2.5-coder:7b / meta-llama/Meta-Llama-3.1-8B-Instruct">
+          </label>
+          <label class="field">
+            <span class="form-label">端点地址</span>
+            <input id="omEndpoint" class="input-field" type="text" placeholder="例如 http://127.0.0.1:11434/v1/chat/completions">
+          </label>
+          <label class="field">
+            <span class="form-label">API Key</span>
+            <input id="omApiKey" class="input-field" type="text" placeholder="本地实例可留空">
+          </label>
+          <label class="field">
+            <span class="form-label">上下文窗口</span>
+            <input id="omContextWindow" class="input-field" type="number" value="8192" min="1024">
+          </label>
+          <label class="field">
+            <span class="form-label">QPS</span>
+            <input id="omQps" class="input-field" type="number" value="2" min="1">
+          </label>
+          <label class="field">
+            <span class="form-label">共享额度上限</span>
+            <input id="omQuotaLimit" class="input-field" type="number" value="100000" min="0">
+          </label>
+        </div>
+
+        <div class="surface-subcard">
+          <div class="section-head compact">
+            <div>
+              <div class="section-title">互助计划</div>
+              <div class="section-subtitle">只有这里勾选共享的开源模型，才会在做种模式里被派发给匿名会话。</div>
+            </div>
+          </div>
+          <div class="actions-inline">
+            <label class="switch-chip">
+              <input id="omEnabledSwitch" type="checkbox" checked>
+              <span>启用实例</span>
+            </label>
+            <label class="switch-chip">
+              <input id="omSharedSwitch" type="checkbox">
+              <span>加入互助共享</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-foot">
+        <button class="btn-outline" data-close-modal="openModelModal">取消</button>
+        <button class="btn-primary" id="btnSaveOpenModel">保存实例</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-shell" id="agentModal">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-head">
+        <div>
+          <div class="section-title" id="agModalTitle">新建智能体专属网关</div>
+          <div class="section-subtitle">为单个客户端维护独立入口和模型映射。</div>
+        </div>
+        <span class="tag" id="agPresetBadge" style="display:none;"></span>
+      </div>
+
+      <div class="modal-body">
+        <div class="form-grid">
+          <label class="field">
+            <span class="form-label">名称</span>
+            <input id="agName" class="input-field" type="text" placeholder="例如 Cursor / Cline / Internal Bot">
+          </label>
+          <label class="field">
+            <span class="form-label">智能体类型</span>
+            <input id="agType" class="input-field" type="text" readonly>
+          </label>
+          <label class="field">
+            <span class="form-label">路由路径</span>
+            <input id="agRoute" class="input-field" type="text" placeholder="/v1/cursor">
+          </label>
+          <label class="field">
+            <span class="form-label">上游 Base URL</span>
+            <input id="agBaseUrl" class="input-field" type="text" placeholder="例如 https://openrouter.ai/api/v1">
+          </label>
+          <label class="field">
+            <span class="form-label">API Key / Session 凭证</span>
+            <input id="agApiKey" class="input-field" type="password" placeholder="输入对应智能体专用的 API 密钥或登录 Session 凭证">
+          </label>
+          <label class="field">
+            <span class="form-label">默认模型</span>
+            <input id="agDefaultModel" class="input-field" type="text" readonly placeholder="由下方首选链路自动生成">
+          </label>
+          <label class="field" style="grid-column: span 2;">
+            <span class="form-label">网关接管模式</span>
+            <div class="actions-inline" style="background:var(--bg-tertiary); padding:6px; border-radius:8px;">
+              <label class="switch-chip" style="flex:1;">
+                <input type="radio" name="agConfigMode" id="agConfigAuto" value="auto" checked>
+                <span>🚀 自动配置终端 (推荐)</span>
+              </label>
+              <label class="switch-chip" style="flex:1;">
+                <input type="radio" name="agConfigMode" id="agConfigManual" value="manual">
+                <span>📋 手动复制配置</span>
+              </label>
+            </div>
+          </label>
+          <label class="switch-card inline-switch" style="grid-column: span 2;">
+            <div>
+              <div class="switch-card-title">启用此入口</div>
+              <div class="switch-card-copy">关闭后保留参数，但本地路由不会再转发请求。</div>
+            </div>
+            <input type="checkbox" id="agEnableSwitch" checked>
+          </label>
+        </div>
+
+        <div class="surface-subcard">
+          <div class="section-head compact">
+            <div>
+              <div class="section-title">模型别名映射</div>
+              <div class="section-subtitle">可选项。如果客户端模型名需要改写到实际渠道模型名，可以在这里补充。</div>
+            </div>
+            <button class="btn-outline btn-sm" id="btnAddMapping">+ 添加映射</button>
+          </div>
+          <div id="modelMappingList" class="mapping-list"></div>
+        </div>
+      </div>
+
+      <div class="modal-foot">
+        <button class="btn-outline" id="btnAgCancel">取消</button>
+        <button class="btn-primary" id="btnAgSave">创建路由</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="seedingOverlay" class="seed-overlay">
+    <div class="seed-shell">
+      <div class="seed-canvas-shell">
+        <canvas id="seedCanvas"></canvas>
+        <div class="seed-center">
+          <div class="seed-pulse"></div>
+          <div class="seed-core">TokenNet</div>
+          <div class="seed-models" id="seedCenterModels">无做种模型</div>
+        </div>
+        <div class="seed-bubble" id="seedBubble">+0 Karma</div>
+      </div>
+
+      <div class="seed-sidepanel">
+        <div class="seed-side-head">
+          <div>
+            <div class="section-title">做种会话</div>
+            <div class="section-subtitle" id="seedUptime">运行时长 00:00:00</div>
+          </div>
+          <div class="seed-status" id="seedStatusText">等待 Peer 取种...</div>
+        </div>
+
+        <div class="seed-banner" id="seedPauseBanner" style="display:none;">
+          <div id="seedPauseBannerText">做种已暂停</div>
+          <button class="btn-outline btn-sm" id="btnSeedResume">恢复</button>
+        </div>
+
+        <div class="seed-metrics-grid">
+          <div class="seed-metric"><span>Karma</span><strong id="sdSessionKarma">+0</strong></div>
+          <div class="seed-metric"><span>输入 Token</span><strong id="sdInputTokens">0</strong></div>
+          <div class="seed-metric"><span>输出 Token</span><strong id="sdOutputTokens">0</strong></div>
+          <div class="seed-metric"><span>切换次数</span><strong id="sdSwapCount">0</strong></div>
+          <div class="seed-metric"><span>服务次数</span><strong id="sdServedCount">0</strong></div>
+          <div class="seed-metric"><span>上传带宽</span><strong id="sdUpBandwidth">0 KB/s</strong></div>
+          <div class="seed-metric"><span>下载带宽</span><strong id="sdDownBandwidth">0 KB/s</strong></div>
+          <div class="seed-metric"><span>剩余额度</span><strong id="sdQuotaRemain">安全</strong></div>
+        </div>
+
+        <div class="reserve-card">
+          <div class="reserve-head">
+            <span>额度缓冲</span>
+            <strong id="sdAvailPct">100%</strong>
+          </div>
+          <div class="reserve-track">
+            <div class="reserve-fill" id="sdReserveFill"></div>
+            <div class="reserve-zone" id="sdReserveZone"></div>
+          </div>
+          <div class="reserve-meta">
+            <span>预留比例 <strong id="sdReservePct">0%</strong></span>
+            <span>保护阈值 <strong id="sdReserveRate">0%</strong></span>
+          </div>
+        </div>
+
+        <div class="seed-side-actions">
+          <button class="btn-outline" id="btnSeedPause">⏸ 暂停做种</button>
+          <button class="btn-outline btn-danger" id="btnSeedStop">停止会话</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="loginOverlay" class="login-overlay" style="position:fixed; inset:0; background:rgba(0,0,0,0.8); backdrop-filter:blur(20px); z-index:1000; display:flex; align-items:center; justify-content:center;">
+    <div class="login-card" style="background:var(--bg-secondary); padding:48px; border-radius:16px; border:1px solid var(--border); width:400px; text-align:center;">
+      <div class="brand-icon" style="margin: 0 auto 24px;">⚡</div>
+      <h2 style="margin-bottom:32px;">CONNECT_TO_NODE</h2>
+      <div style="display:grid; gap:12px; text-align:left;">
+        <input id="loginEmail" class="input-field" type="email" placeholder="邮箱地址">
+        <button id="btnRequestOTP" class="btn-primary" style="width:100%; padding:14px;">发送验证码</button>
+        <div id="otpInputArea" style="display:none; gap:12px;">
+          <input id="loginOTP" class="input-field" type="text" inputmode="numeric" maxlength="6" placeholder="输入验证码，开发环境可用 123456">
+          <button id="btnVerifyOTP" class="btn-primary" style="width:100%; padding:14px; margin-top:12px;">验证并登录</button>
+        </div>
+      </div>
+      <div style="margin:18px 0 12px; font-size:0.75rem; color:var(--text-dim);">真实测试优先使用邮箱 OTP 登录</div>
+      <button id="btnGoogleLogin" class="btn-secondary" style="width:100%; padding:14px;">访客模式（仅离线演示）</button>
+    </div>
+  </div>
+
+  <!-- 降级策略配置弹窗 -->
+  <div id="strategyModal" class="strat-overlay" style="display:none;" onclick="if(event.target===this)AgentsModule.closeStrategyModal()">
+    <div class="strat-modal">
+
+      <div class="strat-modal-head">
+        <div class="strat-modal-title-row">
+          <span class="material-symbols-outlined">tune</span>
+          <h2 class="strat-modal-title">渠道降级策略配置</h2>
+        </div>
+        <p class="strat-modal-sub">为每个渠道独立配置失败降级行为</p>
+        <button class="strat-close-btn" onclick="AgentsModule.closeStrategyModal()">
+          <span class="material-symbols-outlined">close</span>
+        </button>
+      </div>
+
+      <div class="strat-modal-body" id="strategyModalBody">
+        <!-- Rendered by AgentsModule.renderStrategyModal() -->
+      </div>
+
+      <div class="strat-modal-foot">
+        <button class="strat-btn-cancel" onclick="AgentsModule.closeStrategyModal()">取消</button>
+        <button class="strat-btn-save" onclick="AgentsModule.saveStrategies()">保存配置</button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- 渠道配置全屏覆盖层 -->
+  <!-- 账号登录配置全屏覆盖层 -->
+  <div id="acctConfigOverlay" class="ch-overlay" style="display:none;">
+    <nav class="ch-topbar">
+      <button class="ch-back-btn" onclick="AccountModule.closeModal()">
+        <span class="material-symbols-outlined">arrow_back</span>
+        返回网关配置
+      </button>
+      <span class="ch-topbar-divider"></span>
+      <span class="ch-topbar-page-title">账号登录配置</span>
+    </nav>
+    <div class="acct-overlay-body">
+      <div class="acct-page-sidebar">
+        <div class="acct-page-sidebar-head">
+          <span class="material-symbols-outlined">manage_accounts</span>
+          <div>
+            <div class="acct-page-sidebar-title">可用渠道</div>
+            <div class="acct-page-sidebar-sub">每个渠道支持添加多个独立账号</div>
+          </div>
+        </div>
+        <div class="acct-page-provider-list" id="acctPageProviderList"></div>
+      </div>
+      <div class="acct-page-main" id="acctPageMain"></div>
+    </div>
+  </div>
+
+  <div id="channelConfigOverlay" class="ch-overlay" style="display:none;">
+
+    <!-- Top bar covers full header height + nav strip -->
+    <nav class="ch-topbar">
+      <div class="ch-topbar-traffic">
+        <button class="tl-btn tl-close"    onclick="if(window.__TAURI__)window.__TAURI__.window.appWindow.close()"></button>
+        <button class="tl-btn tl-minimize" onclick="if(window.__TAURI__)window.__TAURI__.window.appWindow.minimize()"></button>
+        <button class="tl-btn tl-maximize" onclick="if(window.__TAURI__)window.__TAURI__.window.appWindow.toggleMaximize()"></button>
+      </div>
+      <div class="ch-topbar-nav">
+        <button class="ch-back-btn" onclick="GatewayModule.closeChannelConfig()">
+          <span class="material-symbols-outlined">arrow_back</span>
+          返回网关配置
+        </button>
+        <span class="ch-topbar-divider"></span>
+        <span class="ch-topbar-page-title">渠道配置中心</span>
+      </div>
+    </nav>
+
+    <div class="ch-body">
+
+      <!-- Center: channel list (no left app-nav sidebar) -->
+      <div class="ch-channel-list-panel">
+        <div class="ch-channel-list-header">
+          <h2 class="ch-channel-list-title">渠道列表</h2>
+          <div class="ch-search-box">
+            <span class="material-symbols-outlined">search</span>
+            <input type="text" id="chProviderSearch" class="ch-search-input" placeholder="搜索渠道...">
+          </div>
+        </div>
+        <div class="ch-provider-list" id="chProviderList">
+          <!-- Rendered by JS -->
+        </div>
+        <div class="ch-channel-list-footer">
+          <button class="ch-add-provider-btn" id="btnAddProviderInConfig">
+            <span class="material-symbols-outlined">add</span>
+            新增配置渠道
+          </button>
+        </div>
+      </div>
+
+      <!-- Right: configuration area -->
+      <main class="ch-config-main" id="chConfigMain">
+        <div class="ch-config-placeholder">
+          <span class="material-symbols-outlined" style="font-size:3rem;color:var(--outline-variant)">router</span>
+          <p style="color:var(--on-surface-variant);margin-top:16px;">从左侧选择一个渠道开始配置</p>
+        </div>
+      </main>
+
+    </div>
+  </div>
+
+  <!-- 状态管理 -->
+  <script src="js/data/state.js"></script>
+
+  <!-- 工具模块 -->
+  <script src="js/modules/ui.js"></script>
+  <script src="js/modules/language.js"></script>
+  <script src="js/modules/navigation.js"></script>
+  <script src="js/modules/settings.js"></script>
+
+  <!-- 功能模块 -->
+  <script src="js/modules/notification.js"></script>
+  <script src="js/modules/systemMenuBar.js"></script>
+  <script src="js/modules/floatingDynamicIsland.js"></script>
+  <script src="js/modules/account.js"></script>
+  <script src="js/modules/agents.js"></script>
+  <script src="js/modules/gateway.js"></script>
+  <script src="js/modules/sharing.js"></script>
+  <script src="js/modules/stats.js"></script>
+  <script src="js/modules/models.js"></script>
+  
+  <!-- 主入口 -->
+  <script src="js/main.js"></script>
+</body>
+</html>

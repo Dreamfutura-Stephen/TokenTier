@@ -1,0 +1,88 @@
+{
+  "build": {
+    "beforeDevCommand": "node scripts/with-island-build.mjs dev",
+    "beforeBuildCommand": "node scripts/with-island-build.mjs build",
+    "devPath": "http://localhost:5200",
+    "distDir": "../ui/dist"
+  },
+  "package": {
+    "productName": "tokentier",
+    "version": "1.2.0"
+  },
+  "tauri": {
+    "allowlist": {
+      "all": false,
+      "shell": {
+        "all": false,
+        "open": true
+      },
+      "window": {
+        "all": true,
+        "close": true,
+        "minimize": true,
+        "maximize": true,
+        "unmaximize": true,
+        "startDragging": true
+      },
+      "notification": {
+        "all": true
+      },
+      "dialog": {
+        "all": false,
+        "open": true
+      }
+    },
+    "macOSPrivateApi": true,
+    "systemTray": {
+      "iconPath": "icons/menubar-icon.png",
+      "iconAsTemplate": false,
+      "menuOnLeftClick": false
+    },
+    "bundle": {
+      "active": true,
+      "identifier": "com.tokentier.desktop",
+      "targets": "all",
+      "icon": [
+        "icons/32x32.png",
+        "icons/128x128.png",
+        "icons/128x128@2x.png",
+        "icons/icon.icns",
+        "icons/icon.png"
+      ]
+    },
+    "security": {
+      "csp": null
+    },
+    "windows": [
+      {
+        "fullscreen": false,
+        "height": 900,
+        "minHeight": 760,
+        "minWidth": 1280,
+        "resizable": true,
+        "title": "tokentier",
+        "center": true,
+        "decorations": false,
+        "transparent": true,
+        "width": 1280
+      },
+      {
+        "label": "dynamic-island",
+        "title": "tokentier Island",
+        "width": 480,
+        "height": 360,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "center": false,
+        "resizable": true,
+        "minimizable": false,
+        "maximizable": false,
+        "closable": false,
+        "visible": false,
+        "focus": false
+      }
+    ]
+  }
+}

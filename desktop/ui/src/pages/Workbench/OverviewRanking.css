@@ -1,0 +1,28 @@
+.overview-ranking {min-width:0;font-size:13px;color:var(--color-text);border-top:1px solid var(--color-border);padding-top:18px}
+.rank-toolbar,.rank-options,.rank-share,.overview-ranking tbody button {display:flex;align-items:center}
+.rank-toolbar {gap:18px;flex-wrap:wrap;margin-bottom:10px}
+.overview-ranking h2 {margin:0;font-size:16px;font-weight:600}
+.overview-ranking button {color:var(--color-text-dim);font:inherit;background:none;padding:4px 0;border:0}
+.overview-ranking .rank-options {gap:16px}
+.rank-options button[aria-pressed=true] {color:var(--color-primary);font-weight:600}
+.overview-ranking button:hover,.overview-ranking th[aria-sort] button {color:var(--color-text)}
+.rank-more {margin-left:auto}
+.rank-scroll {overflow-x:auto;scrollbar-width:thin}
+.overview-ranking table {width:100%;min-width:710px;border-collapse:collapse}
+.overview-ranking :is(td,th) {border-bottom:1px solid var(--color-border);text-align:right;font-weight:400;padding:0 10px;line-height:1.45}
+.overview-ranking thead th {height:35px;color:var(--color-text-dim);font-size:12px;white-space:nowrap}
+.overview-ranking th:first-child,.overview-ranking thead th:nth-child(2) {text-align:left}
+.overview-ranking th:first-child {padding-left:0;width:19%}
+.overview-ranking th:nth-child(2) {width:21%}
+.overview-ranking :is(td,th):last-child {width:20px;padding-inline:0;color:var(--color-text-dim)}
+.overview-ranking tbody tr {height:48px;cursor:pointer}
+.overview-ranking tbody tr:is(:hover,:focus-within) {background:color-mix(in srgb,var(--color-primary) 5%,transparent)}
+.overview-ranking tbody button {gap:9px;text-align:left;color:var(--color-text);font-weight:500}
+.overview-ranking tbody button span {max-width:clamp(130px,15vw,270px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.overview-ranking tbody button i {width:9px;height:9px;border-radius:3px;flex:none}
+.overview-ranking tbody .material-symbols-outlined {font-size:17px;vertical-align:middle}
+.overview-ranking td small {display:block;color:var(--color-text-dim)}
+.rank-share {color:var(--color-text-dim);font-size:12px;justify-content:space-between;gap:6px}
+.rank-share div {width:calc(100% - 56px);min-width:46px;background:var(--color-border)}
+.rank-share div,.rank-share i {display:block;height:5px;border-radius:4px}
+.rank-expand {display:block;margin:12px auto}
