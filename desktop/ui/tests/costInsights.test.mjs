@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { monthlyRate } from '../src/lib/pricing/subscriptions.ts'
+import { rankingData } from '../src/pages/Workbench/rankingData.ts'
 import { costInsights } from '../src/pages/Stats/costMetrics.ts'
 import { bundled } from '../src/lib/pricing/bundled.ts'
 import { bundledMedia } from '../src/lib/pricing/mediaRates.ts'
@@ -19,19 +21,21 @@ const log = {
 const api = { ...log, billingAccountId: undefined, planType: 'api', billedAmount: '3.6', billedCurrency: 'USD', sessionId: 'AA' }
 const compute = (logs, dates = range, cfg = config) => costInsights(logs, dates, cfg, now)
 
-test('compares linked subscription usage in the last calendar month only, keeping previous calls out of the ratio', () => {
+test('prorates each observed calendar month and compares the entire inclusive range', () => {
   const { subscriptions, savings, forecast, perMillion } = compute([log, { ...log, timestampSecs: day(0) }])
-  assert.equal(subscriptions[0].multiple, 1)
-  assert.equal(subscriptions[0].equivalentCount, 1)
+  const fee = 2 * (25 / 31 + 5 / 30)
+  assert.equal(subscriptions[0].period, fee)
+  assert.equal(subscriptions[0].multiple, 4 / fee)
+  assert.equal(subscriptions[0].equivalentCount, 2)
   assert.equal(subscriptions[0].monthly, 2)
   assert.equal(savings.usd, 1)
   assert.equal(forecast, null)
   assert.equal(perMillion, null)
 })
 
-test('incomplete months, unknown rates, different currencies and missing fees cannot yield a multiple', () => {
+test('partial date ranges are prorated, but incomplete pricing, different currencies and missing fees cannot yield a multiple', () => {
   const record = { ...log, timestampSecs: day(3) }
-  assert.equal(compute([record], { ...range, start: '2026-04-02' }).subscriptions[0].multiple, null)
+  assert.equal(compute([record], { ...range, start: '2026-04-02' }).subscriptions[0].multiple, 7.5)
   assert.equal(compute([log, { ...log, model: 'unpriced' }]).subscriptions[0].multiple, null)
   for (const fields of [{ currency: 'CNY' }, { monthly: '0' }, { monthly: 'not a price' }]) {
     const cfg = { ...config, accounts: [{ ...config.accounts[0], ...fields }] }
@@ -84,4 +88,136 @@ test('price history records local changes only, including tier and media units, 
   assert.deepEqual(loadChanges(JSON.stringify(changes)), changes)
   assert.deepEqual(loadChanges('not JSON'), [])
   assert.deepEqual(loadChanges('[null,{},{"foo":"x"}]'), [])
+})
+
+const auto = { ...log, planLabel: 'ChatGPT Plus', planType: 'subscription', billingAccountId: undefined }
+const month = { start: '2026-04-01', end: '2026-04-30' }
+
+test('one list fee per account and month, no double charge for model or API equivalents', () => {
+  const rows = [auto, { ...auto, model: 'gpt-5.4' }, api, { ...api, billedAmount: undefined }, { ...api, billedAmount: '0' }]
+  const data = compute(rows, month)
+  assert.deepEqual(data.planAmounts, { USD: 20 })
+  assert.equal(data.subscriptions.length, 1)
+  assert.equal(data.subscriptions[0].calls, 2)
+  assert.equal(data.bill.actualCount, 2)
+  assert.equal(data.bill.apiFallbackCount, 1)
+  assert.equal(Number(data.bill.apiCostAmounts.USD), 5.6)
+  assert.equal(Number(data.bill.actualAmounts.USD), 3.6)
+  assert.deepEqual(data.total, { USD: 25.6 })
+  assert.equal(data.excluded, 0)
+  assert.equal(rankingData(rows, 'model', 'apiCost', config).covered, 3)
+  assert.equal(rankingData(rows, 'model', 'official', config).covered, data.bill.officialCount)
+  const linked = compute([{ ...auto, billingAccountId:'sub' }], month)
+  assert.equal(linked.subscriptions[0].monthly, 20)
+  assert.equal(linked.subscriptions[0].basis, 'official')
+})
+
+test('no inferred private or cross-currency amounts and no duplicate charges on a mid-month upgrade', () => {
+  const changed = compute([auto, { ...auto, planLabel: 'ChatGPT Pro' }], month)
+  assert.equal(changed.subscriptions[0].basis, 'conflict')
+  assert.deepEqual(changed.total, {})
+  assert.equal(changed.excluded, 2)
+  const mixed = compute([auto, { ...api, billedCurrency: 'CNY' }, { ...auto, planType: 'unknown' }], month)
+  assert.deepEqual(mixed.total, { USD: 20, CNY: 3.6 })
+  assert.equal(mixed.excluded, 1)
+  assert.equal(compute([{ ...auto, planLabel: 'ChatGPT Team' }]).excluded, 1)
+  assert.equal(compute([{ ...auto, planLabel: 'ChatGPT Free' }]).total.USD, 0)
+  const leap = {start:'2024-02-29', end:'2024-02-29'}
+  assert.equal(compute([{...auto, timestampSecs: +new Date(2024,1,29)/1000}], leap).total.USD, 20 * (1/29))
+})
+
+test('current device pricing is reference only for unassigned usage and cannot override history or API billing', () => {
+  const snapshot = { channels: [], codexMode: 'subscription', quota: { checked: +now/1000, plan:'ChatGPT Pro',
+    windows: [], installed: [{ id: 'mmx', plan: 'M Plan · Go', region: 'en' },
+      { id: 'minimax', plan: 'M Plan · Build', region: 'cn' }] } }
+  const mm = { ...auto, eventId: 'minimax:1', provider: 'minimax', agentType: 'minimax', planType: undefined, planLabel: undefined }
+  const result = costInsights([mm, auto, api], range, config, now, snapshot)
+  const ref = result.subscriptions.find(r => r.reference)
+  assert.equal(ref.monthly, 469)
+  assert.equal(ref.currency, 'CNY')
+  assert.equal(ref.multiple, null)
+  assert.equal(result.subscriptions.find(r => !r.reference).monthly, 20)
+  assert.deepEqual(result.total, { USD: 20 * (5/30) + 3.6 })
+  assert.equal(result.excluded, 1)
+  assert.equal(costInsights([{ ...mm, planType: 'api' }], range, config, now, snapshot).subscriptions.length, 0)
+  assert.equal(costInsights([mm], range, config, new Date(+now + 241000), snapshot).subscriptions.length, 0)
+  assert.equal(costInsights([mm], { ...range, end:'2026-04-03' }, config, now, snapshot).subscriptions.length, 0)
+  const current = costInsights([{ ...auto, planLabel: undefined, provider:'Unknown' }], range, config, now, snapshot)
+  assert.equal(current.subscriptions[0].monthly, 200)
+  assert.equal(current.subscriptions[0].basis, 'current')
+})
+
+test('monthly lists distinguish regional plans, individual tiers and unknown rates', () => {
+  for (const [name, price] of [['ChatGPT Pro Lite',100], ['ChatGPT Pro Max',500], ['Claude Pro',20], ['Claude Max 20x',200]]) {
+    assert.equal(monthlyRate(name, '').monthly, price)
+  }
+  assert.equal(monthlyRate('Pro', 'other'), undefined)
+  assert.equal(monthlyRate('M Plan · Go', 'minimax'), undefined)
+  assert.equal(monthlyRate('M Plan · Go', 'minimax', 'en').monthly, 22)
+  assert.equal(monthlyRate('Token Plan · Plus', 'minimax', 'cn').monthly, 49)
+  assert.equal(monthlyRate('Token Plan · Starter', 'minimax', 'cn'), undefined)
+})
+
+test('configured exchange rules outrank list estimates and partial debits remain unpriced', () => {
+  const rule = { from:0, kind:'tokens', packSize:'1000000', unit:'credits', currency:'CNY', credited:'1', paid:'12', prices:[] }
+  const cfg = { assignments:[], accounts:[{id:'api', mode:'api', rules:[rule]}] }
+  const row = { ...api, billingAccountId:'api', billedAmount:undefined }
+  const data = compute([row, {...row, debit:'2', debitUnit:'credits'}, {...row, debit:'2', debitUnit:'other'}], month, cfg)
+  assert.equal(data.bill.actualCount, 1)
+  assert.equal(data.bill.estimated, 1)
+  assert.equal(data.bill.apiFallbackCount, 0)
+  assert.deepEqual(data.total, {CNY:36})
+  assert.equal(data.excluded, 1)
+  assert.equal(Number(data.bill.officialAmounts.USD), 6)
+})
+
+test('unknown local calls are never silently added to the same device subscription', () => {
+  const snapshot = { channels: [], codexMode: 'subscription', quota: { checked: +now/1000, plan:'ChatGPT Plus', windows:[] } }
+  const unknown = { ...auto, planType:undefined, planLabel:undefined }
+  const data = costInsights([auto, unknown], range, config, now, snapshot)
+  assert.equal(data.subscriptions.length, 1)
+  assert.equal(data.subscriptions[0].calls, 1)
+  assert.equal(data.excluded, 1)
+  assert.equal(data.subscriptions[0].reference, false)
+  const expired = costInsights([unknown], range, config, now, { ...snapshot, codexMode:'api' })
+  assert.equal(expired.subscriptions.length, 0)
+})
+
+test('two linked accounts sharing one product cost two fees, while a price change across months is prorated', () => {
+  const cfg = {accounts:[{...config.accounts[0],plan:'ChatGPT Plus'}, {...config.accounts[0],id:'second',plan:'ChatGPT Plus'}], assignments:[]}
+  assert.equal(compute([log, {...log,billingAccountId:'second'}],month,cfg).total.USD, 40)
+  const data = compute([auto, {...auto, timestampSecs:day(0),planLabel:'ChatGPT Pro Lite'}])
+  assert.equal(data.subscriptions.length, 2)
+  assert.equal(data.total.USD, 20*(5/30)+100*(25/31))
+  const claude = {...auto, agentType:'claude',planLabel:'Claude Max'}
+  assert.equal(compute([claude]).subscriptions[0].monthly, null)
+})
+
+test('cost report and CSV separate list values from prorated and API costs without leaking account details to AI', async () => {
+  const { costExport } = await import('../src/pages/Stats/costView.ts')
+  const { reportData } = await import('../src/pages/Stats/reportData.ts')
+  const cfg = {accounts:[{...config.accounts[0], name:'private-contract', plan:'private-tier'}], assignments:[]}
+  const logs = [log, api]
+  const data = compute(logs, month, cfg)
+  const csv = costExport(data, 'zh')
+  assert.equal(csv[0][1], 'USD 5.60')
+  assert.equal(csv[2][1], 'USD 3.60')
+  assert.equal(csv[3][1], 'USD 4.00')
+  assert.ok(csv.some(row=>row.includes('配置月费')))
+  const report = reportData(logs, [], cfg, month, { prices:true, groups:false, projects:false })
+  assert.deepEqual(report.costAnalysis.estimatedCost, data.total)
+  assert.deepEqual(report.costAnalysis.proratedPlans, data.planAmounts)
+  assert.deepEqual(report.costAnalysis.apiCost, data.bill.apiCostAmounts)
+  assert.doesNotMatch(JSON.stringify(report), /private-|subscriptionMonth/)
+})
+
+test('a confirmed tier change starts on its first observed local date, without overlapping fees', () => {
+  const later = {...auto, timestampSecs: day(16), planLabel:'ChatGPT Pro'}
+  const earlier = {...auto, timestampSecs: day(12)}
+  const data = compute([later, earlier, {...earlier, planLabel:undefined}], month)
+  assert.equal(data.total.USD, 110)
+  assert.equal(data.subscriptions.length, 2)
+  assert.equal(data.subscriptions.find(x=>x.monthly===20).period, 10)
+  assert.equal(data.subscriptions.find(x=>x.monthly===200).period, 100)
+  assert.equal(data.excluded, 0)
 })

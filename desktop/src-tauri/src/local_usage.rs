@@ -74,6 +74,8 @@ struct History {
     #[serde(default)]
     plans_indexed: bool,
     #[serde(default)]
+    plan_labels_indexed: bool,
+    #[serde(default)]
     media_indexed: bool,
     // Populated only by scanning known roots; never accept a frontend file path.
     #[serde(skip)]
@@ -94,6 +96,8 @@ struct LocalLog {
     provider: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     plan_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plan_label: Option<&'static str>,
     model: String,
     prompt_tokens: Option<u64>,
     completion_tokens: Option<u64>,
@@ -396,6 +400,9 @@ impl History {
                             if old.plan_type.is_none() {
                                 old.plan_type.clone_from(&event.plan_type);
                             }
+                            if old.plan_label.is_none() && old.plan_type == event.plan_type {
+                                old.plan_label = event.plan_label;
+                            }
                             old.input = old.input.max(event.input);
                             old.output = old.output.max(event.output);
                             old.total = old.total.max(event.total);
@@ -493,6 +500,76 @@ impl History {
         changed
     }
 
+    // Existing cursors may cover gigabytes of conversations. Seek only to indexed
+    // accounting rows and the corresponding Codex session header, once per session.
+    fn backfill_plan_labels(&mut self) {
+        let mut files = BTreeMap::<(&str, &str), Vec<(&Location, &mut Event)>>::new();
+        for (id, event) in &mut self.events {
+            let Some(loc) = self.locations.get(id) else {
+                continue;
+            };
+            let (source, official) = match loc.file.split_once(':') {
+                Some(("codex", _)) if id.starts_with("codex:") => ("codex", "openai"),
+                Some(("claude", _)) if id.starts_with("claude:") => ("claude", "anthropic"),
+                _ => continue,
+            };
+            if event.plan_label.is_none()
+                && matches!(event.plan_type.as_deref(), None | Some("subscription"))
+                && event
+                    .provider
+                    .as_ref()
+                    .is_none_or(|p| p.eq_ignore_ascii_case(official))
+            {
+                files
+                    .entry((&loc.file, source))
+                    .or_default()
+                    .push((loc, event));
+            }
+        }
+        for ((key, source), mut entries) in files {
+            let (Some(path), Some(cursor)) = (self.paths.get(key), self.files.get_mut(key)) else {
+                continue;
+            };
+            if !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+                continue;
+            }
+            let Ok(file) = File::open(path) else { continue };
+            let mut reader = BufReader::with_capacity(1024, file);
+            let mut read = |offset: u64| -> Option<String> {
+                reader.seek(SeekFrom::Start(offset)).ok()?;
+                let mut line = String::new();
+                let limit = cursor.offset.checked_sub(offset)?.min(4 * 1024 * 1024);
+                reader.by_ref().take(limit).read_line(&mut line).ok()?;
+                Some(line)
+            };
+            entries.sort_unstable_by_key(|(loc, _)| loc.offset);
+            for group in entries.chunk_by_mut(|a, b| a.0.session_start == b.0.session_start) {
+                let first = group[0].0;
+                let mut state = ParseState::default();
+                if source == "codex" && first.session_start < first.offset {
+                    if let Some(meta) = read(first.session_start) {
+                        state = cursor.state.indexed_session(&meta, first.session);
+                    }
+                }
+                for (loc, event) in group {
+                    let Some(text) = read(loc.offset) else {
+                        continue;
+                    };
+                    if fingerprint(text.as_bytes().trim_ascii_end()) != loc.line_hash {
+                        continue;
+                    }
+                    let Ok(Some(row)) = parse_checked(&text, source, &mut state.clone()) else {
+                        continue;
+                    };
+                    if row.plan_label.is_some() && row.timestamp_secs == event.timestamp_secs {
+                        event.plan_type = row.plan_type;
+                        event.plan_label = row.plan_label;
+                    }
+                }
+            }
+        }
+    }
+
     fn snapshot(&self, mut warnings: BTreeSet<&'static str>) -> Snapshot {
         let mut logs = Vec::with_capacity(self.events.len());
         for (key, e) in &self.events {
@@ -536,6 +613,7 @@ impl History {
                 project_name: project.map(|p| p.name.clone()),
                 provider: e.provider.clone().unwrap_or_else(|| "Unknown".into()),
                 plan_type: e.plan_type.clone(),
+                plan_label: e.plan_label,
                 model,
                 prompt_tokens: e.input,
                 completion_tokens: e.output,
@@ -610,9 +688,17 @@ impl Cache {
             warnings.insert("cache_error");
             History::default()
         });
+        let backfill = !history.plan_labels_indexed
+            && !history.files.is_empty()
+            && !history.locations.is_empty();
         self.dirty |= history.scan(roots, &mut warnings);
+        if backfill {
+            history.backfill_plan_labels();
+            self.dirty = true;
+        }
         history.projects_indexed = true;
         history.plans_indexed = true;
+        history.plan_labels_indexed = true;
         history.media_indexed = true;
         if warnings.contains("cache_error") {
             // Keep an unreadable cache intact. It may contain history no longer present on disk.
@@ -1486,6 +1572,52 @@ mod tests {
     }
 
     #[test]
+    fn plan_label_upgrade_seeks_only_verified_locations_and_keeps_the_cursor() {
+        let dir = Fixture::new();
+        let path = dir.0.join("cache.json");
+        let roots = [("codex", dir.0.clone())];
+        let file = dir.0.join("rollout.jsonl");
+        fs::write(&file, concat!(
+            r#"{"type":"session_meta","payload":{"id":"one","model_provider":"openai","plan_type":"plus"}}"#, "\n",
+            r#"{"type":"event_msg","timestamp":1,"payload":{"type":"token_count","info":{"last_token_usage":{"total_tokens":10}}}}"#, "\n",
+            r#"{"type":"event_msg","timestamp":2,"payload":{"type":"token_count","info":{"last_token_usage":{"total_tokens":20}}}}"#, "\n",
+            r#"{"type":"event_msg","timestamp":3,"payload":{"type":"token_count","rate_limits":{"plan_type":"promax"},"info":{"last_token_usage":{"total_tokens":30}}}}"#, "\n",
+            r#"{"type":"event_msg","timestamp":4,"payload":{"type":"token_count","info":{"last_token_usage":{"total_tokens":40}}}}"#, "\n"
+        )).unwrap();
+        let initial = Cache::default().refresh(&path, &roots);
+        let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        old.as_object_mut().unwrap().remove("plan_labels_indexed");
+        for cursor in old["files"].as_object_mut().unwrap().values_mut() {
+            cursor["state"]["session_plan"] = serde_json::Value::Null;
+            cursor["state"]
+                .as_object_mut()
+                .unwrap()
+                .remove("session_plan_label");
+        }
+        for event in old["events"].as_object_mut().unwrap().values_mut() {
+            event.as_object_mut().unwrap().remove("plan_label");
+        }
+        // A replay would reimport this deliberately unindexed row.
+        let omitted = &initial.logs[2].event_id;
+        old["events"].as_object_mut().unwrap().remove(omitted);
+        old["locations"].as_object_mut().unwrap().remove(omitted);
+        old["locations"][&initial.logs[0].event_id]["line_hash"] = 0.into();
+        fs::write(&path, old.to_string()).unwrap();
+        let upgraded = Cache::default().refresh(&path, &roots);
+        assert_eq!(upgraded.logs.len(), 3);
+        assert_eq!(upgraded.logs[0].plan_label, None);
+        assert_eq!(upgraded.logs[1].plan_label, Some("ChatGPT Pro Max"));
+        assert_eq!(upgraded.logs[2].plan_label, Some("ChatGPT Plus"));
+        let stored: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(stored["plan_labels_indexed"], true);
+        let mut append = fs::OpenOptions::new().append(true).open(&file).unwrap();
+        append.write_all(b"{\"type\":\"event_msg\",\"timestamp\":5,\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"total_tokens\":50}}}}\n").unwrap();
+        let resumed = Cache::default().refresh(&path, &roots);
+        assert_eq!(resumed.logs.len(), 4);
+        assert_eq!(resumed.logs[0].plan_label, Some("ChatGPT Plus"));
+    }
+
+    #[test]
     fn old_caches_replay_plan_metadata_without_losing_history() {
         let dir = Fixture::new();
         let path = dir.0.join("cache.json");
@@ -1497,18 +1629,37 @@ mod tests {
         let initial = Cache::default().refresh(&path, &roots);
         let expected = serde_json::to_value(&initial.logs).unwrap();
         assert_eq!(expected[0]["planType"], "subscription");
+        assert_eq!(expected[0]["planLabel"], "ChatGPT Pro");
         let raw = fs::read_to_string(&path).unwrap();
         assert!(!raw.contains("private-data"));
-        let mut old: serde_json::Value = serde_json::from_str(&raw).unwrap();
-        old.as_object_mut().unwrap().remove("plans_indexed");
-        for event in old["events"].as_object_mut().unwrap().values_mut() {
-            event.as_object_mut().unwrap().remove("plan_type");
+        for index in ["plans_indexed", "plan_labels_indexed"] {
+            let mut old: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            old.as_object_mut().unwrap().remove(index);
+            for event in old["events"].as_object_mut().unwrap().values_mut() {
+                if index == "plans_indexed" {
+                    event.as_object_mut().unwrap().remove("plan_type");
+                }
+                event.as_object_mut().unwrap().remove("plan_label");
+            }
+            fs::write(&path, old.to_string()).unwrap();
+            for _ in 0..2 {
+                let snapshot = Cache::default().refresh(&path, &roots);
+                assert_eq!(serde_json::to_value(&snapshot.logs).unwrap(), expected);
+            }
         }
+        // A removed source cannot be replayed. Retain counters and discard untrusted labels.
+        fs::remove_file(dir.0.join("rollout.jsonl")).unwrap();
+        let mut old: serde_json::Value =
+            serde_json::from_str(&raw.replace("ChatGPT Pro", "private-account")).unwrap();
+        old.as_object_mut().unwrap().remove("plan_labels_indexed");
         fs::write(&path, old.to_string()).unwrap();
-        for _ in 0..2 {
-            let snapshot = Cache::default().refresh(&path, &roots);
-            assert_eq!(serde_json::to_value(&snapshot.logs).unwrap(), expected);
-        }
+        let snapshot = Cache::default().refresh(&path, &roots);
+        assert_eq!(snapshot.logs.len(), 1);
+        assert_eq!(snapshot.logs[0].total_tokens, 4);
+        assert_eq!(snapshot.logs[0].plan_label, None);
+        assert!(!serde_json::to_string(&snapshot)
+            .unwrap()
+            .contains("private-account"));
     }
 
     #[test]

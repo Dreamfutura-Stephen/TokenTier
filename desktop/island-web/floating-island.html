@@ -215,6 +215,9 @@
   .track { height: 5px; margin-top: 7px; border-radius: 3px; background: #292929; }
   .track i { display: block; border-radius: inherit; height: 100%; }
   .card .row + .row, .track + .row { margin-top: 10px; }
+  .card .row + .plan-line { margin-top: 4px; color: #b8b8be; font-size: 12px; }
+  .plan-line span { overflow-wrap: anywhere; }
+  .plan-line button { margin-left: auto; flex: none; color: var(--accent); padding-block: 3px; }
   .detail { color: #bbb; font-size: 11px; }
   .detail { min-height: 16px; margin-top: 6px; text-align: center; }
   .row .active-label { color: var(--accent); }
@@ -400,7 +403,7 @@ const stamp = document.getElementById("stamp");
 const refresh = document.getElementById("refresh");
 let isExpanded = false;
 let hoverTimer = null, collapseTimer = null;
-let agents = [], balances = [], quota = {}, usage = {};
+let agents = [], agentPlans = [], balances = [], quota = {}, usage = {};
 let activeAgentIds, showOthers = false, lastQuotaHTML = '';
 let selected = "quota", period = 1, renderedDay = "";
 let quotaFailed = false;
@@ -442,6 +445,7 @@ function meter(name, remaining, limit, unit, reset) {
 }
 
 const units = { tokens: 'Token', requests: '次', credits: '积分', balance: '余额' };
+const apiTarget = /^(?:channel\/[0-9]+|local\/[a-z0-9_-]+\/[A-Za-z0-9._-]+)$/;
 
 function agentId(agent) {
   const id = (agent.agentType || agent.shortName || agent.name || '').toLowerCase().replace(/ agent$/, '').replaceAll(' ', '_');
@@ -455,17 +459,40 @@ function quotaRows(now) {
   const active = activeAgentIds ?? agents.filter(a => a.status === 'Running').map(agentId);
   const rows = [];
   const installed = new Map((quota.installed ?? []).map(tool => [tool.id, tool]));
+  const subscriptions = new Map(), localApi = new Set();
+  for (const item of agentPlans) {
+    if (item.mode === 'subscription' && item.channelId == null) {
+      subscriptions.set(item.id, item);
+      if (!installed.has(item.id)) installed.set(item.id, item);
+    } else if (item.mode === 'api' || item.mode === 'subscription') {
+      const api = item.mode === 'api';
+      const target = api && apiTarget.test(item.target) ? item.target : undefined;
+      if (target?.startsWith('local/')) localApi.add(item.id);
+      const b = item.balance;
+      const limits = Number.isFinite(b?.remaining) ? [{
+        label: !api ? '套餐额度' : item.manual ? '手动设置' : 'API 额度', remaining: b.remaining,
+        limit: Number.isFinite(b.limit) ? b.limit : undefined, unit: units[b.unit] ?? b.unit,
+      }] : [];
+      const plan = [item.provider, item.plan !== item.provider && item.plan].filter(Boolean).join(' · ');
+      rows.push({ id: item.id, name: item.name, mode: item.mode, provider: item.provider,
+        plan: api ? undefined : plan, channelId: item.channelId, target, limits });
+    }
+  }
   const fresh = freshQuota(now);
   const codexChecked = quota.checked || quota.codexChecked;
   const codexWindows = freshWindows(now, quota.windows, codexChecked);
   const codexPlan = freshQuota(now, codexChecked) ? quota.plan : undefined;
   if ((codexPlan || codexWindows.length) && !installed.has('codex')) installed.set('codex', { name: 'Codex' });
   for (const [id, tool] of installed) {
+    // A local API login supersedes cached windows. Gateway API channels can coexist.
+    if (localApi.has(id)) continue;
+    const sub = subscriptions.get(id);
     // The top-level windows are exclusively Codex, even if other tools have no readings.
     const local = freshWindows(now, tool.windows ?? []);
     const windows = id === 'codex' && !local.length ? codexWindows : local;
-    const plan = id === 'codex' && codexPlan ? codexPlan : fresh ? tool.plan : undefined;
-    rows.push({ id, name: tool.name, plan, issue: fresh ? tool.issue : undefined, limits: windows.map(w => ({
+    const plan = (id === 'codex' && codexPlan) || (fresh && tool.plan) || sub?.plan;
+    if (!sub && !plan && !windows.length && rows.some(r => r.id === id && r.mode)) continue;
+    rows.push({ id, name: sub?.name || tool.name, mode: sub?.mode, plan, issue: fresh ? tool.issue : undefined, limits: windows.map(w => ({
       label: duration(w.minutes), remaining: w.remaining, limit: 100, unit: '%', reset: w.reset,
     })) });
   }
@@ -490,7 +517,7 @@ function quotaRows(now) {
   for (const row of rows) row.rank = active.indexOf(row.id);
   // Preserve order within each source; a valid quota takes precedence over a guide for the same tool.
   const order = row => row.rank < 0 ? Infinity : row.rank;
-  return rows.filter(row => row.limits.length || row.plan || !rows.some(other => other.id === row.id && other.limits.length))
+  return rows.filter(row => row.mode || row.limits.length || row.plan || !rows.some(other => other.id === row.id && other.limits.length))
     .sort((a, b) => order(a) - order(b) || Number(!!b.limits.length) - Number(!!a.limits.length));
 }
 
@@ -520,10 +547,20 @@ function guideFor(id, issue) {
 function quotaCard(row) {
   const { id, name, limits, plan } = row;
   const tag = row.rank < 0 ? '' : '<small class="active-label">最近活跃</small>';
-  const title = escapeText(name) + (plan ? ' · ' + escapeText(plan) : '');
-  let html = '<div class="row"><strong>' + title + '</strong>' + tag + '</div>';
+  let html = '<div class="row"><strong>' + escapeText(name) + '</strong>' + tag + '</div>';
+  if (row.mode === 'api') {
+    const action = row.target && window.__TAURI_IPC__
+      ? '<button data-api-quota="' + row.target + '">配置额度或金额 ↗</button>' : '';
+    html += '<div class="row plan-line"><span>API' + (row.provider ? ' · ' + escapeText(row.provider) : '') +
+      '</span>' + action + '</div>';
+  } else if (row.mode || plan || limits.length) {
+    const subscription = !row.agent && !['OpenAI API', 'ChatGPT Free'].includes(plan);
+    const label = subscription ? ['订阅套餐', plan].filter(Boolean).join(' · ') : plan;
+    if (label) html += '<div class="row plan-line"><span>' + escapeText(label) + '</span></div>';
+  }
   html += limits.map(w => meter(w.label, w.remaining, w.limit, w.unit, w.reset)).join('');
-  if (limits.length) return html;
+  if (limits.length || row.mode === 'api') return html;
+  if (row.channelId != null) return html + '<p class="guide">暂未获取额度</p>';
   return html + '<p class="guide">' + guideFor(id, row.issue) + '</p>';
 }
 
@@ -533,12 +570,12 @@ function renderQuota() {
   const loading = refresh.disabled || (!quota.checked && !quotaFailed);
   panel.setAttribute('aria-busy', String(loading));
   refresh.textContent = loading ? '检测中' : quotaFailed ? '重试' : '重新检测';
-  stamp.textContent = quotaFailed ? '更新失败' : rows.some(row => !row.agent && row.limits.length) ? updated(quota.checked || quota.codexChecked) : '';
+  stamp.textContent = quotaFailed ? '更新失败' : rows.some(row => !row.agent && row.channelId == null && row.mode !== 'api' && row.limits.length) ? updated(quota.checked || quota.codexChecked) : '';
   const cards = [], others = [];
   for (const row of rows) {
-    if ((loading || !quota.checked) && !row.limits.length) continue;
+    if ((loading || !quota.checked) && !row.limits.length && row.mode !== 'api' && row.channelId == null) continue;
     const content = quotaCard(row);
-    if (row.rank >= 0 || row.limits.length || row.plan) cards.push(content);
+    if (row.rank >= 0 || row.limits.length || row.mode || row.plan) cards.push(content);
     else others.push('<div class="guide-row">' + content + '</div>');
   }
   for (const row of balances) {
@@ -577,7 +614,8 @@ function renderPill() {
   const items = [];
   if (row && (row.rank >= 0 || row.limits.length)) {
     const name = escapeText(row.agent?.shortName || row.name);
-    const hint = refresh.disabled || (!quota.checked && !quotaFailed) ? '正在读取额度…' : '展开查看额度指引';
+    const hint = row.mode === 'api' ? 'API' :
+      refresh.disabled || (!quota.checked && !quotaFailed) ? '正在读取额度…' : '展开查看额度指引';
     if (!row.limits.length) items.push('<b>' + name + '</b> <span class="agent-time">' + hint + '</span>');
     row.limits.slice(0, 2).forEach((w, i) => {
       items.push('<b>' + (i ? '' : name + ' · ') + w.label + '</b> <span style="color:var(--accent)">剩 ' +
@@ -773,6 +811,7 @@ function applySnapshot(snapshot) {
     document.querySelector('.status-dot').style.background = networkOk ? 'var(--accent)' : '#ff716c';
   }
   if (snapshot.agents) agents = snapshot.agents;
+  if (Array.isArray(snapshot.agentPlans)) agentPlans = snapshot.agentPlans;
   if (snapshot.balances) balances = snapshot.balances;
   if (snapshot.activeAgentIds) activeAgentIds = snapshot.activeAgentIds;
   if (snapshot.quota) acceptQuota(snapshot.quota);
@@ -816,7 +855,7 @@ function openQuota() {
   const now = Math.floor(Date.now() / 1000);
   const age = now - (quota.checked ?? 0);
   const missing = quotaRows(now).some(row =>
-    !row.agent && ['codex', 'minimax', 'mmx'].includes(row.id) && !row.limits.length);
+    !row.agent && row.mode !== 'api' && ['codex', 'minimax', 'mmx'].includes(row.id) && !row.limits.length);
   // Reuse a recent check, including a short cooldown for unavailable accounts.
   if (window.__TAURI_IPC__ && (age < 0 || age >= 30 || (age >= 5 && missing))) {
     void refreshQuota();
@@ -898,6 +937,8 @@ if (window.__TAURI_IPC__) {
     }
   }
   panel.addEventListener('click', event => {
+    const target = event.target.closest('[data-api-quota]')?.dataset.apiQuota;
+    if (apiTarget.test(target)) invoke('open_main_window', { page: 'api-quota/' + target });
     if (event.target.closest('[data-provider]')) invoke('open_main_window', { page: 'gateway' });
   });
   refresh.onclick = refreshQuota;

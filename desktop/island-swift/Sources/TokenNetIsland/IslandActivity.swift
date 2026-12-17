@@ -76,12 +76,15 @@ struct QuotaSelection {
             }
         }
         let ordered = ids.compactMap { id in tools.first { $0.id == id } } + tools.filter { !seen.contains($0.id) }
-        let available = ordered.filter { !$0.plan.windows.isEmpty }
-        let cards = agents.filter { !$0.visibleTiers.isEmpty || ($0.status == "Running" && calls.contains($0.toolID)) }
+        let available = ordered.filter { $0.hasDetails }
+        let cards = agents.filter { agent in
+            !agent.visibleTiers.isEmpty || (agent.status == "Running" && calls.contains(agent.toolID)
+                && !available.contains { $0.id == agent.toolID && !$0.sources.isEmpty })
+        }
         let focus = ids.first { id in ordered.contains { $0.id == id } || cards.contains { $0.toolID == id } }
         let tool = ordered.first { $0.id == focus }
         let gateway = cards.first { $0.toolID == focus && !$0.visibleTiers.isEmpty }
-        let firstGateway = tool?.plan.windows.isEmpty == false ? nil : gateway
+        let firstGateway = tool?.hasDetails == true ? nil : gateway
         let first = focus == nil ? available.first : firstGateway == nil ? tool : nil
         primary = first
         primaryGateway = firstGateway
@@ -89,7 +92,7 @@ struct QuotaSelection {
         plans = available.filter { $0.id != first?.id }
         routes = cards.filter { $0.id != firstGateway?.id }
         let missing = ordered.filter { item in
-            item.id != first?.id && item.plan.windows.isEmpty &&
+            item.id != first?.id && !item.hasDetails &&
                 !cards.contains { $0.toolID == item.id && !$0.visibleTiers.isEmpty }
         }
         guides = missing.filter { seen.contains($0.id) }

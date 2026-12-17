@@ -24,18 +24,18 @@ pub struct Quota {
     #[serde(skip_serializing_if = "Option::is_none")]
     countdown: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    plan_label: Option<String>,
+    pub(super) plan_label: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     currency: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
 pub struct IslandBalance {
-    name: String,
-    remaining: f64,
+    pub(super) name: String,
+    pub(super) remaining: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    limit: Option<f64>,
-    unit: String,
+    pub(super) limit: Option<f64>,
+    pub(super) unit: String,
 }
 
 // Mirrors channelQuota in ui/src/lib/quota.ts. Never treat a configured limit

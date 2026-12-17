@@ -5,7 +5,7 @@ import type { RequestLog } from '../../lib/usageMetrics'
 export type Dimension = 'model' | 'agent' | 'project' | 'provider'
 export type Metric = 'tokens' | 'calls' | 'equivalent' | 'actual'
 
-export function rankingData(logs: RequestLog[], dimension: Dimension, metric: Metric, config: BillingConfig) {
+export function rankingData(logs: RequestLog[], dimension: Dimension, metric: Metric | 'apiCost' | 'official', config: BillingConfig) {
   const groups = new Map<string, RequestLog[]>()
   for (const log of logs) {
     const id = dimension === 'project' ? log.projectId || log.projectName
@@ -33,9 +33,8 @@ export function rankingData(logs: RequestLog[], dimension: Dimension, metric: Me
       }
     } else {
       const bills = summarizeBilling(items, config, 10)
-      const actual = metric === 'actual'
-      covered += actual ? bills.actualCount : bills.equivalentCount
-      for (const [code, amount] of Object.entries(actual ? bills.actualAmounts : bills.equivalentAmounts)) {
+      covered += bills[`${metric}Count`]
+      for (const [code, amount] of Object.entries(bills[`${metric}Amounts`])) {
         currencies.add(code)
         values[code] = Number(amount)
       }

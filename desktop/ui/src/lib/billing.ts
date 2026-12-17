@@ -181,7 +181,10 @@ function referenceRule(log: RequestLog, config: BillingConfig, valid: (rule: Rul
 
 export function summarizeBilling(logs: RequestLog[], config: BillingConfig & { catalog?: Catalog }, minimumDigits = 0) {
   const sums = new Map<string, Fraction>()
-  const equivalents = new Map<string, Fraction>()
+  const custom = new Map<string, Fraction>()
+  const official = new Map<string, Fraction>()
+  const apiFallback = new Map<string, Fraction>()
+  let officialCount = 0, apiFallbackCount = 0
   const actuals = new Map<string, Fraction>()
   const raw = new Map<string, Fraction>()
   let apiCount = 0, estimated = 0, converted = 0, billed = 0, equivalentCount = 0
@@ -202,7 +205,14 @@ export function summarizeBilling(logs: RequestLog[], config: BillingConfig & { c
       const amount = 'terms' in standard ? mediaCost(standard.terms)
         : tokenCost(standard.counts, standard.prices, log.totalTokens)
       if (amount) {
-        equivalents.set(currency, add(equivalents.get(currency) ?? zero, amount))
+        official.set(currency, add(official.get(currency) ?? zero, amount))
+        officialCount++
+        // A public rate can estimate an unbilled API call, never a subscription
+        // or an uninterpretable debit. Keep this out of actual spend.
+        if (mode === 'api' && !rule && log.billedAmount == null && (manualDebit ?? log).debit == null) {
+          apiFallback.set(currency, add(apiFallback.get(currency) ?? zero, amount))
+          apiFallbackCount++
+        }
         equivalentCount++
       }
     } else if (!media) {
@@ -210,7 +220,7 @@ export function summarizeBilling(logs: RequestLog[], config: BillingConfig & { c
         ? referenceRule(log, config, valid) : rule
       const fallback = reference && (reference === rule ? estimate : tokenUnits(log, reference))
       if (reference && fallback) {
-        equivalents.set(reference.currency, add(equivalents.get(reference.currency) ?? zero, convert(fallback, reference)))
+        custom.set(reference.currency, add(custom.get(reference.currency) ?? zero, convert(fallback, reference)))
         equivalentCount++
       }
     }
@@ -252,11 +262,21 @@ export function summarizeBilling(logs: RequestLog[], config: BillingConfig & { c
       return [currency, rendered]
     }))
   }
+  function combined(base: Map<string, Fraction>, extra: Map<string, Fraction>) {
+    if (!extra.size) return base
+    const result = new Map(base)
+    for (const [code, amount] of extra) result.set(code, add(result.get(code) ?? zero, amount))
+    return result
+  }
   const units: Record<string, string> = Object.fromEntries(Array.from(raw, ([unit, amount]) =>
     [unit, format(amount, 12).replace(/\.?0+$/, '')]))
+  const amounts = amountsFor(sums)
+  const officialAmounts = amountsFor(official, true)
   return {
-    apiCount, priced: billed + converted + estimated, amounts: amountsFor(sums), estimated, converted, billed, units,
-    equivalentAmounts: amountsFor(equivalents, true), equivalentCount,
+    apiCount, priced: billed + converted + estimated, amounts, estimated, converted, billed, units,
+    equivalentAmounts: custom.size ? amountsFor(combined(official, custom), true) : officialAmounts, equivalentCount,
+    officialAmounts, officialCount,
+    apiCostAmounts: amountsFor(combined(sums, apiFallback), true), apiCostCount: billed + converted + estimated + apiFallbackCount, apiFallbackCount,
     actualAmounts: amountsFor(actuals), actualCount: billed + converted,
   }
 }

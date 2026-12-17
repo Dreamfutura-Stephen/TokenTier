@@ -1,6 +1,7 @@
 import { localUsageAgents, tokenBreakdown, type RequestLog } from '../../lib/usageMetrics.ts'
 import { costInsights } from './costMetrics.ts'
 import { bundled } from '../../lib/pricing/bundled.ts'
+import type { LocalChannels } from '../../lib/localChannels'
 import type { BillingConfig } from '../../lib/billingTypes'
 import { aggregate, behavior, dayOf, daysIn, localDay, type Range } from './insights.ts'
 
@@ -32,9 +33,9 @@ function breakdown(logs:RequestLog[], key:(r:RequestLog)=>string, label:(key:str
 }
 
 // Deliberately construct the entire outbound schema. Never serialize a log, account or channel.
-export function reportData(logs:RequestLog[], previous:RequestLog[], config:BillingConfig, range:Range, fields:Fields) {
+export function reportData(logs:RequestLog[], previous:RequestLog[], config:BillingConfig, range:Range, fields:Fields, snapshot?:LocalChannels, now = new Date()) {
   const {streak,peak,hours} = behavior(logs)
-  const costs = fields.prices ? costInsights(logs,range,config) : null
+  const costs = fields.prices ? costInsights(logs,range,config,now,snapshot) : null
   return {
     range:{start:range.start,end:range.end}, calendarDays:daysIn(range), current:aggregate(logs,config,fields.prices),
     previous:previous.length ? aggregate(previous,config,fields.prices) : null,
@@ -43,9 +44,14 @@ export function reportData(logs:RequestLog[], previous:RequestLog[], config:Bill
     costAnalysis:costs ? {
       perMillionTextTokens:costs.perMillion, perLinkedSession:costs.perSession,
       projectedMonthlyAPI:costs.forecast, estimatedCacheReadSavings:costs.savings,
-      subscriptionMonth:range.end.slice(0,7),
-      subscriptions:costs.subscriptions.slice(0,10).map(({account,monthly,multiple,equivalentCount,calls,equivalentAmounts})=>({
-        monthly,currency:monthly!==null?account.currency:undefined,multiple,equivalentCount,calls,equivalentAmounts,
+      estimatedCost:costs.total, excludedCalls:costs.excluded, proratedPlans:costs.planAmounts,
+      apiCost:costs.bill.apiCostAmounts, apiCalls:costs.apiCount, apiBilledCalls:costs.bill.actualCount,
+      apiEstimatedCalls:costs.bill.apiCostCount-costs.bill.actualCount,
+      allCallsAtListPrice:costs.bill.officialAmounts, listPriceCoverage:costs.bill.officialCount,
+      subscriptions:costs.subscriptions.slice(0,10).map(row=>({
+        monthly:row.monthly, currency:row.currency, basis:row.basis, referenceOnly:row.reference,
+        proratedFee:row.period, multiple:row.multiple, equivalentCount:row.equivalentCount,
+        calls:row.calls, equivalentAmounts:row.equivalentAmounts,
       })),
     }:undefined,
     topDays:breakdown(logs,dayOf,day=>day),

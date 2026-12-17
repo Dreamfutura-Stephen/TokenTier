@@ -18,7 +18,9 @@ import './insights.css'
 import { agentOf, comparisonLogs, daysIn, localDay } from './insights'
 import InsightOverview from './InsightOverview'
 import UsageDetails from './UsageDetails'
-import CostInsights from './CostInsights'
+import CostInsights, { CostOverview } from './CostInsights'
+import { costExport, costFormat } from './costView'
+import { costInsights } from './costMetrics'
 import QuotaInsights from './QuotaInsights'
 import Behavior from './Behavior'
 import ReportGuide from './ReportGuide'
@@ -384,7 +386,7 @@ export default function Stats() {
   const [tab, setTab] = useState<ReportTab>('overview')
   const [report,setReport] = useState<React.ComponentProps<typeof ReportGuide> | null>(null)
   const showGateway = source === 'gateway' && tab !== 'quota'
-  const usage = useUsageLogs(showGateway)
+  const usage = useUsageLogs(showGateway, 0, tab === 'quota')
   const requestLogs = useMemo(() => selectUsage(source, usage.logs, usage.logs), [source, usage.logs])
   const [dateRange, setDateRange] = useState<DateRange>(() => ({
     start: toDateInputValue(addDays(new Date(), -29)),
@@ -425,16 +427,13 @@ export default function Stats() {
   const groups = useMemo(() => tab==='quota' ? [] : groupRows(filteredLogs, groupBy, config), [tab,filteredLogs, groupBy, config])
   const totals = useMemo(() => tokenBreakdown(filteredLogs), [filteredLogs])
   const calls = filteredLogs.length
+  const costs = useMemo(() => tab === 'cost'
+    ? costInsights(filteredLogs, dateRange, config, new Date(), usage.localChannels) : null,
+    [tab, filteredLogs, dateRange, config, usage.localChannels])
   const summary = useMemo(() => {
     const measured = filteredLogs.some(log => log.usageAvailable !== false)
-    const cost = tab === 'cost' && billingDisplay(filteredLogs, config)
     const activity = tab === 'activity' && activityTotals(filteredLogs)
-    return cost ? [
-      [t('fees.equivalent'), cost.equivalentText, t('fees.equivalentHint')],
-      [t('fees.actual'), cost.actualText, t('fees.actualHint')],
-      [copy('coverage'), pct(cost.equivalentCount, calls), cost.equivalentCount + '/' + calls],
-      [copy('actualCoverage'), pct(cost.actualCount, cost.apiCount), cost.actualCount + '/' + cost.apiCount],
-    ] : activity ? [
+    return activity ? [
       [copy('days'), activity.days.toLocaleString()],
       [t('logs.sessions'), count(activity.sessions)],
       [t('stats.calls'), calls.toLocaleString()],
@@ -446,25 +445,28 @@ export default function Stats() {
       [t('usage.cacheRead'), count(totals.cache), totals.cache?.toLocaleString()],
       [t('fees.cacheRate'), totals.share == null ? '—' : totals.share.toFixed(2) + '%'],
     ]
-  }, [filteredLogs, tab, config, calls, totals, t, copy, dateRange])
+  }, [filteredLogs, tab, calls, totals, t, copy, dateRange])
+  const zh = i18n.language.startsWith('zh')
+  const { amounts } = useMemo(() => costFormat(i18n.language), [i18n.language])
   const columns = tab === 'usage' || tab === 'overview'
     ? [t('usage.uncached'), t('workbench.outputToken'), t('usage.cacheRead'), t('usage.cacheWrite'), t('stats.totalToken')]
-    : tab === 'cost' ? [t('fees.equivalent'), t('fees.actual'), copy('coverage'), copy('actualCoverage')]
+    : tab === 'cost' ? [zh ? 'API 等效官价' : 'API list value',
+      zh ? 'API 调用费用' : 'API call cost', zh ? 'API 实付' : 'Billed API cost', copy('coverage'), copy('actualCoverage')]
     : [copy('days'), t('logs.sessions'), t('stats.callShare'), t('stats.totalToken')]
   const withMedia = tab !== 'activity' && filteredLogs.some(log => log.media)
   const headings = [dimensions[groupBy], t('stats.calls'), ...(withMedia ? [t('media.usage')] : []), ...columns]
   const rows = useMemo(() => groups.map(({ id, name, items, totals }) => {
     const total = items.some(log => log.usageAvailable !== false) ? totals.total : null
-    const cost = tab === 'cost' && billingDisplay(items, config)
+    const cost = tab === 'cost' && billingDisplay(items, config, 12)
     const activity = tab === 'activity' && activityTotals(items)
     const values = cost
-      ? [cost.equivalentText, cost.actualText, pct(cost.equivalentCount, items.length), pct(cost.actualCount, cost.apiCount)]
+      ? [amounts(cost.officialAmounts), amounts(cost.apiCostAmounts), amounts(cost.actualAmounts), pct(cost.officialCount, items.length), pct(cost.actualCount, cost.apiCount)]
       : activity ? [activity.days, activity.sessions, pct(items.length, calls), total]
       : [totals.fresh, totals.output, totals.cache, totals.write, total]
     if (withMedia) values.unshift(mediaText(mediaTotals(items), t) || '—')
     return { id, label: name || t(groupBy === 'project' ? 'logs.unknownProject' : 'fees.unknown'), calls: items.length, values }
-  }), [groups, calls, config, groupBy, tab, t, withMedia])
-  const exportRows = () => downloadReport([headings, ...rows.map(row => [
+  }), [groups, calls, config, groupBy, tab, t, withMedia, amounts])
+  const exportRows = () => downloadReport([...(costs ? costExport(costs, i18n.language) : []), headings, ...rows.map(row => [
     row.label, String(row.calls), ...row.values.map(value => String(value ?? '')),
   ])], dateRange)
   const [limit, setLimit] = useState(50)
@@ -509,14 +511,14 @@ export default function Stats() {
       {(Object.keys(tabs) as ReportTab[]).map(key => <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{tabs[key]}</button>)}
       {tab!=='quota' && <button className="report-link" disabled={!calls} onClick={() => showLogs()}>{t('fees.details')} →</button>}
     </div>
-    {tab==='quota' ? <QuotaInsights range={dateRange} snapshot={usage.localChannels}/> : <>
-    {tab === 'cost' && <PriceInfo />}
+    {tab==='quota' ? <QuotaInsights range={dateRange} config={config} snapshot={usage.localChannels}
+      observedAt={usage.observedAt} failed={usage.quotaFailed} refresh={usage.refreshQuota} /> : <>
     {(showGateway || usage.scanning || usage.warnings.length > 0 || !calls) && <UsageStatus {...usage} gateway={showGateway} />}
-    {!calls && tab==='cost' && <CostInsights logs={filteredLogs} range={dateRange} config={config} />}
+    {!calls && costs && <><PriceInfo /><CostInsights data={costs} range={dateRange} /></>}
     {!calls ? <p className="report-empty">{t(usage.scanning ? 'usage.scanning' : 'workbench.emptyUsageDesc')}</p> : tab==='overview'
       ? <InsightOverview logs={filteredLogs} previous={previous} config={config} context={{...logContext,...dateRange}} range={dateRange} />
       : <>
-      <dl>{summary.map(([label,value,hint]) => <div key={label} title={hint}><dt>{label}</dt><dd>{(value ?? '—').split(' · ').map(line => <div key={line}>{line}</div>)}</dd></div>)}</dl>
+      {costs ? <CostOverview data={costs} /> : <dl>{summary.map(([label,value,hint]) => <div key={label} title={hint}><dt>{label}</dt><dd>{(value ?? '—').split(' · ').map(line => <div key={line}>{line}</div>)}</dd></div>)}</dl>}
       <div className={'report-charts is-' + tab}>
         {tab === 'activity' ? <Activity logs={filteredLogs} range={dateRange} context={logContext} />
           : tab === 'cost' ? <OverviewTrend logs={filteredLogs} range={dateRange} costsOnly logContext={logContext} />
@@ -535,7 +537,7 @@ export default function Stats() {
           </section>}
       </div>
       {tab==='usage' && <UsageDetails logs={filteredLogs} context={{...logContext,...dateRange}}/>}
-      {tab==='cost' && <CostInsights logs={filteredLogs} range={dateRange} config={config}/>}
+      {costs && <><PriceInfo /><CostInsights data={costs} range={dateRange}/></>}
       {tab==='activity' && <Behavior key={JSON.stringify([dateRange,logContext])} logs={filteredLogs} range={dateRange} local={!showGateway}/>}
       <div className="report-line">
         <h2>{copy('details')}</h2>

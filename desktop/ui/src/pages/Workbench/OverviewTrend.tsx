@@ -1,5 +1,6 @@
 import { useId, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { resolveBilling } from '../../lib/billing'
 import { billingDisplay } from '../../lib/billingDisplay'
 import { monthlyUsage, tokenBreakdown, type RequestLog } from '../../lib/usageMetrics'
 import { useAppStore, type LogScope } from '../../stores/appStore'
@@ -71,12 +72,15 @@ function scaleTop(max: number, money: boolean) {
   return 4 * (money ? step : Math.ceil(step))
 }
 
-export default function OverviewTrend({ logs, range: { start, end }, calendar, costsOnly, analysis, logContext }: Props) {
+export default function OverviewTrend({ logs: sourceLogs, range: { start, end }, calendar, costsOnly, analysis, logContext }: Props) {
   const { t } = useTranslation()
   const lang = useAppStore(s => s.lang)
   const openLogs = useAppStore(s => s.openLogs)
   const config = usePricingConfig()
   const [metric, setMetric] = useState<Metric>(costsOnly ? 'equivalent' : 'tokens')
+  const measure = costsOnly ? (metric === 'actual' ? 'apiCost' : 'official') : metric
+  const logs = useMemo(() => measure === 'apiCost'
+    ? sourceLogs.filter(log => resolveBilling(log, config).mode === 'api') : sourceLogs, [sourceLogs, measure, config])
   const [currency, setCurrency] = useState('')
   const [monthly, setMonthly] = useState(false)
   const [hover, setHover] = useState<number | null>(null)
@@ -86,23 +90,26 @@ export default function OverviewTrend({ logs, range: { start, end }, calendar, c
   const money = metric === 'actual' || metric === 'equivalent'
   const [dimension, setDimension] = useState<Dimension>('model')
   const tooltipId = useId()
-  const modelOrder = useMemo(() => modelColorOrder(logs), [logs])
-  const models = useMemo(() => rankingData(logs, 'model', metric, config), [logs, metric, config])
-  const groups = useMemo(() => dimension === 'model' ? models : rankingData(logs, dimension, metric, config),
-    [models, logs, dimension, metric, config])
+  const modelOrder = useMemo(() => modelColorOrder(sourceLogs), [sourceLogs])
+  const models = useMemo(() => rankingData(logs, 'model', measure, config), [logs, measure, config])
+  const groups = useMemo(() => dimension === 'model' ? models : rankingData(logs, dimension, measure, config),
+    [models, logs, dimension, measure, config])
   const { covered, currencies } = models
   const unit = currencies.includes(currency) ? currency : currencies[0] ?? ''
   const legend = useMemo(() => topRanked(models, unit, models.rows.length), [models, unit])
   const series = useMemo(() => points.map(p =>
-    modelStack(rankingData(p.logs, 'model', metric, config), modelOrder, unit)
-  ), [points, metric, config, modelOrder, unit])
+    modelStack(rankingData(p.logs, 'model', measure, config), modelOrder, unit)
+  ), [points, measure, config, modelOrder, unit])
   const max = Math.max(...series.map(s => s.total ?? 0))
   const top = scaleTop(max, money)
   const [share,setShare] = useState(false)
   const layers = useMemo(()=>analysis ? areaLayers(series,top,share) : [],[analysis,series,top,share])
-  const labels = { tokens: 'Token', calls: t('stats.calls'), actual: t('fees.actual'), equivalent: t('fees.equivalent') }
+  const zh = lang.startsWith('zh')
+  const labels = { tokens: 'Token', calls: t('stats.calls'),
+    actual: costsOnly ? (zh ? 'API 调用费用' : 'API call cost') : t('fees.actual'),
+    equivalent: costsOnly ? (zh ? 'API 等效官价' : 'API list value') : t('fees.equivalent') }
   const metrics: Metric[] = costsOnly ? ['equivalent', 'actual'] : ['tokens', 'calls', 'actual', 'equivalent']
-  const title = costsOnly ? t('stats.usageCost') : titles[lang] ?? titles.en
+  const title = costsOnly ? (zh ? '调用费用趋势' : 'Call cost trend') : titles[lang] ?? titles.en
   const active = hover == null ? null : points[hover]
   const detail = useMemo(() => {
     if (!active?.logs.length || hover == null) return null
@@ -148,7 +155,8 @@ export default function OverviewTrend({ logs, range: { start, end }, calendar, c
               aria-label={[p.label, labels[metric], value ?? '—', unit].join(' ')}
               tabIndex={p.logs.length ? 0 : -1} onMouseMove={() => { if (i !== hover) setHover(i) }} onFocus={() => setHover(i)}
               onBlur={() => setHover(null)} onKeyDown={e => { if (e.key === 'Escape') setHover(null) }}
-              onClick={() => { if (p.logs.length) openLogs({ source: 'local', ...logContext, ...p.scope }) }}>
+              onClick={() => { if (p.logs.length) openLogs({ source: 'local', ...logContext, ...p.scope,
+                ...(measure === 'apiCost' && { billing: { account: logContext?.billing?.account ?? '', mode: 'api' } }) }) }}>
               {!analysis && value != null && value > 0 && <i className="trend-stack" style={{ height: value / top * 100 + '%' }}>
                 {rows.map(row => row.share != null && row.share > 0 && <i key={row.id}
                   style={{ flexGrow: row.share * 100, background: seriesColor(row.index) }} />)}
@@ -175,8 +183,8 @@ export default function OverviewTrend({ logs, range: { start, end }, calendar, c
             </div>
             <footer>
               <div>{t('stats.totalToken')} <b>{detail.total?.toLocaleString() ?? '—'}</b></div>
-              {detail.cost.equivalentCount > 0 && <div>{labels.equivalent} <b>{priceText(detail.cost.equivalentAmounts)}</b></div>}
-              {detail.cost.actualCount > 0 && <div>{labels.actual} <b>{priceText(detail.cost.actualAmounts)}</b></div>}
+              {(costsOnly ? detail.cost.officialCount : detail.cost.equivalentCount) > 0 && <div>{labels.equivalent} <b>{priceText(costsOnly ? detail.cost.officialAmounts : detail.cost.equivalentAmounts)}</b></div>}
+              {(costsOnly ? detail.cost.apiCostCount : detail.cost.actualCount) > 0 && <div>{labels.actual} <b>{priceText(costsOnly ? detail.cost.apiCostAmounts : detail.cost.actualAmounts)}</b></div>}
             </footer>
           </div>}
         </div>

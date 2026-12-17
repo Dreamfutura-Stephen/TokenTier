@@ -94,7 +94,7 @@ struct IslandCompactView: View {
     var body: some View {
         Group {
             if let tool = selection.primary {
-                if tool.plan.windows.isEmpty {
+                if !tool.hasDetails {
                     HStack(spacing: 8) {
                         Text(tool.plan.title).foregroundStyle(.white)
                         if loading { QuotaSpinner().frame(width: 10, height: 10) }
@@ -105,7 +105,7 @@ struct IslandCompactView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .padding(.horizontal, 18).frame(height: compactHeight)
                 } else {
-                    QuotaView(quota: tool.plan, compact: true)
+                    QuotaView(tool: tool, compact: true)
                 }
             } else if let route = selection.primaryGateway {
                 AgentInlineRow(agents: [route]).padding(.horizontal, 16)
@@ -554,6 +554,10 @@ struct AgentDetailCard: View {
                     Spacer()
                 }
 
+                if !agent.plan.isEmpty {
+                    Text(L.subscriptionTitle(agent.plan))
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
+                }
                 Label(L.runTime + " " + agent.sessionTime, systemImage: "clock")
                     .font(.system(size: 10))
                     .foregroundColor(.white.opacity(0.6))
@@ -678,7 +682,7 @@ private func quotaResetCountdown(from now: Date, to target: Date) -> String {
 // Activate the main tokentier desktop app.
 // 1. Ask the running Tauri process to restore and navigate.
 // 2. Otherwise launch the installed or locally built app bundle.
-private func openMainApp(path: String) {
+func openMainApp(path: String) {
     if sendMainAppCommand(path: path) {
         return
     }
@@ -988,7 +992,9 @@ extension AgentInfo {
 extension IslandState {
     func applyData(_ payload: [String: Any]) {
         if let ids = payload["activeAgentIds"] as? [String] { recentAgentIDs = ids }
-        if let data = payload["quota"] as? [String: Any] { quota = DeviceQuota(data) }
+        if let data = payload["quota"] as? [String: Any] {
+            quota = DeviceQuota(data, plans: payload["agentPlans"] as? [[String: Any]] ?? [])
+        }
         if let rows = payload["balances"] as? [[String: Any]] {
             balances = rows.compactMap(IslandBalance.init)
         }

@@ -9,3 +9,17 @@
 .report .cost-insights h2 { margin-top: 14px }
 .cost-insights .report-scroll { max-height: 248px }
 .cost-insights thead { position: sticky; top: 0; z-index: 1 }
+
+.cost-overview { margin-bottom: 16px }
+.cost-overview small { display: block; font-weight: 400; color: var(--color-text-dim); font-size: 12px; margin-top: 5px; letter-spacing: 0 }
+.cost-overview dl > div:first-child dd { color: var(--color-primary) }
+.cost-overview .report-scroll { max-height: 230px; margin: 6px 0 12px }
+.cost-overview td { white-space: nowrap }
+.cost-overview td button { color: var(--color-text-dim); cursor: pointer }
+.cost-overview td button:hover { color: var(--color-primary) }
+.cost-overview summary { cursor: pointer; width: fit-content; font-size: 12px; color: var(--color-text-dim) }
+.cost-overview summary:hover { color: var(--color-primary) }
+.cost-overview p { line-height: 1.65; margin-top: 6px }
+@container (max-width: 740px) {
+  .report .cost-overview dl { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0,1fr)) }
+}

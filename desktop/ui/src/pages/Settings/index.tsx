@@ -19,7 +19,6 @@ const NAV: { id: Sect; labelKey: string }[] = [
   { id: 'agents-config', labelKey: 'nav.agents' },
   { id: 'network',       labelKey: 'settings.network' },
   { id: 'notifications', labelKey: 'settings.notifications' },
-  { id: 'account',       labelKey: 'settings.account' },
   { id: 'about',         labelKey: 'settings.about' },
 ]
 
@@ -878,13 +877,6 @@ export default function Settings() {
         {sect === 'shortcuts' && <ShortcutsPanel />}
         {sect === 'network' && <NetworkProxyPanel />}
         {sect === 'notifications' && <NotificationsPanel />}
-        {sect === 'account' && (
-          <div style={{ paddingTop: 40, textAlign: 'center' }}>
-            <span className="material-symbols-outlined" style={{ fontSize: 48, color: 'var(--color-text-dim)', display: 'block', marginBottom: 16 }}>manage_accounts</span>
-            <div style={{ fontFamily: 'var(--font-headline)', fontSize: 14, color: 'var(--color-text-dim)' }}>{t('settings.account')}</div>
-          </div>
-        )}
-
         {sect === 'about' && (
           <>
             <h2 style={{ fontFamily: 'var(--font-headline)', fontSize: 20, fontWeight: 700, color: 'var(--color-text)', marginBottom: 24 }}>{t('settings.aboutTitle')} tokentier</h2>

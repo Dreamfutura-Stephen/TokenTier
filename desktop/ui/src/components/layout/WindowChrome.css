@@ -61,40 +61,8 @@
 }
 
 .chrome-icon:hover,
-.chrome-actions button[aria-expanded=true],
-.chrome-user-button:hover {
+.chrome-actions button[aria-expanded=true] {
   background: var(--color-surface-high);
-}
-
-.chrome-user-button {
-  padding: 0 8px;
-  gap: 7px;
-  font-size: 13px;
-  font-weight: 650;
-  border-radius: 22px;
-}
-
-.chrome-name {
-  max-width: 140px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-.chrome-user-button .material-symbols-outlined {
-  font-size: 17px;
-  color: var(--color-text-dim);
-}
-
-.chrome-avatar {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--color-primary) 13%, transparent);
-  color: var(--color-primary);
-  display: grid;
-  place-items: center;
 }
 
 .chrome-popup {

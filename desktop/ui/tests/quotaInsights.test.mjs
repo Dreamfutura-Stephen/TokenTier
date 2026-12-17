@@ -80,3 +80,27 @@ test('calendar interval uses local days and counts new zero episodes only once p
   assert.deepEqual(period.points, points.slice(1, 5))
   assert.equal(period.exhaustions, 1)
 })
+
+test('read the early Codex snapshot without attributing its timestamp to other agents', () => {
+  const partial = { ...fixture, quota: { ...fixture.quota, checked: 0, codexChecked: now - 10 } }
+  assert.deepEqual(subscriptionReadings(partial, now).map(r => [r.id, r.point[0]]),
+    [['codex:300', now - 10], ['codex:10080', now - 10]])
+  assert.equal(quotaSummary(partial, now).checked, now - 10)
+  assert.equal(subscriptionReadings(partial, now + 231).length, 0)
+})
+
+test('forecast explains gaps, resets, remaining observation time, exhaustion and idle periods', async () => {
+  const { quotaForecast } = await import('../src/lib/quotaHistory.ts')
+  const series = [[now - 1800, 30, reset], [now - 900, 25, reset], [now, 20, reset]]
+  assert.deepEqual(quotaForecast(series,now), { state:'depletes', rate:20, depletion:now+3600, observedSeconds:1800, samples:3 })
+  assert.equal(quotaForecast(series.map(([at,v]) => [at,v,now + 3600]), now).state, 'untilReset')
+  assert.equal(quotaForecast(series.map(([at]) => [at,30,reset]),now).state, 'idle')
+  assert.equal(quotaForecast([[now,0,reset]],now).state, 'exhausted')
+  assert.equal(quotaForecast([[now,10,null]],now).state, 'unknownReset')
+  assert.equal(quotaForecast(series,now+241).state, 'stale')
+  for (const point of [[now-3000,40,reset],[now-1800,40,reset-1],[now-1800,24,reset],[now-1800,120,reset]]) {
+    const f = quotaForecast([point,...series.slice(1)],now)
+    assert.equal(f.state,'insufficient')
+    assert.equal(f.observedSeconds,900)
+  }
+})

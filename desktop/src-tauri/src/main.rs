@@ -12,6 +12,7 @@ mod billing_config;
 mod channel_balance;
 mod gateway_listener;
 mod gateway_response;
+mod island_plans;
 mod island_quota;
 mod local_channels;
 mod local_usage;
@@ -292,6 +293,7 @@ struct IslandSnapshot {
     active_agent_ids: Vec<&'static str>,
     agents: Vec<IslandAgentSnapshot>,
     quota: island_quota::Quota,
+    agent_plans: Vec<island_plans::Plan>,
     balances: Vec<channel_balance::IslandBalance>,
     #[serde(skip_serializing_if = "Option::is_none")]
     usage: Option<local_usage::IslandUsage>,
@@ -309,8 +311,6 @@ fn island_agent_id(agent_type: &str) -> Option<&'static str> {
             "claude",
             "minimax",
             "mmx",
-            "workbuddy",
-            "codebuddy",
             "dsh",
             "cursor",
             "opencode",
@@ -323,6 +323,7 @@ fn island_agent_id(agent_type: &str) -> Option<&'static str> {
             "vscode",
         ]
         .into_iter()
+        .chain(agent_channels::MANUAL_CLIENTS.iter().map(|pair| pair.0))
         .find(|id| *id == agent_type),
     }
 }
@@ -405,27 +406,26 @@ fn build_island_snapshot_from(
     channels: &Arc<Mutex<Vec<Channel>>>,
     agents: &Arc<Mutex<Vec<Agent>>>,
     quota: island_quota::Quota,
+    api_quotas: &island_plans::ApiQuotas,
     usage: Option<local_usage::IslandUsage>,
     active_at: std::collections::BTreeMap<&'static str, u64>,
 ) -> Result<IslandSnapshot, String> {
     let system_stats = get_system_stats_internal().map_err(|e| e.to_string())?;
     let now = unix_timestamp();
-    let (active, balances) = {
+    let agent_list = agents.lock().map_err(|e| e.to_string())?.clone();
+    let (active, agent_plans, balances) = {
         let list = channels.lock().map_err(|e| e.to_string())?;
         let active = list.iter().any(|channel| channel.status == "ACTIVE");
-        let balances = list
-            .iter()
-            .filter_map(|channel| channel_balance::island_balance(channel, now))
-            .collect();
-        (active, balances)
+        let (plans, balances) = api_quotas.rows(&list, &agent_list, &quota, now);
+        (active, plans, balances)
     };
-    let agent_list = agents.lock().map_err(|e| e.to_string())?.clone();
     let network_ok = active || agent_list.iter().any(|agent| agent.gateway_ok);
 
     Ok(IslandSnapshot {
         cmd: "update_data",
         active_agent_ids: island_active_ids(&agent_list, active_at, now),
         quota,
+        agent_plans,
         balances,
         usage,
         system: IslandSystemSnapshot {
@@ -3591,6 +3591,7 @@ async fn main() {
 
     let app = builder
         .manage(initial_state)
+        .manage(island_plans::ApiQuotas::load(get_config_path().with_file_name("api-quotas.json")))
         .manage(gateway)
         .manage(local_usage::UsageStore::default())
         .setup(move |app| {
@@ -3620,6 +3621,7 @@ async fn main() {
             app.manage(quota_rx.clone());
             let quota_wake = Arc::new(tokio::sync::Notify::new());
             app.manage(quota_wake.clone());
+            let quota_app = app_handle.clone();
             tauri::async_runtime::spawn(async move {
                 let mut next_refresh = tokio::time::Instant::now();
                 loop {
@@ -3636,6 +3638,13 @@ async fn main() {
                             _ = quota_wake.notified() => continue,
                         }
                     };
+                    // Keep the local history continuous while the user is on another page.
+                    if let Some(main) = quota_app.get_window("main") {
+                        let _ = main.emit(
+                            "quota-checked",
+                            json!({ "codexMode": quota.mode, "quota": quota }),
+                        );
+                    }
                     if quota_tx.send(quota).is_err() {
                         break;
                     }
@@ -3666,6 +3675,7 @@ async fn main() {
                 // Deliver the history on startup, after each refresh or if delivery failed.
                 // The faster system counters need only a small update in between.
                 let mut retry = true;
+                let api_quotas = app_handle.state::<island_plans::ApiQuotas>();
                 loop {
                     #[cfg(windows)]
                     {
@@ -3686,6 +3696,7 @@ async fn main() {
                         &island_channels,
                         &island_agents,
                         quota_rx.borrow_and_update().clone(),
+                        &api_quotas,
                         usage,
                         active_at,
                     )
@@ -3695,6 +3706,7 @@ async fn main() {
                         eprintln!("[RUST] Failed to push island data: {}", e);
                     }
                     tokio::select! {
+                        _ = api_quotas.changed.notified() => {},
                         result = quota_rx.changed() => if result.is_err() { break },
                         _ = async {
                             #[cfg(windows)]
@@ -3746,6 +3758,8 @@ async fn main() {
             get_agent_stats,
             get_recent_request_logs,
             local_usage::get_local_usage,
+            island_plans::get_api_quota,
+            island_plans::set_api_quota,
             island_quota::get_local_channels,
             island_quota::refresh_local_quota,
             local_usage::get_session_messages,

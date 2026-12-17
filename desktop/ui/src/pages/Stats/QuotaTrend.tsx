@@ -1,0 +1,93 @@
+import { useMemo, useState } from 'react'
+import { sameQuotaCycle, type Point } from '../../lib/quotaHistory'
+
+type Series = { id: string; label: string; unit: string; color: string; period: { points: Point[] } }
+
+function plotData(rows: Series[]) {
+  const times = new Set<number>()
+  const percent = rows[0]?.unit === '%'
+  let low = 0, high = percent ? 100 : 0
+  for (const row of rows) {
+    for (const [at, value] of row.period.points) {
+      times.add(at)
+      low = Math.min(low, value)
+      high = Math.max(high, value)
+    }
+  }
+  if (low === high) high++
+  const ticks = [...times].sort((a,b) => a - b)
+  const start = ticks[0], end = ticks[ticks.length - 1]
+  const x = (time: number) => end === start ? 50 : (time - start) / (end - start) * 100
+  const y = (value: number) => (high - value) / (high - low) * 100
+  const lines = rows.map(row => {
+    const values = new Map<number,number>()
+    const path = row.period.points.map((point, i, series) => {
+      const [at, value] = point
+      values.set(at, value)
+      const gap = !i || (percent && !sameQuotaCycle(series[i - 1], point))
+      // A round, zero-length stroke makes isolated readings visible without bridging gaps.
+      return (gap ? 'M' : 'L') + x(at).toFixed(3) + ' ' + y(value).toFixed(3) + (gap ? 'h0' : '')
+    }).join('')
+    return { ...row, path, values }
+  })
+  return { lines, ticks, start, end, x, y, low, high }
+}
+
+function nearest(ticks: number[], target: number) {
+  let lo = 0, hi = ticks.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (ticks[mid] < target) lo = mid + 1
+    else hi = mid
+  }
+  return lo && target - ticks[lo - 1] < ticks[lo] - target ? lo - 1 : lo
+}
+
+export default function QuotaTrend({ rows, locale, time }: {
+  rows: Series[]; locale: string; time: (t: number) => string
+}) {
+  const [cursor, setCursor] = useState<number>()
+  const { lines, ticks, start, end, x, y, low, high } = useMemo(() => plotData(rows), [rows])
+  const zh = locale.startsWith('zh')
+  if (!ticks.length) return <p className="qi-empty">{zh ? '所选日期内暂无额度记录。' : 'No readings in this period.'}</p>
+  const active = Math.min(cursor ?? ticks.length - 1, ticks.length - 1)
+  const at = ticks[active]
+  const readout = lines.map(line => {
+    const observed = cursor == null ? line.period.points.at(-1)?.[0] ?? at : at
+    const value = line.values.get(observed)
+    const text = value == null ? '—' : value.toLocaleString(locale, { maximumFractionDigits: 8 }) + ' ' + line.unit
+    return { ...line, value, text, observed }
+  })
+  return <div className="qi-chart">
+    <div className="qi-readout">
+      <span>{time(at)}</span>
+      {readout.map(line => <span key={line.id}><i className="qi-key" style={{background:line.color}}/>
+        {line.label} <strong>{line.text}</strong>
+        {line.observed !== at && <em>{(zh ? '上次 ' : 'Last ') + time(line.observed)}</em>}</span>)}
+    </div>
+    <div className="qi-scale"><span>{high.toLocaleString(locale)}</span><span>{low.toLocaleString(locale)}</span></div>
+    <div className="qi-plot" role="slider" aria-label={zh ? '剩余额度趋势' : 'Remaining quota history'}
+      tabIndex={0} aria-valuemin={1} aria-valuemax={ticks.length} aria-valuenow={active + 1}
+      aria-valuetext={readout.map(line => line.label + ' ' + time(line.observed) + ' ' + line.text).join(', ')}
+      onPointerMove={e => {
+        const bounds = e.currentTarget.getBoundingClientRect()
+        setCursor(nearest(ticks, start + (e.clientX - bounds.left) / bounds.width * (end - start)))
+      }}
+      onPointerLeave={() => setCursor(undefined)}
+      onKeyDown={e => {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+        e.preventDefault()
+        setCursor(Math.max(0, Math.min(ticks.length - 1, active + (e.key === 'ArrowRight' ? 1 : -1))))
+      }}>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        {lines.map(line => <path key={line.id} d={line.path} stroke={line.color} vectorEffect="non-scaling-stroke"/>)}
+      </svg>
+      {cursor != null && <b style={{left: x(at) + '%'}} />}
+      {readout.map(line => line.value != null && <i key={line.id}
+        style={{left: x(line.observed) + '%', top: y(line.value) + '%', background:line.color}} />)}
+    </div>
+    <div className="qi-times">{start === end
+      ? <span>{zh ? '已记录一次，后续读数将形成趋势。' : 'One reading recorded. The next will show the trend.'}</span>
+      : <><span>{time(start)}</span><span>{time(end)}</span></>}</div>
+  </div>
+}

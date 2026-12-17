@@ -122,6 +122,59 @@ final class IslandQuotaTests: XCTestCase {
         XCTAssertTrue(IslandStrings.shared.quotaGuide("codex").contains("/status"))
     }
 
+    func testLocalAPILoginReplacesCachedSubscriptionAndGuide() throws {
+        let state = IslandState()
+        state.apps = OpenAgents(foreground: "codex")
+        let source: [String: Any] = ["id": "codex", "name": "Codex CLI", "mode": "api",
+            "provider": "OpenAI", "target": "local/codex/openai", "manual": true,
+            "balance": ["name": "OpenAI", "unit": "USD", "remaining": 0.0, "limit": 20.0]]
+        state.applyData(["quota": ["checked": Date().timeIntervalSince1970, "windows": [quota], "plan": "ChatGPT Pro"],
+                         "agentPlans": [source]])
+        let tool = try XCTUnwrap(state.selection.primary)
+        XCTAssertTrue(tool.hasDetails)
+        XCTAssertFalse(tool.hasSubscription)
+        XCTAssertEqual(tool.sources.first?.balance?.remaining, 0)
+        XCTAssertEqual(tool.sources.first?.manual, true)
+        XCTAssertTrue(state.selection.guides.isEmpty && state.selection.others.isEmpty)
+        XCTAssertFalse(state.quota.shouldRefresh(now: Date().addingTimeInterval(6)))
+    }
+
+    func testIndependentAPIChannelsKeepOneCardAndSubscriptionWindows() throws {
+        let state = IslandState()
+        let api = ["id": "codex", "name": "Codex", "mode": "api", "provider": "Demo", "target": "channel/1"]
+        let second = api.merging(["target": "channel/2"]) { _, new in new }
+        state.applyData(["quota": ["checked": Date().timeIntervalSince1970, "windows": [quota]],
+                         "activeAgentIds": ["codex"], "agentPlans": [api, second, api],
+                         "agents": [["name": "Demo", "agentType": "codex", "status": "Running"]]])
+        let tool = try XCTUnwrap(state.selection.primary)
+        XCTAssertEqual(tool.sources.map(\.id), ["channel/1", "channel/2"])
+        XCTAssertTrue(tool.sources.allSatisfy { $0.balance == nil })
+        XCTAssertEqual(tool.plan.windows.first?.remaining, 59)
+        XCTAssertTrue(state.selection.plans.isEmpty && state.selection.routes.isEmpty)
+    }
+
+    func testLinkedSubscriptionDoesNotOfferManualApiSettings() throws {
+        let source: [String: Any] = ["id": "workbuddy", "name": "WorkBuddy", "mode": "subscription",
+            "channelId": 8, "plan": "Team", "provider": "Demo", "balance": ["name": "Demo", "unit": "credits", "remaining": 34.0]]
+        let device = DeviceQuota(["checked": now.timeIntervalSince1970, "installed": []], plans: [source], now: now)
+        let plan = try XCTUnwrap(device.tools.first?.sources.first)
+        XCTAssertFalse(plan.isAPI)
+        XCTAssertEqual(plan.provider, "Demo · Team")
+        XCTAssertEqual(plan.balance?.remaining, 34)
+    }
+
+    func testKnownSubscriptionCanShowPlanWithoutInventingRemainingQuota() throws {
+        let plans = [["id": "claude", "name": "Claude Code", "mode": "subscription", "plan": "Claude Pro"]]
+        let device = DeviceQuota(["checked": now.timeIntervalSince1970, "installed": []], plans: plans, now: now)
+        let tool = try XCTUnwrap(device.tools.first)
+        XCTAssertTrue(tool.hasSubscription)
+        XCTAssertEqual(tool.plan.label, "Claude Pro")
+        XCTAssertFalse(tool.hasDetails)
+        for target in ["channel/-1", "channel/1/settings", "local/codex/openai", "https://example.com", "local/claude/a?b"] {
+            XCTAssertNil(ChannelPlan(["mode": "api", "target": target], tool: "claude"))
+        }
+    }
+
     func testActiveGatewayQuotaAndOldSnapshots() {
         let state = IslandState()
         state.quota = sample

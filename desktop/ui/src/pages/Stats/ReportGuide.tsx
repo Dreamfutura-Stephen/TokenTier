@@ -50,13 +50,16 @@ export default function ReportGuide({ sourceLogs,range,config,snapshot,filtered,
   const quota = useMemo(()=>quotaSummary(snapshot,now.getTime()/1000),[snapshot,now])
   const reviewing=step>0
   const payload = useMemo(()=>reviewing ? ({
-    ...reportData(logs,comparisonLogs(sourceLogs,selected,now),config,selected,fields),
+    ...reportData(logs,comparisonLogs(sourceLogs,selected,now),config,selected,fields,snapshot,now),
     filtered, asOfDay:localDay(now),
     currentDeviceQuota: fields.quota && quota ? quota : undefined,
-  }) : null,[reviewing,logs,sourceLogs,selected,config,fields,now,filtered,quota])
+  }) : null,[reviewing,logs,sourceLogs,selected,config,fields,now,filtered,quota,snapshot])
   const content = prompt.trim()+'\n\n'+(zh
     ? '以下为统计数据。previous 为等长上期，当天按相同时刻截取。分组只列前十，计价覆盖量见 pricedCalls 和 actualCalls。'
     : 'Statistics only. previous covers an equal prior period with the same time cutoff today. Top ten per group. See pricedCalls and actualCalls for coverage.')+
+    (fields.prices ? (zh
+      ? ' 成本按币种列示，estimatedCost 为区间套餐折算加 API 调用费用。请区分账单与估算，注明未覆盖调用，不要把等效价、缓存节约或仅参考套餐计入支出。'
+      : ' Show costs by currency. estimatedCost includes prorated plans and API calls. Separate bills from estimates and note missing coverage. Never add equivalents, cache savings or reference-only plans to spend.') : '')+
     '\n\n'+JSON.stringify(payload,null,2)
   useEffect(()=>{
     if (step===1) preview.current?.focus()

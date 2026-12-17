@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
 export type NavPage = 'workbench' | 'agents' | 'gateway' | 'stats' | 'logs' | 'settings' | 'terminal'
-export type SettingsSection = 'general' | 'appearance' | 'shortcuts' | 'agents-config' | 'network' | 'notifications' | 'account' | 'about'
+export type SettingsSection = 'general' | 'appearance' | 'shortcuts' | 'agents-config' | 'network' | 'notifications' | 'about'
 export type Theme = 'dark' | 'light' | 'system'
 export type Lang = 'zh' | 'en' | 'zh-tw' | 'ja' | 'ko' | 'es' | 'fr'
 

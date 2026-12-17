@@ -1,4 +1,4 @@
-.overview-trend, .overview-ranking {
+.overview-trend, .overview-ranking, .quota-insights {
   --series-0:var(--color-primary);
   --series-1:#d6a36e;
   --series-2:#82b8a3;
@@ -7,7 +7,7 @@
   --series-5:#8c8c95;
   --series-lightness:68%;
 }
-html[data-theme="light"] :is(.overview-trend,.overview-ranking) {
+html[data-theme="light"] :is(.overview-trend,.overview-ranking,.quota-insights) {
   --series-lightness:42%;
   --series-1:#b26f2c;--series-2:#46836c;--series-3:#a85877;--series-4:#785e9e;
 }

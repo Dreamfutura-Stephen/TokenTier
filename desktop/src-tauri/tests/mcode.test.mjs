@@ -17,7 +17,7 @@ function client(t) {
   write('package.json', JSON.stringify({ name: '@minimax-ai/code', type: 'module' }))
   write('chunks/chunk-region.js', `
     // MAVIS_REGION
-    export function startupBuildEnvironment() { return { region: 'cn', buildEnv: 'prod' } }
+    export function startupBuildEnvironment() { return { region: process.env.REGION ?? 'cn', buildEnv: 'prod' } }
   `)
   write('chunks/chunk-login.js', `
     // Shared MCode OAuth requires explicit
@@ -30,6 +30,13 @@ function client(t) {
       constructor(options) { this.options = options }
       async getTokenPlanAccountStatus() {
         if (process.env.UNEXPECTED) await this.options.fetchImpl('https://example.invalid/')
+        if (process.env.SLOW) {
+          for (const path of ['/v1/api/user/info', '/matrix/api/v1/user/get_user_extra_info',
+              '/matrix/api/v1/commerce/get_membership_info', '/v1/api/openplatform/coding_plan/remains']) {
+            const host = path.includes('remains') ? 'www.minimaxi.com' : 'agent.minimaxi.com'
+            await this.options.fetchImpl('https://' + host + path, {signal: AbortSignal.timeout(this.options.timeoutMs)})
+          }
+        }
         if (process.env.NETWORK) {
           try {
             const result = await this.options.fetchImpl('https://www.minimaxi.com/v1/api/openplatform/coding_plan/remains',
@@ -50,7 +57,22 @@ function client(t) {
   return { write, run(env = {}) {
     const result = spawnSync(process.execPath, ['--input-type=module', '--eval',
       `let attempts = 0
+      let elapsed = 0
+      const timers = []
+      if (process.env.SLOW) {
+        AbortSignal.timeout = ms => {
+          const controller = new AbortController()
+          timers.push({controller, until:elapsed+ms})
+          return controller.signal
+        }
+      }
       globalThis.fetch = async (url, opts) => {
+        if (process.env.SLOW) {
+          elapsed += 11500
+          for (const t of timers) if (elapsed >= t.until) t.controller.abort()
+          if (opts.signal.aborted) throw new Error('timeout')
+          return {ok:true,status:200}
+        }
         if (!process.env.NETWORK || opts.redirect !== 'error' || !opts.signal || ++attempts > 2) process.exit(77)
         if (process.env.NETWORK === 'login') return { ok: false, status: attempts === 1 ? 401 : 200 }
         if (process.env.NETWORK === 'offline' || attempts === 1) throw new TypeError('private')
@@ -72,25 +94,26 @@ test('MiniMax retries a temporary outage once, separates network and login issue
   assert.deepEqual(run({ NETWORK: 'login' }), [2, ''])
   const [code, partial] = run({ NETWORK: 'offline', TIER: 'Build' })
   assert.equal(code, 0)
-  assert.deepEqual(JSON.parse(partial), { tier: 'Build', network: true })
+  assert.deepEqual(JSON.parse(partial), { tier: 'Build', region: 'cn', network: true })
 })
 
 test('only quota fields leave the client, including a real zero balance', t => {
   const { run } = client(t)
   const [status, response] = run()
   assert.equal(status, 0)
-  assert.deepEqual(JSON.parse(response), { fiveHour: { remainingPercent: 0, unlimited: false, resetAtMs: 1234 } })
+  assert.deepEqual(JSON.parse(response), { region: 'cn', fiveHour: { remainingPercent: 0, unlimited: false, resetAtMs: 1234 } })
   assert.deepEqual(run({ UNEXPECTED: '1' }), [1, ''])
 })
 
 test('active MiniMax tier survives missing windows without exposing membership details', t => {
   const { run } = client(t)
-  const [ok, response] = run({ TIER: 'Build' })
+  const [ok, response] = run({ TIER: 'Build', REGION: 'en' })
   assert.equal(ok, 0)
-  assert.deepEqual(JSON.parse(response), { tier: 'Build', fiveHour: { remainingPercent: 0, unlimited: false, resetAtMs: 1234 } })
+  assert.deepEqual(JSON.parse(response), { tier: 'Build', region: 'en', fiveHour: { remainingPercent: 0, unlimited: false, resetAtMs: 1234 } })
   const [planOnly, partial] = run({ TIER: 'Explore', UNAVAILABLE: '1' })
   assert.equal(planOnly, 0)
-  assert.deepEqual(JSON.parse(partial), { tier: 'Explore' })
+  assert.deepEqual(JSON.parse(partial), { tier: 'Explore', region: 'cn' })
+  assert.deepEqual(run({ TIER: 'Build', REGION: 'unknown' }), [3, ''])
   assert.deepEqual(run({ TIER: 'Build', INACTIVE: '1' }), [4, ''])
   assert.deepEqual(run({ TIER: 'Build', LAPSED: '1' }), [4, ''])
   assert.deepEqual(run({ TIER: 'private', UNAVAILABLE: '1' }), [1, ''])
@@ -101,4 +124,10 @@ test('no fabricated quota after logout or an incompatible MiniMax Code update', 
   assert.deepEqual(run({ EXPIRED: '1' }), [2, ''])
   write('chunks/chunk-plan.js', 'export class Account {}')
   assert.deepEqual(run(), [3, ''])
+})
+
+test('MiniMax keeps enough time for the final quota check after three slow membership lookups', t => {
+  const [status, response] = client(t).run({ SLOW: 'yes', TIER: 'Build' })
+  assert.equal(status, 0)
+  assert.equal(JSON.parse(response).fiveHour.remainingPercent, 0)
 })

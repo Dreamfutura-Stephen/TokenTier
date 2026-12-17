@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, type MouseEvent as ReactMouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { isMacPlatform, useAppStore, type SettingsSection } from '../../stores/appStore'
-import { closeWindow, minimizeWindow, maximizeWindow, startDraggingWindow, isTauri, isWindowsPlatform } from '../../lib/tauri'
+import { isMacPlatform, useAppStore } from '../../stores/appStore'
+import { closeWindow, minimizeWindow, maximizeWindow, startDraggingWindow, isTauri, isWindowsPlatform, openExternalUrl } from '../../lib/tauri'
 import { useNotificationStore } from '../../stores/notificationStore'
 
 import './WindowChrome.css'
@@ -13,6 +13,7 @@ function detectPlatform(): 'macos' | 'windows' | 'linux' | 'browser' {
 }
 
 const platform = detectPlatform()
+const GITHUB_URL = 'https://github.com/Dreamfutura-Stephen/TokenTier'
 export const TITLEBAR_HEIGHT = 46
 
 const LANGS = [
@@ -25,50 +26,7 @@ const LANGS = [
   { code: 'fr', label: 'Français' },
 ]
 
-const USER_PROFILE_STORAGE_KEYS = [
-  'tokentier-user-profile',
-  'tokennet-user-profile',
-  'tokentier-profile',
-  'tokennet-profile',
-  'user-profile',
-  'profile',
-  'user',
-]
-
-const getStringValue = (value: unknown) => typeof value === 'string' ? value.trim() : ''
-
-const readNicknameFromObject = (value: unknown): string => {
-  if (!value || typeof value !== 'object') return ''
-  const record = value as Record<string, unknown>
-  const directName = getStringValue(record.nickname)
-    || getStringValue(record.nickName)
-    || getStringValue(record.displayName)
-    || getStringValue(record.display_name)
-  if (directName) return directName
-  if ('user' in record) return readNicknameFromObject(record.user)
-  if ('profile' in record) return readNicknameFromObject(record.profile)
-  if ('state' in record) return readNicknameFromObject(record.state)
-  return ''
-}
-
-const getStoredDisplayName = () => {
-  if (typeof window === 'undefined') return ''
-  for (const key of USER_PROFILE_STORAGE_KEYS) {
-    const raw = window.localStorage.getItem(key)
-    if (!raw) continue
-    const plainName = getStringValue(raw)
-    if (plainName && !plainName.startsWith('{')) return plainName
-    try {
-      const nickname = readNicknameFromObject(JSON.parse(raw))
-      if (nickname) return nickname
-    } catch {
-      // Ignore localStorage keys that are not JSON profile payloads.
-    }
-  }
-  return ''
-}
-
-type Menu = 'notifications' | 'profile' | 'language'
+type Menu = 'notifications' | 'language'
 
 function useChromeMenu() {
   const [menu, setMenu] = useState<Menu | null>(null)
@@ -93,9 +51,9 @@ function useChromeMenu() {
   }, [menu])
 
   const toggle = (next: Menu) => setMenu(menu === next ? null : next)
-  const openSettings = (section: SettingsSection) => {
+  const openSettings = () => {
     setMenu(null)
-    setSettingsSection(section)
+    setSettingsSection('general')
     setPage('settings')
   }
 
@@ -114,7 +72,6 @@ function useChromeMenu() {
 }
 
 function WindowActions() {
-  const [name] = useState(getStoredDisplayName)
   const { t, i18n } = useTranslation()
   const { theme, setTheme } = useAppStore()
   const { menu, setMenu, actionsRef, toggle, openSettings, languageList } = useChromeMenu()
@@ -203,22 +160,17 @@ function WindowActions() {
       }}>
         <span className="material-symbols-outlined">{isLight ? 'dark_mode' : 'light_mode'}</span>
       </button>
-      <button className="chrome-icon" title={t('windowChrome.help')} onClick={() => openSettings('about')}>
-        <span className="material-symbols-outlined">help</span>
+      <button type="button" className="chrome-icon" title={GITHUB_URL} aria-label="TokenTier GitHub" onClick={() => {
+        setMenu(null)
+        void openExternalUrl(GITHUB_URL)
+      }}>
+        <svg width="19" height="19" aria-hidden="true">
+          <use href="/icons.svg#github-icon" />
+        </svg>
       </button>
-      <button className="chrome-icon" title={t('windowChrome.settings')} aria-label={t('windowChrome.settings')} onClick={() => openSettings('general')}>
+      <button className="chrome-icon" title={t('windowChrome.settings')} aria-label={t('windowChrome.settings')} onClick={openSettings}>
         <span className="material-symbols-outlined" aria-hidden="true">settings</span>
       </button>
-      <div>
-        <button className="chrome-user-button" aria-expanded={menu === 'profile'} onClick={() => toggle('profile')}>
-          <span className="chrome-avatar material-symbols-outlined" aria-hidden="true">person</span>
-          <span className="chrome-name">{name || t('workbench.heroFallbackName')}</span>
-          <span className="material-symbols-outlined">expand_more</span>
-        </button>
-        {menu === 'profile' && <div className="chrome-popup">
-          <button onClick={() => openSettings('account')}><span className="material-symbols-outlined">person</span>{t('settings.account')}</button>
-        </div>}
-      </div>
     </div>
   )
 }

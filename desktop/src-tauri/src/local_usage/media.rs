@@ -67,6 +67,7 @@ pub(super) fn parse(mut row: Value) -> Option<Event> {
         model,
         provider,
         plan_type: recorded_plan(&[&row, response], Some("api")),
+        plan_label: None,
         input: (usage.available && !usage.output_only).then_some(usage.input),
         output: usage.available.then_some(usage.output),
         total: usage.available.then_some(usage.total),

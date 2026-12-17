@@ -15,7 +15,15 @@ type UsageSnapshot = {
 const empty: UsageSnapshot = { logs: [], warnings: [], scanning: isTauri }
 
 export function useUsageLogs(gateway = false, revision = 0, quotaVisible = false) {
-  const reading = useLocalChannels(!gateway, revision, quotaVisible)
+  const [quotaRevision, setQuotaRevision] = useState(0)
+  const reading = useLocalChannels(!gateway, revision + quotaRevision, quotaVisible)
+  async function refreshQuota() {
+    try {
+      await invoke('refresh_local_quota')
+    } finally {
+      setQuotaRevision(v => v + 1)
+    }
+  }
   const [snapshot, setSnapshot] = useState({ gateway, data: empty })
 
   useEffect(() => {
@@ -48,5 +56,5 @@ export function useUsageLogs(gateway = false, revision = 0, quotaVisible = false
   const data = snapshot.gateway === gateway ? snapshot.data : empty
   const localChannels = gateway ? undefined : reading.data
   const logs = useMemo(() => applyLocalConfig(data.logs, localChannels), [data.logs, localChannels])
-  return { ...data, logs, localChannels, observedAt: reading.now, quotaFailed: reading.failed }
+  return { ...data, logs, localChannels, observedAt: reading.now, quotaFailed: reading.failed, refreshQuota }
 }

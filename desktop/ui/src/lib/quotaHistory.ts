@@ -3,7 +3,7 @@ import type { Channel } from '../stores/gatewayStore'
 
 export type Point = [at: number, remaining: number, reset: number | null]
 type Reading = { id: string; point: Point }
-type History = Record<string, Point[]>
+export type History = Record<string, Point[]>
 const key = 'tokentier.quota-history.v1'
 const year = 366 * 86400
 const maxPoints = 6000
@@ -12,22 +12,26 @@ const maxPoints = 6000
 export function subscriptionReadings(snapshot: LocalChannels | undefined, now: number): Reading[] {
   if (!snapshot || !Number.isSafeInteger(snapshot.quota.checked)) return []
   const sources = [
-    { id: 'codex', windows: snapshot.quota.windows },
+    { id: 'codex', windows: snapshot.codexMode === 'api' ? [] : snapshot.quota.windows },
     ...(snapshot.quota.installed ?? []).filter(agent => agent.id !== 'codex' && /^[a-z0-9_-]{1,32}$/.test(agent.id)),
   ]
-  return sources.flatMap(source => currentWindows(snapshot, now, source.windows ?? [])
-    .filter(w => Number.isSafeInteger(w.minutes) && Number.isFinite(w.remaining) && (w.reset == null || Number.isSafeInteger(w.reset)))
-    .map((w): Reading => ({
-      id: source.id + ':' + w.minutes,
-      point: [snapshot.quota.checked, w.remaining, w.reset ?? null],
-    })))
+  return sources.flatMap(source => {
+    const checked = source.id === 'codex' ? snapshot.quota.codexChecked ?? snapshot.quota.checked : snapshot.quota.checked
+    if (!Number.isSafeInteger(checked)) return []
+    return currentWindows(snapshot, now, source.windows ?? [], checked)
+      .filter(w => Number.isSafeInteger(w.minutes) && Number.isFinite(w.remaining) && (w.reset == null || Number.isSafeInteger(w.reset)))
+      .map((w): Reading => ({
+        id: source.id + ':' + w.minutes,
+        point: [checked, w.remaining, w.reset ?? null],
+      }))
+  })
 }
 
 export function quotaSummary(snapshot: LocalChannels | undefined, now: number) {
   const windows = subscriptionReadings(snapshot, now).map(({ id, point: [, remaining, reset] }) => ({
     minutes: Number(id.split(':')[1]), remaining, reset,
   }))
-  return snapshot && windows.length ? { checked: snapshot.quota.checked, windows } : null
+  return snapshot && windows.length ? { checked: snapshot.quota.checked || snapshot.quota.codexChecked, windows } : null
 }
 
 // Channel IDs can be reused. The desktop bridge drops revision timestamps, so
@@ -56,7 +60,8 @@ export function decodeHistory(data: string | null): History {
     for (const [id, series] of Object.entries(raw)) {
       if (!Array.isArray(series) || !/^(?:[a-z0-9_-]{1,32}:\d+|balance:[a-f0-9]{32}:(?:USD|CNY))$/.test(id)) continue
       const points = series.filter(p => Array.isArray(p) && p.length === 3 && Number.isSafeInteger(p[0])
-        && Number.isFinite(p[1]) && (p[2] == null || Number.isSafeInteger(p[2])))
+        && p[0] > 0 && Number.isFinite(p[1]) && (p[2] == null || Number.isSafeInteger(p[2]))
+        && (id.startsWith('balance:') || (p[1] >= 0 && p[1] <= 100 && (p[2] == null || p[2] > p[0]))))
       if (points.length) result[id] = points.slice(-maxPoints)
     }
   } catch { /* Don't block current readings on a corrupt cache. */ }
@@ -114,21 +119,42 @@ export function periodHistory(series: Point[], range: { start: string; end: stri
   return { points, exhaustions }
 }
 
-// Short rolling estimate. Never join resets, missing periods, or a replenishment.
-export function windowEstimate(series: Point[], now: number) {
+export function sameQuotaCycle(previous: Point, next: Point) {
+  const gap = next[0] - previous[0]
+  return gap > 0 && gap <= 1800 && previous[2] === next[2] && previous[1] >= next[1] && previous[1] <= 100
+}
+
+type Forecast = {
+  state: 'stale' | 'exhausted' | 'unknownReset' | 'insufficient' | 'idle' | 'untilReset' | 'depletes'
+  observedSeconds: number
+  samples: number
+  rate?: number
+  depletion?: number
+}
+
+// Only use the latest continuous interval of this window. Never extrapolate past reset.
+export function quotaForecast(series: Point[], now: number): Forecast {
   const latest = series.at(-1)
-  if (!latest) return null
-  const [at, left, reset] = latest
-  if (!reset || reset <= now || now < at || now - at > 240 || left <= 0) return null
-  let first = series.length - 1
-  while (first > 0) {
-    const [time, value, end] = series[first - 1]
-    if (time < at - 6 * 3600 || end !== reset || series[first][0] - time > 1800 || value < series[first][1]) break
-    first--
+  const empty = { observedSeconds: 0, samples: latest ? 1 : 0 }
+  if (!latest || now < latest[0] || now - latest[0] > 240 || (latest[2] != null && latest[2] <= now)) {
+    return { ...empty, state: 'stale' }
   }
-  const duration = at - series[first][0]
-  if (series.length - first < 3 || duration < 1800 || series[first][1] <= left) return null
-  const rate = (series[first][1] - left) * 3600 / duration
+  const [at, left, reset] = latest
+  if (left === 0) return { ...empty, state: 'exhausted' }
+  if (!reset) return { ...empty, state: 'unknownReset' }
+  let first = series.length - 1
+  while (first > 0 && series[first - 1][0] >= at - 6 * 3600 && sameQuotaCycle(series[first - 1], series[first])) first--
+  const sample = { observedSeconds: at - series[first][0], samples: series.length - first }
+  if (sample.samples < 3 || sample.observedSeconds < 1800) return { ...sample, state: 'insufficient' }
+  const rate = (series[first][1] - left) * 3600 / sample.observedSeconds
+  if (!rate) return { ...sample, state: 'idle', rate: 0 }
   const depletion = at + left * 3600 / rate
-  return { rate, depletion: depletion < reset ? Math.max(now, depletion) : null }
+  return depletion < reset
+    ? { ...sample, rate, state: 'depletes', depletion: Math.max(now, depletion) }
+    : { ...sample, rate, state: 'untilReset' }
+}
+
+export function windowEstimate(series: Point[], now: number) {
+  const { rate, depletion } = quotaForecast(series, now)
+  return rate ? { rate, depletion: depletion ?? null } : null
 }

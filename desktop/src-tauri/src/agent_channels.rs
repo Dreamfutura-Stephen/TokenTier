@@ -40,7 +40,7 @@ pub(super) fn unlinked(agent: &Agent, channels: &[Channel]) -> bool {
     })
 }
 
-const MANUAL_CLIENTS: &[(&str, &str)] = &[
+pub(super) const MANUAL_CLIENTS: &[(&str, &str)] = &[
     ("workbuddy", "WorkBuddy"),
     ("codebuddy", "CodeBuddy CN"),
     ("qwen_code", "Qwen Code"),

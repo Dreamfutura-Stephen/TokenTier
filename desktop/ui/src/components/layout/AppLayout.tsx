@@ -1,10 +1,13 @@
-import { lazy, Suspense, useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import WindowChrome, { TITLEBAR_HEIGHT } from './WindowChrome'
 import Sidebar from './Sidebar'
 import { useAppStore, type NavPage } from '../../stores/appStore'
-import { isWindowsPlatform, listen, setIslandVisible as setNativeIslandVisible } from '../../lib/tauri'
+import { saveQuotaReadings, subscriptionReadings } from '../../lib/quotaHistory'
+import type { LocalChannels } from '../../lib/localChannels'
+import { isTauri, isWindowsPlatform, listen, setIslandVisible as setNativeIslandVisible } from '../../lib/tauri'
 import NotificationHost from '../NotificationHost'
+import { apiQuotaTarget } from '../ApiQuotaValue'
 import { useGatewayStore, type Channel } from '../../stores/gatewayStore'
 import { useNotificationStore } from '../../stores/notificationStore'
 
@@ -15,6 +18,7 @@ const Stats    = lazy(() => import('../../pages/Stats'))
 const Logs = lazy(() => import('../../pages/Logs'))
 const Settings = lazy(() => import('../../pages/Settings'))
 const Terminal = lazy(() => import('../../pages/Terminal'))
+const ApiQuota = lazy(() => import('../ApiQuota'))
 function PageLoader() {
   return (
     <div className="flex-1 flex items-center justify-center">
@@ -42,6 +46,7 @@ function CurrentPage() {
 
 function useExternalNavigation() {
   const setPage = useAppStore((s) => s.setPage)
+  const [quotaTarget, setQuotaTarget] = useState<string>()
 
   useEffect(() => {
     const legacyEvents: Array<[string, NavPage]> = [
@@ -55,10 +60,15 @@ function useExternalNavigation() {
     let disposed = false
 
     const register = async () => {
-      unlisteners.push(await listen<string>('show-page', (event) => {
+      const stop = await listen<string>('show-page', (event) => {
+        if (disposed) return
+        const target = apiQuotaTarget(event.payload)
+        if (target) return setQuotaTarget(target)
         const page = event.payload as NavPage
         if (validPages.has(page)) setPage(page)
-      }))
+      })
+      if (disposed) return stop()
+      unlisteners.push(stop)
 
       for (const [eventName, page] of legacyEvents) {
         const unlisten = await listen(eventName, () => {
@@ -81,6 +91,7 @@ function useExternalNavigation() {
       unlisteners.forEach((unlisten) => unlisten())
     }
   }, [setPage])
+  return { quotaTarget, closeQuota: () => setQuotaTarget(undefined) }
 }
 
 function getAvailablePercent(channel: Channel) {
@@ -112,6 +123,16 @@ function NotificationQuotaMonitor() {
   const config = useNotificationStore((state) => state.config)
   const emitNotification = useNotificationStore((state) => state.emit)
   const warnedRef = useRef(new Set<string>())
+
+  useEffect(() => {
+    if (!isTauri) return
+    // Store the native poller's measurements even when no report is mounted.
+    const listener = listen<Omit<LocalChannels, 'channels'>>('quota-checked', ({ payload }) => {
+      const now = Date.now() / 1000
+      saveQuotaReadings(subscriptionReadings({ ...payload, channels: [] }, now), now)
+    }).catch(() => undefined)
+    return () => { void listener.then(dispose => dispose?.()) }
+  }, [])
 
   useEffect(() => {
     void loadChannels()
@@ -157,7 +178,7 @@ export default function AppLayout() {
   const lastTrayVisible = useRef(false)
   const startInTray = useAppStore((s) => s.startInTray)
   const closeToTray = useAppStore((s) => s.closeToTray)
-  useExternalNavigation()
+  const { quotaTarget, closeQuota } = useExternalNavigation()
 
   useEffect(() => {
     let current = true
@@ -188,6 +209,9 @@ export default function AppLayout() {
       </main>
       <NotificationQuotaMonitor />
       <NotificationHost />
+      {quotaTarget && <Suspense fallback={null}>
+        <ApiQuota key={quotaTarget} target={quotaTarget} onClose={closeQuota} />
+      </Suspense>}
     </div>
   )
 }

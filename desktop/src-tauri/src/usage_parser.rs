@@ -8,6 +8,9 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::OnceLock;
 
+// Cache records use static labels from the allowlist, never slices borrowed from the input.
+pub(crate) type PlanLabel = &'static str;
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Event {
     pub id: String,
@@ -15,6 +18,12 @@ pub struct Event {
     pub model: String,
     pub provider: Option<String>,
     pub plan_type: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "read_plan_label",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub plan_label: Option<PlanLabel>,
     /// Uncached input. Cached tokens must only be counted once.
     pub input: Option<u64>,
     pub output: Option<u64>,
@@ -57,8 +66,35 @@ pub struct ParseState {
     model: Option<String>,
     provider: Option<String>,
     session_plan: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "read_plan_label",
+        skip_serializing_if = "Option::is_none"
+    )]
+    session_plan_label: Option<PlanLabel>,
     previous: Option<Counts>,
     sequence: u64,
+}
+
+impl ParseState {
+    // Parse only the indexed session header. Never change the cumulative counters or
+    // sequence of the persisted cursor while restoring its tier for future appends.
+    pub fn indexed_session(&mut self, line: &str, id: u64) -> Self {
+        let mut header = Self::default();
+        let _ = parse_checked(line, "codex", &mut header);
+        if header.session != Some(id) {
+            return Self::default();
+        }
+        if self.session == Some(id)
+            && self.provider == header.provider
+            && header.session_plan_label.is_some()
+            && (self.session_plan.is_none() || self.session_plan == header.session_plan)
+        {
+            self.session_plan.clone_from(&header.session_plan);
+            self.session_plan_label = header.session_plan_label;
+        }
+        header
+    }
 }
 
 #[derive(Clone, Default, PartialEq, Hash, Serialize, Deserialize)]
@@ -118,37 +154,90 @@ pub(crate) fn label(value: &Value) -> Option<String> {
         .then(|| text.to_owned())
 }
 
-// Persist only the normalized billing mode, never raw account or rate-limit metadata.
+// Do not forward arbitrary account fields, limit names or unrecognized plan IDs.
+pub(crate) fn codex_plan(id: &str) -> Option<PlanLabel> {
+    let id = id.trim().to_ascii_lowercase();
+    Some(match id.strip_prefix("chatgpt ").unwrap_or(&id) {
+        "free" => "ChatGPT Free",
+        "go" => "ChatGPT Go",
+        "plus" => "ChatGPT Plus",
+        "pro" => "ChatGPT Pro",
+        "prolite" | "pro_lite" | "pro-lite" | "pro lite" => "ChatGPT Pro Lite",
+        "promax" | "pro_max" | "pro-max" | "pro max" => "ChatGPT Pro Max",
+        "team" => "ChatGPT Team",
+        "business" | "self_serve_business_prolite" | "self_serve_business_usage_based" => {
+            "ChatGPT Business"
+        }
+        "enterprise" | "enterprise_cbp_automation" | "enterprise_cbp_usage_based" | "ent26" => {
+            "ChatGPT Enterprise"
+        }
+        "edu" => "ChatGPT Edu",
+        "edu_plus" | "edu plus" => "ChatGPT Edu Plus",
+        "edu_pro" | "edu pro" => "ChatGPT Edu Pro",
+        "api" | "api_key" | "apikey" | "pay_as_you_go" => "OpenAI API",
+        _ => return None,
+    })
+}
+
+pub(crate) fn claude_plan(id: &str, rate_tier: Option<&str>) -> Option<PlanLabel> {
+    let id = id.trim().to_ascii_lowercase();
+    Some(match id.strip_prefix("claude ").unwrap_or(&id) {
+        "pro" => "Claude Pro",
+        "ultra" => "Claude Ultra",
+        "max" => match rate_tier {
+            Some("default_claude_max_5x") => "Claude Max 5x",
+            Some("default_claude_max_20x") => "Claude Max 20x",
+            _ => "Claude Max",
+        },
+        "max_5x" | "max5x" | "max-5x" | "max 5x" => "Claude Max 5x",
+        "max_20x" | "max20x" | "max-20x" | "max 20x" => "Claude Max 20x",
+        "team" => "Claude Team",
+        "enterprise" => "Claude Enterprise",
+        _ => return None,
+    })
+}
+
+// Revalidate labels on cache reload too. Never deserialize account-provided free text as a label.
+fn read_plan_label<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<PlanLabel>, D::Error> {
+    let value = Option::<String>::deserialize(d)?;
+    Ok(value.as_deref().and_then(|id| {
+        codex_plan(id)
+            .or_else(|| claude_plan(id, None))
+            .filter(|&label| label == id && !matches!(label, "ChatGPT Free" | "OpenAI API"))
+    }))
+}
+
 pub(crate) fn plan_mode(value: &str) -> Option<&'static str> {
     match value.trim().to_ascii_lowercase().as_str() {
-        "subscription" | "codingplan" | "plus" | "pro" | "prolite" | "go" | "max" | "team"
-        | "business" | "enterprise" | "edu" => Some("subscription"),
+        "subscription" | "codingplan" => Some("subscription"),
         "api" | "api_key" | "apikey" | "pay_as_you_go" => Some("api"),
         "trial" => Some("trial"),
         "local" => Some("local"),
-        _ => None,
+        id => match codex_plan(id).or_else(|| claude_plan(id, None)) {
+            None | Some("ChatGPT Free" | "OpenAI API") => None,
+            Some(_) => Some("subscription"),
+        },
     }
 }
+
+const PLAN_FIELDS: [&str; 4] = [
+    "plan_type",
+    "planType",
+    "subscription_type",
+    "subscriptionType",
+];
 
 // Only inspect explicit billing fields. A provider, model name, or service tier
 // can be shared by several billing modes.
 pub(crate) fn recorded_plan(fields: &[&Value], fallback: Option<&str>) -> Option<String> {
     let mut mode = None;
     for row in fields {
-        for candidate in [
-            "plan_type",
-            "planType",
-            "subscription_type",
-            "subscriptionType",
-            "billing_type",
-            "billingType",
-            "auth_mode",
-            "authMode",
-        ]
-        .iter()
-        .filter_map(|key| row[*key].as_str().and_then(plan_mode))
-        .chain((row["isSubscription"] == true).then_some("subscription"))
-        .chain((row["isApiKey"] == true).then_some("api"))
+        for candidate in PLAN_FIELDS
+            .into_iter()
+            .chain(["billing_type", "billingType", "auth_mode", "authMode"])
+            .filter_map(|key| row[key].as_str().and_then(plan_mode))
+            .chain((row["isSubscription"] == true).then_some("subscription"))
+            .chain((row["isApiKey"] == true).then_some("api"))
         {
             if mode.is_some_and(|found| found != candidate) {
                 return None;
@@ -157,6 +246,52 @@ pub(crate) fn recorded_plan(fields: &[&Value], fallback: Option<&str>) -> Option
         }
     }
     mode.or(fallback).map(str::to_owned)
+}
+
+// A concrete historical tier requires an official route and unambiguous metadata.
+// Never infer it from today's login. An explicit event overrides session metadata.
+fn recorded_billing(
+    fields: &[&Value],
+    provider: Option<&str>,
+    official: &str,
+    session: Option<&ParseState>,
+) -> (Option<String>, Option<PlanLabel>) {
+    let fallback = session.filter(|s| {
+        s.session_plan.is_some()
+            && !fields
+                .iter()
+                .any(|row| PLAN_FIELDS.iter().any(|key| row[*key].is_string()))
+    });
+    let mode = recorded_plan(fields, fallback.and_then(|s| s.session_plan.as_deref()));
+    if mode.as_deref() != Some("subscription")
+        || provider.is_some_and(|p| !p.eq_ignore_ascii_case(official))
+    {
+        return (mode, None);
+    }
+    let mut label = fallback.and_then(|s| s.session_plan_label);
+    for row in fields {
+        for id in PLAN_FIELDS.iter().filter_map(|key| row[*key].as_str()) {
+            let candidate = if official == "openai" {
+                codex_plan(id)
+            } else {
+                claude_plan(
+                    id,
+                    row["rateLimitTier"]
+                        .as_str()
+                        .or_else(|| row["rate_limit_tier"].as_str()),
+                )
+            };
+            if let Some(name) = candidate {
+                if matches!(name, "ChatGPT Free" | "OpenAI API")
+                    || label.is_some_and(|other| other != name)
+                {
+                    return (mode, None);
+                }
+                label = Some(name);
+            }
+        }
+    }
+    (mode, label)
 }
 
 pub fn parse_checked(
@@ -208,7 +343,12 @@ fn codex(row: &Value, state: &mut ParseState) -> Option<Event> {
                 };
             }
             state.provider = label(&payload["model_provider"]);
-            state.session_plan = recorded_plan(&[payload, &payload["rate_limits"]], None);
+            (state.session_plan, state.session_plan_label) = recorded_billing(
+                &[payload, &payload["rate_limits"]],
+                state.provider.as_deref(),
+                "openai",
+                None,
+            );
             state.model = label(&payload["model"]);
             return None;
         }
@@ -228,9 +368,11 @@ fn codex(row: &Value, state: &mut ParseState) -> Option<Event> {
         .or_else(|| state.model.clone())
         .unwrap_or_default();
     let media = media_usage::extract(&model, usage, None).map(Box::new);
-    let plan_type = recorded_plan(
+    let (plan_type, plan_label) = recorded_billing(
         &[&payload["rate_limits"], payload, info],
-        state.session_plan.as_deref(),
+        state.provider.as_deref(),
+        "openai",
+        Some(state),
     );
     let cumulative = Counts::read(&info["total_token_usage"]);
     let last = Counts::read(usage);
@@ -242,6 +384,7 @@ fn codex(row: &Value, state: &mut ParseState) -> Option<Event> {
             provider: state.provider.clone(),
             model,
             plan_type,
+            plan_label,
             media,
             ..Event::default()
         });
@@ -282,6 +425,7 @@ fn codex(row: &Value, state: &mut ParseState) -> Option<Event> {
         timestamp_secs,
         provider: state.provider.clone(),
         plan_type,
+        plan_label,
         model,
         media,
         bill: None,
@@ -317,11 +461,19 @@ fn claude(row: &Value) -> Option<Event> {
         String::new()
     };
     // Claude reports cache creation and reads outside input_tokens.
+    let provider = label(&row["provider"]);
+    let (plan_type, plan_label) = recorded_billing(
+        &[row, message, usage],
+        provider.as_deref(),
+        "anthropic",
+        None,
+    );
     Some(Event {
         id,
         timestamp_secs: timestamp(&row["timestamp"])?,
-        provider: label(&row["provider"]),
-        plan_type: recorded_plan(&[row, message, usage], None),
+        provider,
+        plan_type,
+        plan_label,
         media: media_usage::extract(&model, message, None).map(Box::new),
         model,
         bill: None,
@@ -414,9 +566,11 @@ mod tests {
         let mut control = state.clone();
         let baseline = codex(&row, &mut control).unwrap();
         assert_eq!(baseline.plan_type, Some("subscription".to_owned()));
+        assert_eq!(baseline.plan_label, Some("ChatGPT Plus"));
         row["payload"]["rate_limits"] = json!({"plan_type":"api"});
         let api = codex(&row, &mut state).unwrap();
         assert_eq!(api.plan_type, Some("api".to_owned()));
+        assert_eq!(api.plan_label, None);
         assert_eq!(baseline.id, api.id);
         assert_eq!(api.provider.as_deref(), Some("openai"));
 
@@ -430,6 +584,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(plain.plan_type, None);
+        assert_eq!(plain.plan_label, None);
         row["payload"]["rate_limits"] = json!({"plan_type":"pro"});
         assert_eq!(
             codex(&row, &mut state).unwrap().plan_type,
@@ -438,11 +593,62 @@ mod tests {
     }
 
     #[test]
+    fn codex_tiers_only_use_recognized_evidence_and_respect_event_overrides() {
+        let mut state = ParseState::default();
+        let meta = r#"{"type":"session_meta","payload":{"id":"one","plan_type":"plus"}}"#;
+        parse_checked(meta, "codex", &mut state).unwrap();
+        let persisted = serde_json::to_string(&state).unwrap();
+        let state: ParseState = serde_json::from_str(&persisted).unwrap();
+        let mut row: Value = serde_json::from_str(&codex_record(1, 0, 1)).unwrap();
+        assert_eq!(
+            codex(&row, &mut state.clone()).unwrap().plan_label,
+            Some("ChatGPT Plus")
+        );
+        for (id, label) in [
+            ("prolite", "ChatGPT Pro Lite"),
+            ("promax", "ChatGPT Pro Max"),
+            ("self_serve_business_prolite", "ChatGPT Business"),
+            ("edu_pro", "ChatGPT Edu Pro"),
+        ] {
+            row["payload"]["rate_limits"] = json!({"plan_type": id});
+            let event = codex(&row, &mut state.clone()).unwrap();
+            assert_eq!(event.plan_type.as_deref(), Some("subscription"));
+            assert_eq!(event.plan_label, Some(label));
+        }
+        for evidence in [
+            json!({"plan_type":"private"}),
+            json!({"plan_type":"free"}),
+            json!({"plan_type":"plus","subscriptionType":"pro"}),
+            json!({"plan_type":"pro","isApiKey":true}),
+        ] {
+            row["payload"]["rate_limits"] = evidence;
+            let event = codex(&row, &mut state.clone()).unwrap();
+            assert_eq!(event.plan_label, None);
+            assert!(!serde_json::to_string(&event).unwrap().contains("private"));
+        }
+    }
+
+    #[test]
     fn claude_requires_explicit_billing_metadata() {
         let mut row = json!({"type":"assistant", "provider":"Anthropic", "timestamp":1,
             "message":{"model":"claude", "usage":{"input_tokens":4,"service_tier":"standard"}}});
         assert_eq!(claude(&row).unwrap().plan_type, None);
         row["subscriptionType"] = json!("max");
+        assert_eq!(claude(&row).unwrap().plan_label, Some("Claude Max"));
+        row["rateLimitTier"] = json!("default_claude_max_20x");
+        assert_eq!(claude(&row).unwrap().plan_label, Some("Claude Max 20x"));
+        row["rateLimitTier"] = Value::Null;
+        for (id, label) in [
+            ("pro", "Claude Pro"),
+            ("max_5x", "Claude Max 5x"),
+            ("max20x", "Claude Max 20x"),
+            ("ultra", "Claude Ultra"),
+        ] {
+            row["subscriptionType"] = json!(id);
+            assert_eq!(claude(&row).unwrap().plan_label, Some(label));
+        }
+        row["provider"] = json!("custom");
+        assert_eq!(claude(&row).unwrap().plan_label, None);
         assert_eq!(
             claude(&row).unwrap().plan_type,
             Some("subscription".to_owned())
@@ -452,6 +658,7 @@ mod tests {
         assert_eq!(claude(&row).unwrap().plan_type, Some("api".to_owned()));
         row["isSubscription"] = json!(true);
         assert_eq!(claude(&row).unwrap().plan_type, None);
+        assert_eq!(claude(&row).unwrap().plan_label, None);
     }
 
     #[test]

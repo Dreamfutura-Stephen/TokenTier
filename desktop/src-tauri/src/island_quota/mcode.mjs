@@ -47,7 +47,7 @@ async function query() {
   if (buildEnv !== 'prod' || !['cn', 'en'].includes(region)) return 3
   // Reuse an existing session only. Never start a login or rotate credentials.
   const session = client.createSession({ dataDir, region, buildEnv, oauthClient: {} })
-  const lease = await session.readValidLease({ requiredScopes: ['agent.default'], minValidityMs: 45000 })
+  const lease = await session.readValidLease({ requiredScopes: ['agent.default'], minValidityMs: 60_000 })
   if (!lease) return 2
   const [agent, platform] = region === 'cn'
     ? ['https://agent.minimaxi.com', 'https://www.minimaxi.com']
@@ -60,7 +60,7 @@ async function query() {
   ])
   // The client makes up to four sequential lookups. Keep a shared deadline
   // and allow one retry across the entire read, only for transient failures.
-  const deadline = AbortSignal.timeout(40_000)
+  const deadline = AbortSignal.timeout(55_000)
   let retried = false, network = false, unauthorized = false
   const service = new client.Account({
     region, buildEnv, authContextGetter: () => lease, timeoutMs: 32_000,
@@ -69,7 +69,7 @@ async function query() {
       if (!queries.has(origin + pathname)) throw new Error('Unexpected account endpoint')
       const parent = options.signal ? AbortSignal.any([deadline, options.signal]) : deadline
       for (;;) {
-        const signal = AbortSignal.any([parent, AbortSignal.timeout(15_000)])
+        const signal = AbortSignal.any([parent, AbortSignal.timeout(20_000)])
         try {
           const response = await fetch(url, { ...options, signal, redirect: 'error' })
           if (response.status === 401) unauthorized = true
@@ -107,7 +107,7 @@ async function query() {
     remainingPercent: Number.isSafeInteger(value.remainingPercent) ? value.remainingPercent : undefined,
     resetAtMs: Number.isSafeInteger(value.resetAtMs) ? value.resetAtMs : undefined,
   } : undefined
-  const result = { tier, network: interrupted || undefined, fiveHour: window(quota?.fiveHour), weekly: window(quota?.weekly) }
+  const result = { tier, region, network: interrupted || undefined, fiveHour: window(quota?.fiveHour), weekly: window(quota?.weekly) }
   await new Promise(resolve => process.stdout.write(JSON.stringify(result), resolve))
   return 0
 }

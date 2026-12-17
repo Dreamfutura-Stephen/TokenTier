@@ -1,11 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { BillingConfig } from '../../lib/billingTypes'
-import type { RequestLog } from '../../lib/usageMetrics'
+import { openExternalUrl } from '../../lib/tauri'
 import type { PriceChange } from '../../lib/pricing/history'
 import { usePricingStore } from '../../stores/pricingStore'
 import { reportCopy } from './copy'
-import { costInsights } from './costMetrics'
+import { costFormat, costView, type Data } from './costView'
 import { mediaItem } from './priceRows'
 import './costInsights.css'
 
@@ -55,21 +54,52 @@ function RateHistory({ range }: { range: Range }) {
   </details>
 }
 
-export default function CostInsights({ logs, range, config }: { logs: RequestLog[]; range: Range; config: BillingConfig }) {
+export function CostOverview({ data }: { data: Data }) {
+  const { i18n } = useTranslation()
+  const zh = i18n.language.startsWith('zh')
+  const { readings, headings, rows } = costView(data, i18n.language)
+  const { bill } = data
+  return <section className="cost-overview">
+    <dl>{readings.map(([label, value, note]) => <div key={label}>
+      <dt>{label}</dt><dd>{value.split(' · ').map(line => <div key={line}>{line}</div>)}<small>{note}</small></dd>
+    </div>)}</dl>
+    {!!rows.length && <>
+      <h2>{zh ? '套餐与按量调用对比' : 'Subscriptions vs. pay as you go'}</h2>
+      <div className="report-scroll"><table>
+        <thead><tr>{headings.map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <tbody>{rows.map(({ id, cells, source, periods }) => <tr key={id} title={[...periods].sort().join(' / ')}>
+          <th scope="row">{cells[0]}</th>
+          <td>{source ? <button onClick={() => void openExternalUrl(source)}>{cells[1]} ↗</button> : cells[1]}</td>
+          {cells.slice(2).map((cell, i) => <td key={i}>{cell}</td>)}
+        </tr>)}</tbody>
+      </table></div>
+    </>}
+    <details>
+      <summary>{zh ? '成本计算与定价依据' : 'Cost calculation and sources'}</summary>
+      <p>{zh
+        ? '每个有订阅调用的自然月，按月费 × 所选天数 ÷ 当月天数折算。同一账号跨模型仅计一次，筛选模型不分摊月费。月内换档从新档位首次出现日估算，同日档位冲突则该月暂不计费。价值倍数为同量 API 官价除以区间折算成本，仅在同币种、报价完整时计算。'
+        : 'For each month with subscription calls, we multiply the monthly rate by selected days / calendar days. Each plan counts once across models. Changes use the first observed day of the new tier. Conflicting tiers on the same day leave that month unpriced. The multiple divides equivalent API cost by the prorated fee when prices are complete and currencies match.'}</p>
+      <p>{zh
+        ? '个人套餐采用 2026-12-17 核对的标准月付价，未计年付优惠、税费或历史调价。缺少官价时可使用已配置的月费。仅参考的当前套餐、未归属及未计价调用不计入总成本。不同币种分开统计。'
+        : 'Standard personal monthly prices checked on 2026-12-17 exclude annual discounts, taxes and historical changes. Configured fees can fill gaps. Reference rows, unassigned calls and unpriced usage are excluded. Currencies are kept separate.'}</p>
+      <p>{zh
+        ? `API 依次采用账单或扣点折算（${bill.actualCount} 次）、账号规则（${bill.estimated} 次）、模型官价（${bill.apiFallbackCount} 次）。全量 API 等效价仅用于对比，不计入总成本。`
+        : `API priority is billed or converted debits (${bill.actualCount}), account estimates (${bill.estimated}), then public rates (${bill.apiFallbackCount}). Equivalent API prices are excluded from the total.`}</p>
+    </details>
+  </section>
+}
+
+export default function CostInsights({ data, range }: { data: Data; range: Range }) {
   const { t, i18n } = useTranslation()
   const zh = i18n.language.startsWith('zh')
-  const copy = reportCopy(i18n.language)
-  const data = useMemo(() => costInsights(logs, range, config), [logs, range, config])
-  const { subscriptions, perMillion, perSession, forecast, savings } = data
-  const money = (currency: string, n: number) => currency + ' ' + (n && Math.abs(n) < 0.000001
-    ? n.toPrecision(2) : n.toLocaleString(i18n.language, { minimumFractionDigits: 2, maximumFractionDigits: Math.abs(n) >= 1 ? 2 : 6 }))
-  const amounts = (values: Record<string, number | string>) => Object.entries(values)
-    .map(([currency, amount]) => money(currency, Number(amount))).join(' · ') || '—'
+  const { perMillion, perSession, forecast, savings } = data
+  const { money, amounts } = costFormat(i18n.language)
 
   return <section className="cost-insights">
-    {(!!data.apiCount || !!savings.calls) && <>
+    {(!!data.bill.actualCount || !!savings.calls) && <>
       <div className="cost-readings">
-        {!!data.apiCount && <>
+        {!!data.bill.actualCount && <>
+          <div>{zh ? '其中 API 实付' : 'Billed API cost'}<b>{amounts(data.bill.actualAmounts)}</b></div>
           <div>{zh ? 'API 实付 / 百万 Token' : 'API spend / 1M tokens'}
             <b>{perMillion ? money(perMillion.currency, perMillion.value) : '—'}</b></div>
           <div>{zh ? 'API 实付 / 会话' : 'API spend / session'}
@@ -84,31 +114,13 @@ export default function CostInsights({ logs, range, config }: { logs: RequestLog
       </div>
       <details>
         <summary>{zh ? '计算依据与覆盖范围' : 'Calculation and coverage'}</summary>
-        {!!data.apiCount && <p>{zh
+        {!!data.bill.actualCount && <p>{zh
           ? '仅计算同币种且实付完整的数据。百万 Token 成本限文本请求，会话均价仅计已关联会话的 API 调用。本月预测要求范围覆盖月初至今天，按已过日期的日均实付外推，至少需 3 个已结束的活跃日。'
           : 'Only fully billed, single-currency samples qualify. Token rates use text calls. Session averages use linked API calls. Projections require month-to-date coverage and use the mean across completed days, including at least three active days.'}</p>}
         {!!savings.calls && <p>{zh
           ? '缓存读取量乘以同档非缓存输入与缓存读取的单价差。仅比较有标准报价的文本调用，未扣除写入费用，不代表实际退款。'
           : 'Cache reads × the difference between uncached and cached rates in the same tier. Quoted text calls only. Excludes writes and does not indicate an actual refund.'}</p>}
       </details>
-    </>}
-    {!!subscriptions.length && <>
-      <h2>{zh ? '订阅价值' : 'Subscription value'} · {range.end.slice(0, 7)}</h2>
-      <div className="report-scroll"><table>
-        <thead><tr>
-          <th>{copy('account')}</th><th>{t('fees.monthly')}</th><th>{t('fees.equivalent')}</th>
-          <th>{copy('coverage')}</th><th>{zh ? '价值倍数' : 'Value multiple'}</th>
-        </tr></thead>
-        <tbody>{subscriptions.map(row => <tr key={row.account.id}>
-          <th scope="row">{row.account.name}</th>
-          <td>{row.monthly !== null ? money(row.account.currency!, row.monthly) : '—'}</td>
-          <td>{amounts(row.equivalentAmounts)}</td>
-          <td>{row.equivalentCount}/{row.calls}</td>
-          <td>{row.multiple === null ? '—' : row.multiple > 0 && row.multiple < 0.01 ? '<0.01×' : row.multiple.toFixed(2) + '×'}</td>
-        </tr>)}</tbody>
-      </table></div>
-      <p>{zh ? '按结束日所在自然月内的已筛选记录计算。覆盖整月或本月至今、计价完整且币种一致时，显示等效价格 ÷ 当前配置月费。'
-        : 'Filtered usage in the last selected calendar month. Equivalent cost ÷ configured monthly fee requires a full month or month to date, complete pricing and matching currency.'}</p>
     </>}
     <RateHistory range={range} />
   </section>

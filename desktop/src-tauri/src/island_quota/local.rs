@@ -10,6 +10,8 @@ pub struct Agent {
     name: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) plan: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) region: Option<&'static str>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(super) windows: Vec<Window>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -69,6 +71,7 @@ fn scan(apps: &[PathBuf], bins: &[PathBuf], home: Option<&Path>) -> Discovery {
                 id,
                 name,
                 plan: None,
+                region: None,
                 windows: vec![],
                 issue: None,
             });
@@ -155,6 +158,7 @@ fn scan(apps: &[PathBuf], bins: &[PathBuf], home: Option<&Path>) -> Discovery {
             id: "mmx",
             name: "MiniMax Token Plan · mmx",
             plan: None,
+            region: None,
             windows: vec![],
             issue: None,
         });

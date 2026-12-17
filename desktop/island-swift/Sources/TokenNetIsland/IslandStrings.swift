@@ -155,6 +155,14 @@ final class IslandStrings: ObservableObject {
     var months: String { s(zh: "近 6 个月", en: "Last 6 months", ja: "過去 6 か月") }
     var less: String { s(zh: "少", en: "Less", ja: "少") }
     var more: String { s(zh: "多", en: "More", ja: "多") }
+    var configureAPI: String { s(zh: "配置额度或金额", en: "Set quota or balance", ja: "利用枠・残高を設定") }
+    var manualQuota: String { s(zh: "手动设置", en: "Manual", ja: "手動設定") }
+    var totalQuota: String { s(zh: "共", en: "Total", ja: "合計") }
+    func subscriptionTitle(_ label: String?) -> String {
+        if label == "ChatGPT Free" { return "ChatGPT Free" }
+        let title = s(zh: "订阅套餐", en: "Subscription", ja: "サブスクリプション")
+        return label.map { title + " · " + $0 } ?? title
+    }
     var balance: String { s(zh: "余额", en: "Balance", ja: "残高") }
     var credits: String { s(zh: "积分", en: "credits", ja: "クレジット") }
     var weekdays: [String] { lang == "en" ? ["Mon", "Wed", "Fri", "Sun"] : lang == "ja" ? ["月", "水", "金", "日"] : ["一", "三", "五", "日"] }

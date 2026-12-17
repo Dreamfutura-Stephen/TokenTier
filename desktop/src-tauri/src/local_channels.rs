@@ -8,12 +8,14 @@ use std::{
 };
 use toml_edit::{DocumentMut, Item};
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalChannel {
     pub agent_type: &'static str,
     pub provider: String,
     pub plan_type: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan_label: Option<&'static str>,
     pub since: Option<u64>,
 }
 
@@ -81,6 +83,7 @@ fn codex(path: &Path) -> Option<LocalChannel> {
         agent_type: "codex",
         provider: provider.to_owned(),
         plan_type,
+        plan_label: None,
         since,
     })
 }
@@ -108,8 +111,9 @@ struct Settings {
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Account {
-    has_available_subscription: bool,
+    has_available_subscription: Option<bool>,
     subscription_type: Option<String>,
+    rate_limit_tier: Option<String>,
 }
 
 #[derive(Default, Deserialize)]
@@ -133,6 +137,16 @@ fn claude(settings: &Path, global: &Path) -> Option<LocalChannel> {
         return None;
     }
     let env = settings.env;
+    let account = global
+        .oauth_account
+        .as_ref()
+        .filter(|account| account.has_available_subscription != Some(false));
+    let subscription = account.and_then(|account| {
+        crate::usage_parser::claude_plan(
+            account.subscription_type.as_deref()?,
+            account.rate_limit_tier.as_deref(),
+        )
+    });
     let mut routes = [
         ("bedrock", env.claude_code_use_bedrock),
         ("vertex", env.claude_code_use_vertex),
@@ -160,13 +174,9 @@ fn claude(settings: &Path, global: &Path) -> Option<LocalChannel> {
             Some("console") => Some("api"),
             Some("claudeai") => Some("subscription"),
             None if global.primary_api_key.is_some() => None,
-            None if global.oauth_account.is_some_and(|account| {
-                account.has_available_subscription
-                    || matches!(
-                        account.subscription_type.as_deref(),
-                        Some("pro" | "max" | "team" | "enterprise")
-                    )
-            }) =>
+            None if subscription.is_some()
+                || account
+                    .is_some_and(|account| account.has_available_subscription == Some(true)) =>
             {
                 Some("subscription")
             }
@@ -178,6 +188,8 @@ fn claude(settings: &Path, global: &Path) -> Option<LocalChannel> {
         agent_type: "claude",
         provider: provider.to_owned(),
         plan_type,
+        plan_label: subscription
+            .filter(|_| provider == "anthropic" && plan_type == Some("subscription")),
         since,
     })
 }
@@ -255,12 +267,35 @@ mod tests {
             claude(&settings, &global).unwrap().plan_type,
             Some("subscription")
         );
+        assert_eq!(claude(&settings, &global).unwrap().plan_label, None);
+        fs::write(
+            &global,
+            r#"{"oauthAccount":{"hasAvailableSubscription":false,"subscriptionType":"pro"}}"#,
+        )
+        .unwrap();
+        assert_eq!(claude(&settings, &global).unwrap().plan_label, None);
+        assert_eq!(claude(&settings, &global).unwrap().plan_type, None);
+        fs::write(&global, r#"{"oauthAccount":{"subscriptionType":"ultra"}}"#).unwrap();
+        let channel = claude(&settings, &global).unwrap();
+        assert_eq!(channel.plan_type, Some("subscription"));
+        assert_eq!(
+            serde_json::to_value(channel).unwrap()["planLabel"],
+            "Claude Ultra"
+        );
+        fs::write(&global, r#"{"oauthAccount":{"subscriptionType":"max","rateLimitTier":"default_claude_max_5x"}}"#).unwrap();
+        assert_eq!(
+            claude(&settings, &global).unwrap().plan_label,
+            Some("Claude Max 5x")
+        );
+        fs::write(&settings, r#"{"forceLoginMethod":"console"}"#).unwrap();
+        assert_eq!(claude(&settings, &global).unwrap().plan_label, None);
         fs::write(
             &settings,
             r#"{"env":{"ANTHROPIC_BASE_URL":"https://example.invalid"}}"#,
         )
         .unwrap();
         assert_eq!(claude(&settings, &global).unwrap().plan_type, None);
+        assert_eq!(claude(&settings, &global).unwrap().plan_label, None);
         fs::write(&settings, "{}").unwrap();
         fs::write(&global, r#"{"customBaseUrl":"https://example.invalid"}"#).unwrap();
         assert_eq!(claude(&settings, &global).unwrap().plan_type, None);

@@ -35,6 +35,7 @@ export type RequestLog = {
   billingAccountId?: string
   channelId?: number
   planType?: string
+  planLabel?: string
   usageAvailable?: boolean
   debit?: string
   debitUnit?: string

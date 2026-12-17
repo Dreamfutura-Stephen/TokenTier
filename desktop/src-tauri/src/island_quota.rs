@@ -14,6 +14,9 @@ use tokio::{
     process::Command,
 };
 
+// Keep the full cycle (180s between polls + this deadline) within the 240s freshness limit.
+const MCODE_TIMEOUT: Duration = Duration::from_secs(60);
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Window {
@@ -25,9 +28,11 @@ pub struct Window {
 #[derive(Clone, Default, Serialize)]
 pub struct Quota {
     #[serde(skip)]
-    mode: Option<&'static str>,
+    pub(super) routes: Vec<crate::local_channels::LocalChannel>,
+    #[serde(skip)]
+    pub(super) mode: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    plan: Option<&'static str>,
+    pub(super) plan: Option<&'static str>,
     checked: u64,
     // A cold start may already have Codex limits while MiniMax is still reading.
     // Keep checked at zero until all readers finish so early results never end a refresh.
@@ -36,30 +41,6 @@ pub struct Quota {
     windows: Vec<Window>,
     #[serde(skip_serializing_if = "Option::is_none")]
     installed: Option<Vec<local::Agent>>,
-}
-
-// Do not forward arbitrary account fields, limit names or unrecognized plan IDs.
-fn codex_plan(id: &str) -> Option<&'static str> {
-    Some(match id {
-        "free" => "ChatGPT Free",
-        "go" => "ChatGPT Go",
-        "plus" => "ChatGPT Plus",
-        "pro" => "ChatGPT Pro",
-        "prolite" => "ChatGPT Pro Lite",
-        "promax" => "ChatGPT Pro Max",
-        "team" => "ChatGPT Team",
-        "business" | "self_serve_business_prolite" | "self_serve_business_usage_based" => {
-            "ChatGPT Business"
-        }
-        "enterprise" | "enterprise_cbp_automation" | "enterprise_cbp_usage_based" | "ent26" => {
-            "ChatGPT Enterprise"
-        }
-        "edu" => "ChatGPT Edu",
-        "edu_plus" => "ChatGPT Edu Plus",
-        "edu_pro" => "ChatGPT Edu Pro",
-        "api" | "api_key" | "apikey" | "pay_as_you_go" => "OpenAI API",
-        _ => return None,
-    })
 }
 
 fn parse(result: &Value, now: u64) -> Quota {
@@ -93,8 +74,9 @@ fn parse(result: &Value, now: u64) -> Quota {
         })
         .collect();
     Quota {
+        routes: vec![],
         mode: plan_type.and_then(crate::usage_parser::plan_mode),
-        plan: plan_type.and_then(codex_plan),
+        plan: plan_type.and_then(crate::usage_parser::codex_plan),
         checked: now,
         codex_checked: None,
         windows,
@@ -133,20 +115,57 @@ async fn read_limits() -> Option<Quota> {
     let mut lines = BufReader::new(child.stdout.take()?).lines();
     let init = json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"tokentier","version":env!("CARGO_PKG_VERSION")}}});
     input.write_all(format!("{init}\n").as_bytes()).await.ok()?;
+    rpc_result(&mut lines, 1).await?.as_object()?;
+    // API logins may never return subscription windows. Ask the same local
+    // app-server for the login type, without a forced refresh or storing identity.
+    input.write_all(b"{\"method\":\"initialized\"}\n{\"id\":2,\"method\":\"account/read\",\"params\":{\"refreshToken\":false}}\n").await.ok()?;
+    let account = tokio::time::timeout(Duration::from_secs(2), rpc_result(&mut lines, 2))
+        .await
+        .ok()
+        .flatten()
+        .and_then(|v| account_plan(&v));
+    if account == Some("OpenAI API") {
+        return Some(Quota {
+            mode: Some("api"),
+            plan: account,
+            checked: now(),
+            ..Quota::default()
+        });
+    }
+    input
+        .write_all(b"{\"id\":3,\"method\":\"account/rateLimits/read\",\"params\":{}}\n")
+        .await
+        .ok()?;
+    let mut quota = parse(&rpc_result(&mut lines, 3).await?, now());
+    if quota.plan.is_none() && quota.mode.is_none() {
+        quota.plan = account;
+        quota.mode = account.and_then(crate::usage_parser::plan_mode);
+    }
+    Some(quota)
+}
+
+async fn rpc_result(
+    lines: &mut tokio::io::Lines<impl tokio::io::AsyncBufRead + Unpin>,
+    id: u64,
+) -> Option<Value> {
     while let Some(line) = lines.next_line().await.ok()? {
-        let Ok(msg) = serde_json::from_str::<Value>(&line) else {
+        let Ok(mut msg) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        match msg["id"].as_u64() {
-            Some(1) if msg["result"].is_object() => {
-                input.write_all(b"{\"method\":\"initialized\"}\n{\"id\":2,\"method\":\"account/rateLimits/read\",\"params\":{}}\n").await.ok()?;
-            }
-            Some(2) => return Some(parse(&msg["result"], now())),
-            Some(1) => return None,
-            _ => {}
+        if msg["id"].as_u64() == Some(id) {
+            return Some(msg["result"].take());
         }
     }
     None
+}
+
+fn account_plan(result: &Value) -> Option<&'static str> {
+    let account = &result["account"];
+    match account["type"].as_str()? {
+        "apiKey" => Some("OpenAI API"),
+        "chatgpt" => crate::usage_parser::codex_plan(account["planType"].as_str()?),
+        _ => None,
+    }
 }
 
 pub fn installations() -> Vec<local::Agent> {
@@ -156,14 +175,16 @@ pub fn installations() -> Vec<local::Agent> {
 pub fn initial() -> Quota {
     Quota {
         installed: Some(installations()),
+        routes: crate::local_channels::detect(),
         ..Quota::default()
     }
 }
 
 fn preview_codex(current: &mut Quota, codex: &Quota) -> bool {
-    if current.checked != 0 || codex.windows.is_empty() {
+    if current.checked != 0 || (codex.windows.is_empty() && codex.mode != Some("api")) {
         return false;
     }
+    current.mode = codex.mode;
     current.plan = codex.plan;
     current.windows.clone_from(&codex.windows);
     current.codex_checked = Some(codex.checked);
@@ -190,8 +211,8 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
                 None => vec![],
             }
         }),
-        // The MiniMax client has a 40s shared network budget plus Node startup.
-        tokio::time::timeout(Duration::from_secs(45), async {
+        // The MiniMax client has a 55s shared network budget plus Node startup.
+        tokio::time::timeout(MCODE_TIMEOUT, async {
             match detected.mcode.as_deref() {
                 Some(path) => mcode::read(path).await,
                 None => Err(mcode::Issue::Client),
@@ -202,6 +223,7 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
         match code.unwrap_or(Err(mcode::Issue::Network)) {
             Ok(reading) => {
                 minimax.plan = reading.plan;
+                minimax.region = reading.region;
                 minimax.windows = reading.windows;
                 minimax.issue = reading.issue;
             }
@@ -212,6 +234,7 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
         mmx.windows = plan.unwrap_or_default();
     }
     let mut quota = codex.unwrap_or_default();
+    quota.routes = crate::local_channels::detect();
     quota.checked = now();
     quota.installed = Some(detected.agents);
     quota
@@ -226,7 +249,7 @@ pub async fn refresh_local_quota(
     updates.borrow_and_update();
     wake.notify_one();
     // Include the poller's five-second cooldown and IPC delivery time.
-    tokio::time::timeout(Duration::from_secs(52), async {
+    tokio::time::timeout(MCODE_TIMEOUT + Duration::from_secs(7), async {
         loop {
             updates.changed().await.map_err(|_| ())?;
             if updates.borrow_and_update().checked > 0 {
@@ -282,6 +305,20 @@ mod tests {
         data["rateLimits"] = json!({"limitId":"another","planType":"pro"});
         data["rateLimitsByLimitId"] = Value::Null;
         assert!(parse(&data, 100).plan.is_none());
+    }
+
+    #[test]
+    fn account_type_works_without_subscription_limits_or_identity() {
+        let login = json!({"account":{"type":"apiKey"}});
+        assert_eq!(account_plan(&login), Some("OpenAI API"));
+        let login = json!({"account":{"type":"chatgpt","planType":"plus","email":"ignored"}});
+        assert_eq!(account_plan(&login), Some("ChatGPT Plus"));
+        assert_eq!(account_plan(&json!({"account":null})), None);
+        let mut initial = Quota::default();
+        let api = parse(&json!({"rateLimits":{"planType":"api"}}), 100);
+        assert!(preview_codex(&mut initial, &api));
+        assert_eq!(initial.mode, Some("api"));
+        assert_eq!(initial.checked, 0);
     }
 
     #[test]

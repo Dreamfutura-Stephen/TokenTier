@@ -4,9 +4,10 @@
 .quota-insights summary { cursor: pointer; width: fit-content; }
 .quota-insights table { margin-bottom: 10px; }
 .quota-insights small { display: block; color: var(--color-text-dim); font-size: 11px; }
-.quota-insights th button[aria-pressed=true] { color: var(--color-primary); }
+.quota-insights th button[aria-pressed=true] { color: var(--qi-color); }
 .quota-insights td { white-space: nowrap; }
-.quota-insights td progress { width: min(100%, 88px); margin: 6px 0 0 auto; }
+.quota-insights td progress::-webkit-progress-value, .qi-key { background: var(--qi-color); }
+.quota-insights td progress { accent-color: var(--qi-color); width: min(100%, 88px); margin: 6px 0 0 auto; }
 .quota-insights .qi-empty { text-align: center; padding: 40px 0; }
 .qi-chart {
   display: grid;
@@ -16,7 +17,25 @@
   font-size: 12px;
   margin: 8px 6px 0;
 }
-.qi-readout { grid-column: 1/-1; }
+.qi-head h2 { flex-shrink: 0; }
+.qi-head p { margin: 0; }
+.qi-head p:empty { display: none; }
+.qi-key { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; }
+.quota-insights :is(th,td) { line-height: 1.6; }
+.quota-insights td small { margin-top: 4px; }
+.quota-insights th small { margin-top: 1px; }
+.quota-insights td.qi-old { color: var(--color-text-dim); }
+.quota-insights td.qi-old progress { opacity: .5; filter: grayscale(1); }
+.quota-insights .qi-risk { color: color-mix(in srgb, var(--color-error) 70%, var(--color-text)); font-weight: 550; }
+.qi-plot b { position: absolute; inset-block: 0; border-left: 1px dashed var(--color-text-dim); pointer-events: none; }
+.qi-readout { grid-column: 1/-1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; margin: 2px 0 8px; }
+.qi-readout span { white-space: nowrap; }
+@container (max-width: 850px) {
+  .quota-insights :is(th,td) { padding-inline: 6px; font-size: 12px; }
+  .quota-insights td small { max-width: 145px; white-space: normal; margin-left: auto; }
+  .qi-head p { order: 3; flex-basis: 100%; }
+}
+.qi-readout em { font-style: normal; margin-left: 6px; font-size: 11px; }
 .qi-readout strong { color: var(--color-text); margin-left: 8px; }
 .qi-scale, .qi-times { display: flex; justify-content: space-between; }
 .qi-scale { flex-direction: column; margin-block: -8px; text-align: right; }
@@ -30,5 +49,5 @@
   cursor: crosshair;
 }
 .qi-plot svg { width: 100%; height: 100%; overflow: visible; }
-.qi-plot path { fill: none; stroke: var(--color-primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.qi-plot i { position: absolute; width: 8px; height: 8px; background: var(--color-primary); border-radius: 50%; transform: translate(-50%,-50%); }
+.qi-plot path { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.qi-plot i { position: absolute; width: 8px; height: 8px; border-radius: 50%; transform: translate(-50%,-50%); }

@@ -17,6 +17,7 @@ pub(super) enum Issue {
 
 pub(super) struct Reading {
     pub plan: Option<String>,
+    pub region: Option<&'static str>,
     pub windows: Vec<Window>,
     pub issue: Option<Issue>,
 }
@@ -73,6 +74,11 @@ fn reading(data: &Value, now: u64) -> Result<Reading, Issue> {
     }
     Ok(Reading {
         plan,
+        region: match data["region"].as_str() {
+            Some("cn") => Some("cn"),
+            Some("en") => Some("en"),
+            _ => None,
+        },
         windows,
         issue,
     })
@@ -107,13 +113,16 @@ mod tests {
 
     #[test]
     fn tier_is_independent_of_windows_and_cannot_expose_unknown_values() {
-        let mut data = json!({"tier":"Build"});
+        let mut data = json!({"tier":"Build","region":"en"});
         let result = reading(&data, 1700002000).unwrap();
         assert_eq!(result.plan.as_deref(), Some("M Plan · Build"));
+        assert_eq!(result.region, Some("en"));
         assert!(result.windows.is_empty());
         assert_eq!(result.issue, Some(Issue::NoLimit));
         data["network"] = json!(true);
+        data["region"] = json!("cn");
         let partial = reading(&data, 1700002000).unwrap();
+        assert_eq!(partial.region, Some("cn"));
         assert_eq!(partial.issue, Some(Issue::Network));
         assert_eq!(partial.plan, result.plan);
         data["network"] = json!(false);
@@ -123,10 +132,12 @@ mod tests {
             Some("Token Plan · Plus")
         );
         data["tier"] = json!("private");
+        data["region"] = json!("private");
         assert!(matches!(reading(&data, 1700002000), Err(Issue::NoLimit)));
         data["weekly"] =
             json!({"remainingPercent":0,"resetAtMs":1700604800456_u64,"unlimited":false});
         let result = reading(&data, 1700002000).unwrap();
+        assert_eq!(result.region, None);
         assert_eq!(result.plan, None);
         assert_eq!(result.issue, None);
         assert_eq!(result.windows[0].remaining, 0);
