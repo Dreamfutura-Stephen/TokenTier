@@ -29,8 +29,6 @@ final class IslandStrings: ObservableObject {
 
     var connected:    String { s(zh: "已连接",    en: "Connected",    ja: "接続中") }
     var offline:      String { s(zh: "离线",      en: "Offline",      ja: "オフライン") }
-    var running:      String { s(zh: "运行中",    en: "Running",      ja: "実行中") }
-    var idle:         String { s(zh: "空闲",      en: "Idle",         ja: "待機中") }
     var settings:     String { s(zh: "设置",      en: "Settings",     ja: "設定") }
     var brandName:    String { "tokentier" }
     var updated: String { s(zh: "更新于", en: "Updated", ja: "更新") }
@@ -38,14 +36,17 @@ final class IslandStrings: ObservableObject {
     var loadingQuota: String { s(zh: "正在获取套餐和额度…", en: "Checking plans and quotas…", ja: "プランと利用枠を取得中…") }
     var quotaRefreshFailed: String { s(zh: "本次额度更新失败", en: "Couldn’t refresh quotas", ja: "利用枠の更新に失敗しました") }
     var noLocalQuota: String { s(zh: "暂未获取额度", en: "Quota unavailable", ja: "利用枠を取得できません") }
-    var otherTools: String { s(zh: "其他已识别的智能体", en: "Other detected agents", ja: "検出した他のエージェント") }
     var quotaSyncNote: String {
         s(zh: "部分智能体仅在应用运行时自动获取额度。若未同步，请查看下方指引。",
           en: "Some agents only sync quota while their app is running. If no quota appears, see the guides below.",
           ja: "一部のエージェントはアプリの起動中のみ利用枠を自動取得します。表示されない場合は、以下の手順をご確認ください。")
     }
     var viewGuide: String { s(zh: "查看额度指引", en: "How to check quota", ja: "利用枠の確認方法") }
-    var currentTool: String { s(zh: "当前智能体", en: "Current agent", ja: "現在のエージェント") }
+    var calling: String { s(zh: "正在调用", en: "Active agents", ja: "呼び出し中") }
+    var unmatchedQuota: String { s(zh: "未匹配额度", en: "Quota unknown", ja: "利用枠が不明") }
+    var taskActive: String { s(zh: "任务中", en: "Task in progress", ja: "タスク実行中") }
+    var requestActive: String { s(zh: "请求中", en: "Request in progress", ja: "リクエスト中") }
+    var recentCalls: String { s(zh: "近 5 分钟", en: "Last 5 minutes", ja: "過去5分間") }
     var openTool: String { s(zh: "打开应用", en: "Open app", ja: "アプリを開く") }
     var openUsage: String { s(zh: "查看用量", en: "View usage", ja: "使用量を見る") }
     var retryQuota: String { s(zh: "重新获取", en: "Retry", ja: "再取得") }
@@ -113,22 +114,12 @@ final class IslandStrings: ObservableObject {
         }
     }
     var gateway: String { s(zh: "网关", en: "Gateway", ja: "ゲートウェイ") }
-    var noRunningAgents: String { s(zh: "当前没有智能体运行", en: "No agents running", ja: "実行中のエージェントはありません") }
-    var noRunningAgentsHint: String {
-        s(zh: "启动任意智能体后，这里会展示运行时长、额度与路由状态",
-          en: "Start an agent to show runtime, quota, and routing status here",
-          ja: "エージェントを起動すると、実行時間、クォータ、ルーティング状態がここに表示されます")
-    }
-
-    // Agent card rows
-    var via:          String { s(zh: "通过",      en: "Via",          ja: "経由") }
-    var runTime:      String { s(zh: "运行",      en: "Run",          ja: "実行") }
-    var used:         String { s(zh: "已用",      en: "Used",         ja: "使用済") }
     var remaining:    String { s(zh: "剩",        en: "Left",         ja: "残り") }
-    var exhausted:    String { s(zh: "已耗尽",    en: "Exhausted",    ja: "使い切り") }
+    var dayUnit: String { s(zh: " 天", en: "d", ja: "日") }
+    var hourUnit: String { s(zh: " 小时", en: "h", ja: "時間") }
+    var minuteUnit: String { s(zh: " 分钟", en: "m", ja: "分") }
     var dailyQuota:   String { s(zh: "日额度",    en: "Daily",        ja: "日次") }
     var weeklyQuota:  String { s(zh: "周额度",    en: "Weekly",       ja: "週次") }
-    var refreshed:    String { s(zh: "已刷新",    en: "Refreshed",    ja: "更新済") }
 
     func title(for tab: IslandTab) -> String {
         switch tab {
@@ -158,11 +149,6 @@ final class IslandStrings: ObservableObject {
     var configureAPI: String { s(zh: "配置额度或金额", en: "Set quota or balance", ja: "利用枠・残高を設定") }
     var manualQuota: String { s(zh: "手动设置", en: "Manual", ja: "手動設定") }
     var totalQuota: String { s(zh: "共", en: "Total", ja: "合計") }
-    func subscriptionTitle(_ label: String?) -> String {
-        if label == "ChatGPT Free" { return "ChatGPT Free" }
-        let title = s(zh: "订阅套餐", en: "Subscription", ja: "サブスクリプション")
-        return label.map { title + " · " + $0 } ?? title
-    }
     var balance: String { s(zh: "余额", en: "Balance", ja: "残高") }
     var credits: String { s(zh: "积分", en: "credits", ja: "クレジット") }
     var weekdays: [String] { lang == "en" ? ["Mon", "Wed", "Fri", "Sun"] : lang == "ja" ? ["月", "水", "金", "日"] : ["一", "三", "五", "日"] }

@@ -16,15 +16,15 @@ class IslandState: ObservableObject {
     var expandedHeight: CGFloat = 360
     @Published var quota = DeviceQuota()
     @Published var apps = OpenAgents()
-    @Published var recentAgentIDs: [String]?
+    @Published var activity = IslandActivity()
     var selection: QuotaSelection {
-        QuotaSelection(quota: quota, apps: apps, recent: recentAgentIDs, agents: agents)
+        QuotaSelection(quota: quota, apps: apps, activity: activity, legacy: legacy, balances: balances)
     }
     @Published var balances: [IslandBalance] = []
     @Published var usage = IslandUsage()
     @Published var tab = IslandTab.quota
     @Published var range = UsageRange.today
-    @Published var agents: [AgentInfo] = []
+    @Published var legacy: [QuotaPlan] = []
     @Published var sysInfo: SysInfo = .placeholder
 }
 
@@ -40,7 +40,7 @@ class IslandWindowController: NSWindowController {
     /// When true the mouse monitor will not re-expand the panel (used after
     /// the user explicitly presses the close button).
     private var suppressExpand = false
-    private var previousAgent: String?
+    private var previousPlan: String?
 
     convenience init() {
         let panel = IslandPanel()
@@ -77,10 +77,9 @@ class IslandWindowController: NSWindowController {
     func expand() {
         guard !state.expanded else { return }
         state.apps = .current()
-        let selection = state.selection
-        let agentID = selection.primary?.id ?? selection.primaryGateway?.toolID
-        if previousAgent != agentID { state.tab = .quota }
-        previousAgent = agentID
+        let planID = state.selection.plans.first?.id
+        if previousPlan != planID { state.tab = .quota }
+        previousPlan = planID
         closeTask?.cancel(); closeTask = nil
         withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {
             state.expanded = true

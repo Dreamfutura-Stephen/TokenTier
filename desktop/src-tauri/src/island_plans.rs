@@ -42,7 +42,7 @@ impl ManualQuota {
 
 #[derive(Clone, Serialize)]
 pub struct Plan {
-    id: &'static str,
+    id: String,
     name: String,
     mode: &'static str,
     provider: String,
@@ -133,7 +133,7 @@ impl ApiQuotas {
                 other => other,
             };
             plans.push(Plan {
-                id,
+                id: id.into(),
                 name: name.into(),
                 mode,
                 provider: label.into(),
@@ -151,9 +151,35 @@ impl ApiQuotas {
             let start = plans.len();
             if ch.status == "ACTIVE"
                 && ch.vendor_type != "Local"
+                && !ch.name.trim().is_empty()
                 && matches!(ch.plan_type.as_deref(), Some("api" | "codingplan"))
                 && channels.iter().filter(|c| c.id == ch.id).count() == 1
             {
+                let api = ch.plan_type.as_deref() == Some("api");
+                let id = format!("channel/{}", ch.id);
+                let target = api.then(|| id.clone());
+                // Keep the note scoped to this account, independent of agent bindings.
+                let key = serde_json::json!([
+                    target,
+                    ch.name,
+                    ch.vendor_type,
+                    ch.provider_id,
+                    ch.billing_account_id
+                ])
+                .to_string();
+                let source = Plan {
+                    id,
+                    name: ch.name.clone(),
+                    mode: if api { "api" } else { "subscription" },
+                    provider: ch.name.clone(),
+                    plan: ch.quota.plan_label.clone(),
+                    channel_id: Some(ch.id),
+                    target,
+                    balance: balance.clone(),
+                    manual: false,
+                    shared: false,
+                    key,
+                };
                 // Legacy wildcard channels generate routes for every tool. Only a
                 // real call or an explicit binding is evidence for this association.
                 for agent in agents
@@ -174,31 +200,15 @@ impl ApiQuotas {
                         .find(|(kind, _)| *kind == id)
                         .map(|(_, name)| name.to_string())
                         .unwrap_or_else(|| crate::island_short_name(agent));
-                    let api = ch.plan_type.as_deref() == Some("api");
-                    let target = api.then(|| format!("channel/{}", ch.id));
-                    // Include non-secret account metadata so a reused channel ID
-                    // doesn't silently inherit another provider's manual note.
-                    let key = serde_json::json!([
-                        target,
-                        ch.name,
-                        ch.vendor_type,
-                        ch.provider_id,
-                        ch.billing_account_id
-                    ])
-                    .to_string();
                     plans.push(Plan {
-                        id,
+                        id: id.into(),
                         name,
-                        mode: if api { "api" } else { "subscription" },
-                        provider: ch.name.clone(),
-                        plan: ch.quota.plan_label.clone(),
-                        channel_id: Some(ch.id),
-                        target,
-                        balance: balance.clone(),
-                        manual: false,
-                        shared: false,
-                        key,
+                        ..source.clone()
                     });
+                }
+                // An unbound API is still a configurable quota source, not a client.
+                if api && start == plans.len() {
+                    plans.push(source);
                 }
             }
             if start == plans.len() {
@@ -327,6 +337,40 @@ mod tests {
     }
 
     #[test]
+    fn standalone_api_has_an_editor_without_a_balance_or_an_agent() {
+        let mut ch = crate::default_config().channels.remove(0);
+        let store = ApiQuotas::load(temporary("standalone"));
+        let quota = Quota::default();
+        let read = |ch: &Channel| store.rows(std::slice::from_ref(ch), &[], &quota, 20).0;
+        assert!(read(&ch).is_empty());
+        ch.base_url = "https://private.invalid".into();
+        ch.api_key = "secret-value".into();
+        assert!(read(&ch).is_empty());
+        ch.plan_type = Some("api".into());
+        let rows = read(&ch);
+        assert_eq!(rows.len(), 1);
+        let row = &rows[0];
+        assert_eq!(row.id, "channel/1");
+        assert_eq!(row.name, ch.name);
+        assert_eq!(row.provider, ch.name);
+        assert_eq!(row.mode, "api");
+        assert_eq!(row.target.as_deref(), Some("channel/1"));
+        assert_eq!(row.channel_id, Some(1));
+        assert!(row.balance.is_none() && !row.shared && !row.manual);
+        let data = json!(row).to_string();
+        assert!(!data.contains("secret-value") && !data.contains("private.invalid"));
+        assert!(store
+            .rows(&[ch.clone(), ch.clone()], &[], &quota, 20)
+            .0
+            .is_empty());
+        ch.status = "DISABLED".into();
+        assert!(read(&ch).is_empty());
+        ch.status = "ACTIVE".into();
+        ch.vendor_type = "Local".into();
+        assert!(read(&ch).is_empty());
+    }
+
+    #[test]
     fn shared_api_is_one_record_and_clearing_restores_reported_balance() {
         let mut ch: Channel = serde_json::from_value(json!({
             "id":7, "name":"Demo", "status":"ACTIVE", "vendorType":"OpenAI","providerId":"deepseek", "planType":"api",
@@ -375,14 +419,19 @@ mod tests {
         ch.billing_account_id = Some("another".into());
         assert!(!read(&restored, &ch).0[0].manual);
         ch.billing_account_id = None;
-        restored.save(key, None).unwrap();
-        let row = read(&restored, &ch).0.remove(0);
-        assert!(!row.manual);
-        assert_eq!(row.balance.unwrap().remaining, 2.05);
         ch.agent_types.clear();
         let (rows, balances) = read(&restored, &ch);
-        assert!(rows.is_empty());
-        assert_eq!(balances.len(), 1);
+        assert!(balances.is_empty());
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "channel/7");
+        assert!(rows[0].manual && !rows[0].shared);
+        assert_eq!(rows[0].balance.as_ref().unwrap().remaining, 0.);
+        restored.save(key, None).unwrap();
+        let (mut rows, balances) = read(&restored, &ch);
+        assert!(balances.is_empty());
+        let row = rows.remove(0);
+        assert!(!row.manual);
+        assert_eq!(row.balance.unwrap().remaining, 2.05);
         ch.status = "DISABLED".into();
         assert!(read(&restored, &ch).1.is_empty());
         std::fs::remove_file(path).unwrap();

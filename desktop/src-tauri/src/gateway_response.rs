@@ -1,6 +1,7 @@
 //! Forward chat events as they arrive. Only retain a bounded unfinished line
 //! and accounting fields, never the accumulated assistant reply or tool calls.
 use serde_json::{json, Value};
+use std::{future::poll_fn, task::Poll};
 use warp::{
     http::{Response, StatusCode},
     hyper::Body,
@@ -54,7 +55,16 @@ impl UpstreamBody {
                 tokio::spawn(async move {
                     let mut stats = EventStats::default();
                     let result = loop {
-                        match response.chunk().await {
+                        // Observe disconnects even while the upstream is silent.
+                        // Hyper's ready check registers the channel-close waker.
+                        let chunk = tokio::select! {
+                            _ = poll_fn(|cx| match tx.poll_ready(cx) {
+                                Poll::Ready(Err(_)) => Poll::Ready(()),
+                                _ => Poll::Pending,
+                            }) => break StatusCode::from_u16(499).unwrap(),
+                            chunk = response.chunk() => chunk,
+                        };
+                        match chunk {
                             Ok(Some(bytes)) => {
                                 stats.push(&bytes);
                                 if tx.send_data(bytes).await.is_err() {
@@ -137,6 +147,26 @@ mod tests {
             stats.summary,
             Some(json!({"model":"test","usage":{"prompt_tokens":3,"completion_tokens":2}}))
         );
+    }
+
+    #[tokio::test]
+    async fn downstream_cancellation_releases_an_idle_stream() {
+        let (_upstream, body) = Body::channel();
+        let response = Response::builder()
+            .header("content-type", "text/event-stream")
+            .body(body)
+            .unwrap();
+        let (done, result) = tokio::sync::oneshot::channel();
+        let output = UpstreamBody::read(response.into())
+            .await
+            .relay(StatusCode::OK, move |_, status| done.send(status).unwrap());
+        tokio::task::yield_now().await;
+        drop(output);
+        let status = tokio::time::timeout(std::time::Duration::from_secs(1), result)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(status.as_u16(), 499);
     }
 
     #[tokio::test]

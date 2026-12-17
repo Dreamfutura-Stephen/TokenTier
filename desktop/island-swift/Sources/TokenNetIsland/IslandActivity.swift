@@ -7,7 +7,7 @@ struct OpenAgents: Equatable {
     var running: [String] = []
 
     static let names = [
-        "codex": "Codex", "minimax": "MiniMax Code", "workbuddy": "WorkBuddy", "codebuddy": "CodeBuddy",
+        "codex": "Codex", "minimax": "MiniMax Code", "mmx": "MiniMax CLI", "workbuddy": "WorkBuddy", "codebuddy": "CodeBuddy",
         "claude": "Claude", "cursor": "Cursor", "dsh": "DeepSeek Harness", "opencode": "OpenCode",
         "openclaw": "OpenClaw", "hermes_agent": "Hermes", "windsurf": "Windsurf", "trae": "TRAE",
         "kimi": "Kimi", "codearts": "CodeArts Agent", "vscode": "Visual Studio Code"
@@ -41,61 +41,133 @@ struct OpenAgents: Equatable {
     }
 }
 
-extension AgentInfo {
-    var toolID: String {
-        switch agentType {
-        case "codex_desktop": return "codex"
-        case "claudecode", "claudecode_desktop": return "claude"
-        case "hermes_desktop": return "hermes_agent"
-        case "": return OpenAgents.identify(bundleID: nil, appName: shortName) ?? shortName
-        default: return agentType
+struct QuotaCaller: Identifiable {
+    let id: String
+    let name: String
+    let local: Bool
+}
+
+// The stable key identifies the quota source, never a tier name or a client.
+struct QuotaPlan: Identifiable {
+    let id: String
+    let title: String
+    var windows: [SubscriptionQuota.Window] = []
+    var checked: Date?
+    var balance: IslandBalance?
+    var manual = false
+    var apiTarget: String?
+    var guide: DeviceQuota.Tool?
+    var callers: [QuotaCaller] = []
+    var hasReading: Bool { !windows.isEmpty || balance != nil }
+}
+
+struct IslandActivity {
+    struct Gateway {
+        let id: String
+        let name: String
+        let channel: String?
+        let calling: Bool
+    }
+    var local: [String] = []
+    var recent: [String] = []
+    var gateway: [Gateway] = []
+
+    init(_ frame: [String: Any] = [:]) {
+        local = frame["localCalls"] as? [String] ?? []
+        // Older desktops reported a mixed list of recent IDs, never in-flight work.
+        recent = frame["recentLocalIds"] as? [String] ?? frame["activeAgentIds"] as? [String] ?? []
+        gateway = (frame["gatewayCalls"] as? [[String: Any]] ?? []).compactMap { item in
+            guard let id = item["id"] as? String, !id.isEmpty,
+                  let name = item["name"] as? String, !name.isEmpty else { return nil }
+            return Gateway(id: id, name: name, channel: (item["channelId"] as? Int).map { "channel/\($0)" },
+                           calling: item["calling"] as? Bool == true)
         }
     }
 }
 
-// The pill and expanded panel must agree even when the focused app has no quota.
 struct QuotaSelection {
-    let primary: DeviceQuota.Tool?
-    let primaryGateway: AgentInfo?
-    let plans: [DeviceQuota.Tool]
-    let guides: [DeviceQuota.Tool]
-    let others: [DeviceQuota.Tool]
-    let routes: [AgentInfo]
-    let active: Bool
+    var plans: [QuotaPlan] = []
+    var guides: [DeviceQuota.Tool] = []
+    var unmatched: [QuotaCaller] = []
+    var recent: [String] = []
 
-    init(quota: DeviceQuota, apps: OpenAgents, recent: [String]?, agents: [AgentInfo]) {
-        // A gateway's old Running flag can outlive the request. Use it only for pre-activity frames.
-        let calls = recent ?? agents.filter { $0.status == "Running" }.map(\.toolID)
-        let order = [apps.foreground].compactMap { $0 } + calls + apps.running
-        var seen = Set<String>()
-        let ids = order.filter { seen.insert($0).inserted }
+    init(quota: DeviceQuota, apps: OpenAgents, activity: IslandActivity, legacy: [QuotaPlan], balances: [IslandBalance]) {
+        var localAPI: [String: String] = [:]
         var tools = quota.tools
-        for id in ids where !tools.contains(where: { $0.id == id }) {
-            if let name = OpenAgents.names[id] {
-                tools.append(.init(id: id, plan: SubscriptionQuota(nil, name: name)))
+        let foreground = [apps.foreground].compactMap { $0 }
+        // A running app is useful for ordering guides only.
+        for id in foreground + activity.local + activity.recent + apps.running where !tools.contains(where: { $0.id == id }) {
+            if let name = OpenAgents.names[id] { tools.append(.init(id: id, plan: SubscriptionQuota(nil, name: name))) }
+        }
+        for tool in tools {
+            if tool.hasSubscription {
+                plans.append(QuotaPlan(id: "subscription/" + tool.id, title: tool.title, windows: tool.plan.windows,
+                                       checked: tool.plan.checked, guide: tool.plan.windows.isEmpty ? tool : nil))
+            } else if tool.sources.isEmpty && !legacy.contains(where: { $0.id == "legacy/" + tool.id }) {
+                guides.append(tool)
             }
         }
-        let ordered = ids.compactMap { id in tools.first { $0.id == id } } + tools.filter { !seen.contains($0.id) }
-        let available = ordered.filter { $0.hasDetails }
-        let cards = agents.filter { agent in
-            !agent.visibleTiers.isEmpty || (agent.status == "Running" && calls.contains(agent.toolID)
-                && !available.contains { $0.id == agent.toolID && !$0.sources.isEmpty })
+        for tool in tools {
+            for source in tool.sources where !plans.contains(where: { $0.id == source.id }) {
+                let title = source.isAPI ? (source.provider.isEmpty ? "API" : "API · " + source.provider) : source.provider
+                plans.append(QuotaPlan(id: source.id, title: title, balance: source.balance,
+                                       manual: source.manual, apiTarget: source.isAPI ? source.id : nil))
+                if source.id.hasPrefix("local/") { localAPI[tool.id] = source.id }
+            }
         }
-        let focus = ids.first { id in ordered.contains { $0.id == id } || cards.contains { $0.toolID == id } }
-        let tool = ordered.first { $0.id == focus }
-        let gateway = cards.first { $0.toolID == focus && !$0.visibleTiers.isEmpty }
-        let firstGateway = tool?.hasDetails == true ? nil : gateway
-        let first = focus == nil ? available.first : firstGateway == nil ? tool : nil
-        primary = first
-        primaryGateway = firstGateway
-        active = focus != nil
-        plans = available.filter { $0.id != first?.id }
-        routes = cards.filter { $0.id != firstGateway?.id }
-        let missing = ordered.filter { item in
-            item.id != first?.id && !item.hasDetails &&
-                !cards.contains { $0.toolID == item.id && !$0.visibleTiers.isEmpty }
+        for route in legacy {
+            if let i = plans.firstIndex(where: { $0.id == route.id }) {
+                // Agent limits cannot fill in a missing API account balance.
+                if plans[i].apiTarget == nil && !plans[i].hasReading { plans[i].windows = route.windows }
+            } else if route.id.hasPrefix("legacy/"), localAPI[String(route.id.dropFirst("legacy/".count))] != nil {
+                continue
+            } else { plans.append(route) }
         }
-        guides = missing.filter { seen.contains($0.id) }
-        others = missing.filter { !seen.contains($0.id) }
+        for (i, balance) in balances.enumerated() {
+            plans.append(QuotaPlan(id: "balance/\(i)", title: balance.name, balance: balance))
+        }
+        // The compact island uses the first card. Only a live call can promote
+        // an API without a reading ahead of known balances.
+        let activeChannels = Set(activity.gateway.filter(\.calling).compactMap(\.channel))
+        let activeLocal = Set(activity.local.compactMap { localAPI[$0] })
+        func priority(_ plan: QuotaPlan) -> Int {
+            if let target = plan.apiTarget {
+                if activeChannels.contains(target) { return 0 }
+                if activeLocal.contains(target) { return 1 }
+                return plan.hasReading ? 2 : 4
+            }
+            return plan.hasReading ? 3 : 5
+        }
+        plans.sort { priority($0) < priority($1) }
+        guides.sort { $0.id == apps.foreground && $1.id != apps.foreground }
+
+        func name(_ id: String) -> String? {
+            OpenAgents.names[id] ?? tools.first { $0.id == id }?.name
+        }
+        // A tier name may be shared by unrelated accounts. Only attach a
+        // caller to the exact source, once for all of its quota windows.
+        var names = Set<String>()
+        func attach(_ caller: QuotaCaller, to source: String?) {
+            names.insert(caller.name)
+            if let source, let index = plans.firstIndex(where: { $0.id == source }) {
+                plans[index].callers.append(caller)
+            } else {
+                unmatched.append(caller)
+            }
+        }
+        var seen = Set<String>()
+        for id in activity.local where seen.insert(id).inserted {
+            guard let name = name(id) else { continue }
+            // A routed request is more specific than its enclosing local task.
+            if activity.gateway.contains(where: { $0.calling && $0.id == id && $0.name == name }) { continue }
+            attach(QuotaCaller(id: id, name: name, local: true), to: localAPI[id] ?? "subscription/" + id)
+        }
+        for row in activity.gateway where row.calling {
+            let key = "gateway/\(row.channel ?? "-")/\(row.id)/\(row.name)"
+            guard seen.insert(key).inserted else { continue }
+            attach(QuotaCaller(id: key, name: row.name, local: false), to: row.channel)
+        }
+        let completed = activity.recent.compactMap(name) + activity.gateway.filter { !$0.calling }.map(\.name)
+        recent = completed.filter { names.insert($0).inserted }
     }
 }

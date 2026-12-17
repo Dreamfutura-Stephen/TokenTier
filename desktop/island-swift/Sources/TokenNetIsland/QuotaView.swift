@@ -11,7 +11,7 @@ struct ChannelPlan: Identifiable {
 
     init?(_ item: [String: Any], tool: String) {
         let channel = item["provider"] as? String ?? ""
-        if item["mode"] as? String == "subscription", let channelID = item["channelId"] as? Int {
+        if item["mode"] as? String == "subscription", let channelID = item["channelId"] as? Int, channelID >= 0 {
             id = "channel/\(channelID)"
             isAPI = false
             let label = item["plan"] as? String ?? ""
@@ -20,6 +20,7 @@ struct ChannelPlan: Identifiable {
             guard item["mode"] as? String == "api", let target = item["target"] as? String,
                   target.range(of: #"^(channel/[0-9]+|local/[a-z0-9_-]+/[A-Za-z0-9._-]+)\z"#, options: .regularExpression) != nil,
                   !target.hasPrefix("local/") || target.hasPrefix("local/\(tool)/") else { return nil }
+            if let channelID = item["channelId"] as? Int, target != "channel/\(channelID)" { return nil }
             id = target
             isAPI = true
             provider = channel
@@ -38,6 +39,17 @@ struct DeviceQuota {
         var hasDetails: Bool { !plan.windows.isEmpty || !sources.isEmpty }
         var hasSubscription: Bool { subscription || !plan.windows.isEmpty || plan.label != nil }
         var name: String { plan.name }
+        var title: String {
+            guard let label = plan.label else {
+                guard hasSubscription else { return name }
+                return id == "codex" ? "ChatGPT" : id == "minimax" ? "MiniMax" : name
+            }
+            if id == "minimax" {
+                if label.hasPrefix("M Plan · ") { return "MiniMax " + label.dropFirst("M Plan · ".count) }
+                if !label.hasPrefix("MiniMax") { return "MiniMax " + label }
+            }
+            return label
+        }
         var canRefresh: Bool { ["codex", "minimax", "mmx"].contains(id) }
     }
 
@@ -82,10 +94,10 @@ struct DeviceQuota {
             } else if mode == "subscription", item["channelId"] == nil {
                 guard !tool.sources.contains(where: { $0.id.hasPrefix("local/") }) else { continue }
                 tool.subscription = true
-                if tool.plan.windows.isEmpty && tool.plan.label == nil {
+                if tool.plan.label == nil {
                     var source = item
                     source["checked"] = checked
-                    tool.plan = SubscriptionQuota(source, name: name, now: now)
+                    tool.plan.label = SubscriptionQuota(source, name: name, now: now).label
                 }
             } else { continue }
             if let index { tools[index] = tool } else { tools.append(tool) }
@@ -105,11 +117,15 @@ struct SubscriptionQuota {
         let minutes: Int
         let remaining: Int
         let reset: Date?
+        var amount: Int?
+        var unit: String?
 
-        var duration: String {
-            if minutes % 1440 == 0 { return "\(minutes / 1440)d" }
-            if minutes % 60 == 0 { return "\(minutes / 60)h" }
-            return "\(minutes)m"
+        func duration(_ strings: IslandStrings) -> String {
+            if minutes == 10080 { return strings.weeklyQuota }
+            if minutes == 1440 { return strings.dailyQuota }
+            if minutes % 1440 == 0 { return "\(minutes / 1440)" + strings.dayUnit }
+            if minutes % 60 == 0 { return "\(minutes / 60)" + strings.hourUnit }
+            return "\(minutes)" + strings.minuteUnit
         }
         var tint: Color {
             remaining <= 10 ? .red : remaining <= 25 ? .orange : islandAccent
@@ -117,9 +133,8 @@ struct SubscriptionQuota {
     }
 
     let name: String
-    let label: String?
+    var label: String?
     let issue: String?
-    var title: String { label.map { name + " · " + $0 } ?? name }
     let checked: Date?
     let windows: [Window]
 
@@ -148,97 +163,112 @@ struct SubscriptionQuota {
 }
 
 struct QuotaView: View {
-    let tool: DeviceQuota.Tool
-    private var quota: SubscriptionQuota { tool.plan }
-    let compact: Bool
-    var current = false
+    let plan: QuotaPlan
+    var compact = false
+    var loading = false
     @ObservedObject private var L = IslandStrings.shared
 
     var body: some View {
         if compact {
-            HStack(spacing: 10) {
-                Text(quota.name).foregroundColor(.white)
-                if quota.windows.isEmpty, let source = tool.sources.first {
-                    Text(source.isAPI ? "API" : L.subscriptionTitle(nil)).foregroundStyle(.white.opacity(0.7))
-                    Text(source.balance.map { $0.formatted(L) } ?? (source.isAPI ? L.configureAPI : L.noLocalQuota))
-                        .foregroundStyle(islandAccent)
+            HStack(spacing: 9) {
+                Text(plan.title).foregroundColor(.white).truncationMode(.middle)
+                if let balance = plan.balance {
+                    Text(L.remaining + " " + balance.formatted(L)).foregroundStyle(balance.tint)
+                } else if plan.windows.isEmpty {
+                    Text(plan.apiTarget != nil ? L.configureAPI : loading ? L.loadingQuota : L.noLocalQuota)
+                        .foregroundStyle(.white.opacity(0.7))
                 }
-                ForEach(quota.windows.indices, id: \.self) { index in
-                    let window = quota.windows[index]
-                    Text(window.duration).foregroundColor(.white.opacity(0.65))
+                ForEach(plan.windows.indices, id: \.self) { index in
+                    let window = plan.windows[index]
+                    Text(window.duration(L)).foregroundColor(.white.opacity(0.65))
                     Text("\(L.remaining) \(window.remaining)%").foregroundColor(window.tint)
                 }
             }
             .font(.system(size: 11, weight: .semibold)).monospacedDigit()
-            .padding(.horizontal, 18).frame(height: 34)
+            .lineLimit(1).padding(.horizontal, 18).frame(maxWidth: 464, minHeight: 34)
         } else {
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(quota.name)
-                        .font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
-                    if current { Text(L.currentTool).foregroundStyle(islandAccent) }
+                HStack(spacing: 6) {
+                    Text(plan.title).font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
                     Spacer(minLength: 2)
-                    if let checked = quota.checked, !quota.windows.isEmpty {
+                    if let target = plan.apiTarget {
+                        Button { openMainApp(path: "api-quota/" + target) } label: {
+                            HStack(spacing: 4) {
+                                Text(L.configureAPI)
+                                Image(systemName: "arrow.up.right")
+                            }
+                        }.buttonStyle(.plain).foregroundStyle(islandAccent).fixedSize()
+                    } else if let checked = plan.checked, !plan.windows.isEmpty {
                         Text(L.updated + " " + checked.formatted(.dateTime.locale(Locale(identifier: L.lang)).hour().minute()))
                             .foregroundColor(.white.opacity(0.6))
+                    } else if !plan.hasReading {
+                        Text(loading ? L.loadingQuota : L.noLocalQuota).foregroundStyle(.white.opacity(0.65))
                     }
                 }.lineLimit(1).minimumScaleFactor(0.83)
-                if tool.hasSubscription {
-                    Text(L.subscriptionTitle(quota.label)).foregroundStyle(.white.opacity(0.7))
-                        .lineLimit(1).minimumScaleFactor(0.85)
-                }
-                ForEach(quota.windows.indices, id: \.self) { index in
-                    let window = quota.windows[index]
+                ForEach(plan.windows.indices, id: \.self) { index in
+                    let window = plan.windows[index]
                     VStack(spacing: 5) {
                         HStack {
-                            Text(window.minutes == 10080 ? L.weeklyQuota : window.duration)
+                            Text(window.duration(L))
                             Text("\(L.remaining) \(window.remaining)%").bold().foregroundColor(window.tint)
-                            Spacer()
+                            if let amount = window.amount {
+                                Text("\(amount) " + (window.unit ?? "")).foregroundStyle(.white.opacity(0.7))
+                            }
+                            Spacer(minLength: 3)
                             if let reset = window.reset {
                                 Text(L.reset + " " + reset.formatted(.dateTime.locale(Locale(identifier: L.lang)).month().day().hour().minute()))
                                     .foregroundColor(.white.opacity(0.65))
                             }
-                        }
+                        }.lineLimit(1).minimumScaleFactor(0.8)
                         QuotaBar(fraction: Double(window.remaining) / 100)
                     }
                 }
-                ForEach(tool.sources) { source in
-                    if tool.hasSubscription || tool.sources.first?.id != source.id { Divider() }
+                if let balance = plan.balance {
                     HStack(spacing: 6) {
-                        Text(source.isAPI ? (source.provider.isEmpty ? "API" : "API · " + source.provider)
-                             : L.subscriptionTitle(source.provider))
-                            .lineLimit(1).foregroundStyle(.white.opacity(0.75))
+                        if plan.manual { Text(L.manualQuota) }
+                        Text((balance.unit == "balance" ? L.balance : L.remaining) + " " + balance.formatted(L)).bold()
+                            .foregroundStyle(balance.tint)
                         Spacer(minLength: 2)
-                        if source.isAPI {
-                            Button { openMainApp(path: "api-quota/" + source.id) } label: {
-                                HStack(spacing: 4) {
-                                    Text(L.configureAPI)
-                                    Image(systemName: "arrow.up.right")
-                                }
-                            }.buttonStyle(.plain).foregroundStyle(islandAccent).fixedSize()
-                        } else if source.balance == nil {
-                            Text(L.noLocalQuota).foregroundStyle(.white.opacity(0.6))
-                        }
-                    }
-                    if let balance = source.balance {
-                        HStack(spacing: 6) {
-                            if source.manual { Text(L.manualQuota) }
-                            let low = balance.limit.map { balance.remaining / $0 <= 0.25 } ?? false
-                            Text(L.remaining + " " + balance.formatted(L)).bold()
-                                .foregroundStyle(balance.remaining > 0 && !low ? islandAccent : .orange)
-                            Spacer(minLength: 2)
-                            if let limit = balance.limit, balance.unit != "%" {
-                                Text(L.totalQuota + " " + limit.formatted(.number.precision(.fractionLength(0...6))))
-                                    .foregroundStyle(.white.opacity(0.65))
+                        if let limit = balance.limit, balance.unit != "%" {
+                            Text(L.totalQuota + " " + limit.formatted(.number.precision(.fractionLength(0...6))))
+                                .foregroundStyle(.white.opacity(0.65))
+                            if plan.apiTarget != nil, let percent = balance.remainingPercent {
+                                Text(percent).foregroundStyle(balance.tint)
                             }
-                        }.lineLimit(1).minimumScaleFactor(0.75)
-                        if let limit = balance.limit { QuotaBar(fraction: balance.remaining / limit) }
-                    }
+                        }
+                    }.lineLimit(1).minimumScaleFactor(0.75)
+                    if let limit = balance.limit { QuotaBar(fraction: balance.remaining / limit) }
                 }
             }
             .font(.system(size: 11)).monospacedDigit().foregroundColor(.white.opacity(0.86))
-            .padding(14).background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
         }
+    }
+}
+
+private struct QuotaCallersView: View {
+    let callers: [QuotaCaller]
+    var matched = true
+    @ObservedObject private var L = IslandStrings.shared
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(spacing: 6) {
+                if matched { Circle().fill(islandAccent).frame(width: 5, height: 5) }
+                Text(matched ? L.calling : L.unmatchedQuota).fixedSize()
+            }
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 6) {
+                ForEach(callers) { caller in
+                    HStack(spacing: 7) {
+                        Text(caller.name).fontWeight(.medium).foregroundStyle(.white)
+                        Text(caller.local ? L.taskActive : L.requestActive).fixedSize()
+                    }
+                    .lineLimit(1).minimumScaleFactor(0.85)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.68))
     }
 }
 
@@ -275,12 +305,7 @@ struct QuotaPanel: View {
     var body: some View {
         let selection = state.selection
         let checking = phase == .checking || (phase == .opening && state.quota.shouldRefresh())
-        let hasLimits = !selection.plans.isEmpty || selection.primary?.hasDetails == true
-        // Keep the primary guide and the next readable plan together above the fold.
-        let missing = selection.plans.isEmpty ? selection.others : selection.guides + selection.others
-        let inline = (selection.plans.isEmpty ? selection.guides : []) + missing.filter { $0.hasSubscription }
-        let folded = missing.filter { !$0.hasSubscription }
-        let heading = selection.primary == nil && selection.primaryGateway == nil ? L.viewGuide : L.otherTools
+        let hasLimits = !selection.plans.isEmpty
         let content = VStack(spacing: 8) {
             if checking || phase == .failed {
                 HStack(spacing: 8) {
@@ -297,67 +322,69 @@ struct QuotaPanel: View {
                 .frame(maxWidth: .infinity, minHeight: hasLimits ? 26 : 74)
                 .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
             }
-            if let tool = selection.primary {
-                if !tool.hasDetails {
-                    if !checking && !state.quota.loading { guide(tool, current: true) }
-                } else {
-                    plan(tool, current: selection.active)
+            ForEach(selection.plans) { plan in
+                VStack(alignment: .leading, spacing: 7) {
+                    QuotaView(plan: plan, loading: checking)
+                    if !plan.callers.isEmpty {
+                        Divider().opacity(0.65)
+                        QuotaCallersView(callers: plan.callers)
+                    }
+                    if let tool = plan.guide, !checking {
+                        guideRow(tool, showName: false)
+                    }
                 }
-            } else if let agent = selection.primaryGateway {
-                AgentDetailCard(agent: agent)
-            } else if phase == .ready && selection.routes.isEmpty && state.balances.isEmpty && state.quota.tools.isEmpty {
-                Text(L.noAgentsGuide)
-                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.75))
-                    .fixedSize(horizontal: false, vertical: true).padding(12)
+                .padding(.horizontal, 14).padding(.vertical, 11)
+                .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
             }
-            ForEach(selection.plans) { tool in
-                plan(tool, current: false)
+            if !selection.unmatched.isEmpty {
+                QuotaCallersView(callers: selection.unmatched, matched: false)
+                    .padding(.horizontal, 14).padding(.vertical, 5)
             }
-            ForEach(selection.routes) { agent in
-                AgentDetailCard(agent: agent)
+            if !selection.recent.isEmpty {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(L.recentCalls).fixedSize()
+                    Spacer(minLength: 6)
+                    Text(selection.recent.joined(separator: " · ")).multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                .padding(.horizontal, 14).padding(.vertical, 5)
             }
-            ForEach(state.balances.indices, id: \.self) { index in
-                balanceRow(state.balances[index])
-            }
-            if !checking && !state.quota.loading && (!inline.isEmpty || !folded.isEmpty) {
+            if !checking && !state.quota.loading && !selection.guides.isEmpty {
                 VStack(spacing: 0) {
-                    ForEach(inline) { guideRow($0) }
-                    if !folded.isEmpty {
-                        Button { showOthers.toggle() } label: {
-                            HStack {
-                                Text(heading + " · " + String(folded.count))
-                                Spacer()
-                                Image(systemName: showOthers ? "chevron.up" : "chevron.down")
-                            }
-                            .font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
-                            .frame(height: 31).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                        if showOthers {
-                            Text(L.quotaSyncNote)
-                                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.65))
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.bottom, 6)
-                            ForEach(folded) { guideRow($0) }
+                    Button { showOthers.toggle() } label: {
+                        HStack {
+                            Text(L.viewGuide + " · " + String(selection.guides.count))
+                            Spacer()
+                            Image(systemName: showOthers ? "chevron.up" : "chevron.down")
                         }
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
+                        .frame(height: 31).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    if showOthers {
+                        Text(L.quotaSyncNote)
+                            .font(.system(size: 11)).foregroundStyle(.white.opacity(0.65))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.bottom, 6)
+                        ForEach(selection.guides) { guideRow($0, showName: true) }
                     }
                 }
                 .padding(.horizontal, 14).padding(.vertical, 4)
                 .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+            } else if phase == .ready && !hasLimits && selection.guides.isEmpty {
+                Text(L.noAgentsGuide)
+                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.75))
+                    .fixedSize(horizontal: false, vertical: true).padding(12)
             }
         }
-        let maxHeight: CGFloat = selection.plans.isEmpty ? 236 : 388
+        let maxHeight: CGFloat = 456
         ViewThatFits(in: .vertical) {
             content.fixedSize(horizontal: false, vertical: true)
             ScrollView { content }.frame(height: maxHeight)
         }
         .frame(maxHeight: maxHeight, alignment: .top)
         .fixedSize(horizontal: false, vertical: true)
-        .id(selection.primary?.id ?? selection.primaryGateway?.toolID)
-        .onChange(of: selection.primary?.id ?? selection.primaryGateway?.toolID) { _ in
-            guideID = nil
-            showOthers = false
-        }
         .onChange(of: state.quota.checked) { stamp in
             if stamp > 0 { phase = .ready }
         }
@@ -373,62 +400,45 @@ struct QuotaPanel: View {
         }
     }
 
-    private func plan(_ tool: DeviceQuota.Tool, current: Bool) -> some View {
-        QuotaView(tool: tool, compact: false, current: current)
-    }
-
-    private func guide(_ tool: DeviceQuota.Tool, current: Bool) -> some View {
-        QuotaGuide(tool: tool, current: current) { phase = .checking }
-    }
-
-    private func guideRow(_ tool: DeviceQuota.Tool) -> some View {
+    private func guideRow(_ tool: DeviceQuota.Tool, showName: Bool) -> some View {
         VStack(spacing: 0) {
             Button { guideID = guideID == tool.id ? nil : tool.id } label: {
                 HStack(spacing: 6) {
-                    VStack(alignment: .leading, spacing: 3) {
+                    if showName {
                         Text(tool.name).fontWeight(.medium).foregroundStyle(.white)
-                        if tool.hasSubscription {
-                            Text(L.subscriptionTitle(tool.plan.label)).foregroundStyle(.white.opacity(0.7))
-                        }
-                    }.lineLimit(1).minimumScaleFactor(0.85)
-                    Spacer()
-                    if tool.canRefresh {
-                        Text(L.noLocalQuota).foregroundStyle(.white.opacity(0.6))
+                        Spacer()
                     }
                     Text(L.viewGuide).foregroundStyle(islandAccent)
                     Image(systemName: guideID == tool.id ? "chevron.up" : "chevron.down")
                         .font(.system(size: 10)).foregroundStyle(.white.opacity(0.65))
+                    if !showName { Spacer() }
                 }
-                .font(.system(size: 11)).frame(height: tool.hasSubscription ? 44 : 30).contentShape(Rectangle())
+                .font(.system(size: 11)).frame(height: showName ? 30 : 17).contentShape(Rectangle())
             }.buttonStyle(.plain)
             if guideID == tool.id {
-                guide(tool, current: false)
+                QuotaGuide(tool: tool) { phase = .checking }
             }
         }
     }
+}
 
-    private func balanceRow(_ row: IslandBalance) -> some View {
-        return VStack(spacing: 8) {
-            HStack {
-                Text(row.name).fontWeight(.semibold).lineLimit(1)
-                Spacer(minLength: 6)
-                Text(row.unit == "balance" ? L.balance : L.remaining)
-                    .foregroundStyle(.white.opacity(0.65))
-                Text(row.formatted(L))
-                    .fontWeight(.semibold).monospacedDigit().foregroundStyle(row.remaining > 0 ? islandAccent : .orange)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-            }
-            if let limit = row.limit {
-                QuotaBar(fraction: row.remaining / limit)
-            }
-        }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .font(.system(size: 12)).foregroundStyle(.white)
-        .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+extension IslandBalance {
+    var remainingPercent: String? {
+        guard let limit, remaining >= 0 else { return nil }
+        let ratio = remaining / limit
+        if remaining > 0 && ratio < 0.0001 { return "<0.01%" }
+        return ratio.formatted(.percent.precision(.fractionLength(0...2)))
     }
 }
 
 private extension IslandBalance {
+    var tint: Color {
+        if remaining <= 0 { return .red }
+        guard let limit else { return islandAccent }
+        let fraction = remaining / limit
+        return fraction <= 0.1 ? .red : fraction <= 0.25 ? .orange : islandAccent
+    }
+
     func formatted(_ strings: IslandStrings) -> String {
         let suffix = switch unit {
         case "tokens": "Token"
@@ -444,7 +454,6 @@ private extension IslandBalance {
 
 private struct QuotaGuide: View {
     let tool: DeviceQuota.Tool
-    let current: Bool
     let retry: () -> Void
     @ObservedObject private var L = IslandStrings.shared
     @State private var failed = false
@@ -487,27 +496,17 @@ private struct QuotaGuide: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 8) {
-                if current {
-                    Text(tool.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                        .lineLimit(1).minimumScaleFactor(0.85)
-                    Text(L.currentTool).foregroundStyle(islandAccent)
-                } else {
-                    Text(L.noLocalQuota).foregroundStyle(.white.opacity(0.65))
-                }
+                Text(tool.name).fontWeight(.medium).foregroundStyle(.white.opacity(0.75))
                 Spacer(minLength: 4)
                 action
             }
             .buttonStyle(.plain).foregroundStyle(islandAccent)
             .fontWeight(.medium)
-            if current && tool.hasSubscription {
-                Text(L.subscriptionTitle(tool.plan.label)).foregroundStyle(.white.opacity(0.7))
-            }
             Text(L.quotaGuide(tool.id, issue: tool.plan.issue)).fixedSize(horizontal: false, vertical: true).lineSpacing(3)
             if failed { Text(L.retryFailed).foregroundStyle(.orange) }
         }
         .font(.system(size: 11)).foregroundStyle(.white.opacity(0.86))
-        .padding(.horizontal, current ? 14 : 0).padding(.vertical, current ? 12 : 8)
-        .background(Color.white.opacity(current ? 0.055 : 0), in: RoundedRectangle(cornerRadius: 12))
+        .padding(.vertical, 8)
     }
 }
 

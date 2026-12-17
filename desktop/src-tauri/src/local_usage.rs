@@ -490,6 +490,12 @@ impl History {
                     }
                 }
             }
+            if *source == "codex" && root.ends_with("sessions") {
+                crate::local_calls::watch_codex(self.paths.iter().filter_map(|(key, path)| {
+                    path.starts_with(root)
+                        .then_some((self.files.get(key)?.modified?, path))
+                }));
+            }
         }
         if !found.contains("codex") {
             warnings.insert("codex_missing");

@@ -1,16 +1,36 @@
 # TokenTier
 
-TokenTier 是一款桌面端 AI 智能体用量与额度看板。你可以查看今天各模型消耗的 Token、订阅还剩多少、哪个项目的成本最高，并从图表追溯到具体会话。
+TokenTier 在本机汇总 AI 智能体的 Token 用量、订阅额度和 API 费用。你可以查看哪些智能体正在共用一份额度，也可以从用量高峰追溯到具体项目和会话。
 
-[最新版本 v1.2.1](https://github.com/Dreamfutura-Stephen/TokenTier/releases/tag/v1.2.1) · [更新说明](VERSION_1.2.1.md) · [媒体用量接入](docs/media-billing.md) · [MIT 许可证](LICENSE)
+[最新版本 v1.2.2](https://github.com/Dreamfutura-Stephen/TokenTier/releases/tag/v1.2.2) · [核心功能图解](docs/features.md) · [从源码运行](#从源码运行) · [更新说明](VERSION_1.2.2.md) · [MIT 许可证](LICENSE)
 
-## 从哪里开始
+![用量看板，按小时展示四个模型的 Token 用量、近六个月热力图与模型占比](docs/images/dashboard.png)
 
-- **看板** 默认按小时显示今天的用量。悬停在堆叠柱上查看各模型明细，切到「额度」查看支持的订阅窗口、重置时间和 API 余额。
-- **数据洞察** 按模型、供应商、智能体和项目分析用量，对比订阅套餐折算费用、API 调用费用和等效价格。额度分析按周期展示剩余额度与耗尽预测。也可以在本机整理报表数据和提示词，检查后交给自己选择的智能体。
-- **日志** 按项目和会话查看本机可读取的对话内容与调用记录。
-- **智能体配置** 默认显示已检测到的智能体。需要使用自有 API 时，先在「供应商配置」保存渠道，再回到对应智能体选择供应商或查看手动接入说明。
-- **桌面快捷入口** 在 macOS 顶部浮岛或 Windows 托盘查看智能体当前的套餐和额度，切到「用量」查看分模型趋势与热力图。API 渠道支持手动记录余额或额度，记录保存在本机，不会自动扣减。
+看板默认按小时展示今天的用量。把鼠标移到柱子上即可查看每个模型的消耗，切换到「项目」可以找出用量最高的项目。
+
+## 哪些智能体正在使用这份额度？
+
+在 macOS 打开顶部浮岛，在 Windows 点击托盘图标。每份订阅或 API 渠道下方都会列出正在使用它的智能体。下图中，Claude Code 和 Cursor 共用一个 API 渠道，Codex 使用 ChatGPT Pro 订阅。
+
+| macOS 顶部浮岛 | Windows 托盘面板 |
+| :---: | :---: |
+| ![macOS 浮岛上的 DeepSeek API 余额、ChatGPT Pro 周额度及对应智能体](docs/images/macos-island.png) | ![Windows 托盘面板中的 Anthropic API 余额、订阅重置时间和当前调用](docs/images/windows-tray.png) |
+
+「请求中」表示网关请求仍在进行，「任务中」表示本机检测到尚未结束的任务。仅打开应用不会计入正在调用。切到「用量」可查看分模型趋势和热力图。
+
+## 核心功能
+
+| [订阅额度与 API 余额](docs/features.md#剩余额度) | [额度耗尽预测](docs/features.md#额度预测) |
+| --- | --- |
+| ![按账号查看订阅周期和 API 余额](docs/images/quotas.png) | ![对比多份订阅的剩余趋势和预计耗尽时间](docs/images/forecast.png) |
+| 分开查看 5 小时、每周等周期的剩余比例、重置时间和各 API 渠道的余额。 | 对照消耗速度和下次重置时间，判断哪份额度可能提前用完。 |
+| **[订阅与 API 成本](docs/features.md#成本分析)** | **[项目与会话日志](docs/features.md#项目与会话)** |
+| ![套餐折算成本与 API 调用费用对比](docs/images/costs.png) | ![按项目展开会话，查看模型、费用和 Token 构成](docs/images/projects.png) |
+| 按所选日期折算订阅月费，单列 API 调用费用，并与相同用量的 API 等效价格比较。 | 展开项目查看各次会话，定位一条调用对应的消息、模型和费用。 |
+
+[查看智能体配置](docs/features.md#智能体配置) · [查看数据洞察与 AI 报告说明](docs/features.md#数据洞察) · [接入图像、视频和音频用量](docs/media-billing.md)
+
+> 截图使用虚构的演示数据。Windows 托盘图展示的是面板预览。当前版本提供源码。
 
 ## 数据范围与隐私
 

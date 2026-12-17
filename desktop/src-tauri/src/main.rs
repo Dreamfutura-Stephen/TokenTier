@@ -12,8 +12,10 @@ mod billing_config;
 mod channel_balance;
 mod gateway_listener;
 mod gateway_response;
+mod island_calls;
 mod island_plans;
 mod island_quota;
+mod local_calls;
 mod local_channels;
 mod local_usage;
 mod media_usage;
@@ -266,6 +268,8 @@ struct IslandSystemSnapshot {
 #[serde(rename_all = "camelCase")]
 struct IslandAgentSnapshot {
     id: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    channel_id: Option<usize>,
     agent_type: String,
     name: String,
     short_name: String,
@@ -291,6 +295,9 @@ struct IslandSnapshot {
     cmd: &'static str,
     system: IslandSystemSnapshot,
     active_agent_ids: Vec<&'static str>,
+    recent_local_ids: Vec<&'static str>,
+    local_calls: Vec<&'static str>,
+    gateway_calls: Vec<island_calls::GatewayCall>,
     agents: Vec<IslandAgentSnapshot>,
     quota: island_quota::Quota,
     agent_plans: Vec<island_plans::Plan>,
@@ -364,6 +371,9 @@ fn format_island_duration(secs: u64) -> String {
 }
 
 fn island_short_name(agent: &Agent) -> String {
+    if let Some((_, name)) = agent_channels::MANUAL_CLIENTS.iter().find(|(id, _)| *id == agent.agent_type) {
+        return name.to_string();
+    }
     match agent.agent_type.as_str() {
         "cursor" => "Cursor".to_string(),
         "windsurf" => "Windsurf".to_string(),
@@ -372,6 +382,8 @@ fn island_short_name(agent: &Agent) -> String {
         "claudecode" => "ClaudeCode".to_string(),
         "claudecode_desktop" => "ClaudeCode Desktop".to_string(),
         "vscode" => "Visual Studio Code".to_string(),
+        "opencode" => "OpenCode".to_string(),
+        "openclaw" => "OpenClaw".to_string(),
         "hermes_agent" => "Hermes Agent".to_string(),
         "hermes_desktop" => "Hermes Desktop".to_string(),
         _ if !agent.name.trim().is_empty() => agent.name.clone(),
@@ -403,26 +415,34 @@ fn quota_unit_for(agent: &Agent) -> String {
 }
 
 fn build_island_snapshot_from(
-    channels: &Arc<Mutex<Vec<Channel>>>,
-    agents: &Arc<Mutex<Vec<Agent>>>,
+    state: &AppState,
+    system: &mut Option<(Instant, SystemStats)>,
     quota: island_quota::Quota,
     api_quotas: &island_plans::ApiQuotas,
     usage: Option<local_usage::IslandUsage>,
     active_at: std::collections::BTreeMap<&'static str, u64>,
 ) -> Result<IslandSnapshot, String> {
-    let system_stats = get_system_stats_internal().map_err(|e| e.to_string())?;
+    // Rapid start/finish events must not spawn new system probes for every request.
+    let system_stats = match system {
+        Some((at, stats)) if at.elapsed() < Duration::from_secs(5) => stats,
+        _ => &mut system.insert((Instant::now(), get_system_stats_internal().map_err(|e| e.to_string())?)).1,
+    };
     let now = unix_timestamp();
-    let agent_list = agents.lock().map_err(|e| e.to_string())?.clone();
-    let (active, agent_plans, balances) = {
-        let list = channels.lock().map_err(|e| e.to_string())?;
+    let agent_list = state.agents.lock().map_err(|e| e.to_string())?.clone();
+    let (active, agent_plans, balances, channel_ids) = {
+        let list = state.channels.lock().map_err(|e| e.to_string())?;
         let active = list.iter().any(|channel| channel.status == "ACTIVE");
         let (plans, balances) = api_quotas.rows(&list, &agent_list, &quota, now);
-        (active, plans, balances)
+        let ids: Vec<_> = agent_list.iter().map(|agent| billing_config::for_agent(agent, &list).channel_id).collect();
+        (active, plans, balances, ids)
     };
     let network_ok = active || agent_list.iter().any(|agent| agent.gateway_ok);
 
     Ok(IslandSnapshot {
         cmd: "update_data",
+        recent_local_ids: island_active_ids(&[], active_at.clone(), now),
+        local_calls: local_calls::current(),
+        gateway_calls: state.gateway_calls.snapshot(now),
         active_agent_ids: island_active_ids(&agent_list, active_at, now),
         quota,
         agent_plans,
@@ -435,7 +455,8 @@ fn build_island_snapshot_from(
         },
         agents: agent_list
             .into_iter()
-            .map(|agent| {
+            .zip(channel_ids)
+            .map(|(agent, channel_id)| {
                 let status = if !agent.is_enabled {
                     "Offline".to_string()
                 } else if agent.status.trim().is_empty() {
@@ -456,6 +477,7 @@ fn build_island_snapshot_from(
 
                 IslandAgentSnapshot {
                     id: agent.id,
+                    channel_id,
                     name: island_display_name(&agent),
                     short_name: island_short_name(&agent),
                     status,
@@ -793,6 +815,7 @@ fn default_source_type() -> String {
 
 #[cfg_attr(test, derive(Default))]
 pub struct AppState {
+    gateway_calls: Arc<island_calls::GatewayCalls>,
     pub channels: Arc<Mutex<Vec<Channel>>>,
     pub open_models: Arc<Mutex<Vec<OpenModel>>>,
     pub tokens: Arc<Mutex<Vec<Token>>>,
@@ -2656,13 +2679,20 @@ fn strip_client_metadata(body: &mut serde_json::Value) {
     }
 }
 
+struct Forwarded {
+    upstream: gateway_response::UpstreamBody,
+    activity: Option<island_calls::InFlight>,
+}
+
 async fn forward_agent_request(
     agent: Agent,
+    calls: Arc<island_calls::GatewayCalls>,
+    channel_id: Option<usize>,
     upstream_path: String,
     mut body: serde_json::Value,
     session_token: String,
     outbound_proxy: Option<String>,
-) -> Result<(StatusCode, gateway_response::UpstreamBody), String> {
+) -> Result<(StatusCode, Forwarded), String> {
     if agent.base_url.trim().is_empty() {
         return Err(format!("Agent {} is missing base URL", agent.name));
     }
@@ -2717,12 +2747,13 @@ async fn forward_agent_request(
         request_builder = request_builder.bearer_auth(auth_token);
     }
 
+    let activity = calls.begin(&agent, channel_id);
     let response = request_builder
         .send()
         .await
         .map_err(|error| format!("Failed to reach upstream agent {}: {}", agent.name, error))?;
     let status = response.status();
-    Ok((status, gateway_response::UpstreamBody::read(response).await))
+    Ok((status, Forwarded { upstream: gateway_response::UpstreamBody::read(response).await, activity }))
 }
 
 #[cfg(test)]
@@ -2801,7 +2832,10 @@ mod agent_config_tests {
             ("claude", now - 30),
             ("codex", now - 180),
             ("minimax", now - 300),
+            ("workbuddy", now + 1_000),
         ]);
+        assert_eq!(island_active_ids(&[], local.clone(), now), ["claude", "codex", "minimax"]);
+        assert_eq!(island_active_ids(&[], local.clone(), now + 121), ["claude"]);
         let mut agents = Vec::new();
         for (kind, at) in [
             ("codex_desktop", now - 5),
@@ -2831,6 +2865,79 @@ mod agent_config_tests {
         assert!(stored.get("lastSuccessAt").is_none());
         let restored: Agent = serde_json::from_value(stored).unwrap();
         assert!(island_active_ids(&[restored], Default::default(), now).is_empty());
+    }
+
+    #[test]
+    fn island_gateway_calls_keep_concurrent_routes_distinct_and_expire_successes() {
+        let calls = Arc::new(island_calls::GatewayCalls::default());
+        let now = 1_800_000_000;
+        let mut agent = test_agent("codex_desktop");
+        agent.status = "Running".into();
+        assert!(calls.snapshot(now).is_empty());
+        let first = calls.begin(&agent, Some(42)).unwrap();
+        let pending = calls.begin(&agent, Some(42)).unwrap();
+        let other = calls.begin(&agent, Some(43)).unwrap();
+        assert_eq!(calls.snapshot(now).len(), 2);
+        drop(other);
+        first.succeeded(now);
+        assert_eq!(json!(calls.snapshot(now)), json!([
+            {"id":"codex","name":"Codex Desktop","channelId":42,"calling":true}
+        ]));
+        drop(pending);
+        assert_eq!(json!(calls.snapshot(now+300)), json!([
+            {"id":"codex","name":"Codex Desktop","channelId":42,"calling":false}
+        ]));
+        assert!(calls.snapshot(now+301).is_empty());
+        let unknown = calls.begin(&test_agent("workbuddy"), None).unwrap();
+        assert_eq!(json!(calls.snapshot(now)), json!([
+            {"id":"workbuddy","name":"WorkBuddy","calling":true}
+        ]));
+        drop(unknown);
+        assert!(calls.snapshot(now).is_empty());
+        assert!(calls.begin(&test_agent("private-key"), None).is_none());
+    }
+
+    #[tokio::test]
+    async fn island_gateway_activity_follows_the_stream_until_cancellation_or_completion() {
+        use warp::hyper::Body;
+        let (senders, mut streams) = tokio::sync::mpsc::unbounded_channel();
+        let upstream = warp::post().map(move || {
+            let (sender, body) = Body::channel();
+            senders.send(sender).unwrap();
+            Response::builder().header("content-type", "text/event-stream").body(body).unwrap()
+        });
+        let (addr, server) = warp::serve(upstream).bind_ephemeral(([127, 0, 0, 1], 0));
+        let task = tokio::spawn(server);
+        let state = AppState::default();
+        let mut agent = test_agent("codex");
+        agent.base_url = format!("http://{addr}");
+        state.channels.lock().unwrap().push(serde_json::from_value(json!({
+            "id": 21, "name": agent.provider, "vendorType":"OpenAI", "models":[], "weight":1,
+            "status":"ACTIVE", "apiKey":agent.api_key, "baseUrl":agent.base_url, "agentTypes":["codex"]
+        })).unwrap());
+        state.agents.lock().unwrap().push(agent);
+        let route = gateway_route(&state);
+        let calls = &state.gateway_calls;
+        for cancel in [true, false] {
+            let response = warp::test::request().method("POST").path("/v1/codex/responses")
+                .json(&json!({"stream":true})).filter(&route).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let sender = streams.recv().await.unwrap();
+            assert_eq!(json!(calls.snapshot(unix_timestamp())), json!([
+                {"id":"codex","name":"Codex","channelId":21,"calling":true}
+            ]));
+            calls.changed.notified().await;
+            if cancel {
+                drop(response);
+                tokio::time::timeout(Duration::from_secs(2), calls.changed.notified()).await.unwrap();
+                assert!(calls.snapshot(unix_timestamp()).is_empty());
+            } else {
+                drop(sender);
+                warp::hyper::body::to_bytes(response.into_body()).await.unwrap();
+                assert_eq!(json!(calls.snapshot(unix_timestamp()))[0]["calling"], false);
+            }
+        }
+        task.abort();
     }
 
     #[test]
@@ -3234,6 +3341,7 @@ fn desktop_builder() -> tauri::Builder<tauri::Wry> {
 }
 
 fn gateway_route(initial_state: &AppState) -> gateway_listener::Route {
+    let gateway_calls = initial_state.gateway_calls.clone();
     let channels_state = initial_state.channels.clone();
     let proxy_agents = initial_state.agents.clone();
     let proxy_agent_strategies = initial_state.agent_strategies.clone();
@@ -3249,6 +3357,7 @@ fn gateway_route(initial_state: &AppState) -> gateway_listener::Route {
         .and(warp::path::tail())
         .and(request)
         .and_then(move |tail: warp::path::Tail, request: Option<serde_json::Value>| {
+            let calls = gateway_calls.clone();
             let agents = proxy_agents.clone();
             let channels = channels_state.clone();
             let strategies = proxy_agent_strategies.clone();
@@ -3334,9 +3443,11 @@ fn gateway_route(initial_state: &AppState) -> gateway_listener::Route {
                         let path = upstream_path.clone();
                         let token = session_token.clone();
                         let proxy = outbound_proxy.clone();
+                        let calls = calls.clone();
+                        let channel_id = billing[&agent.id].channel_id;
                         set.spawn(async move {
                             let started = Instant::now();
-                            let result = forward_agent_request(agent, path, request_body, token, proxy).await;
+                            let result = forward_agent_request(agent, calls, channel_id, path, request_body, token, proxy).await;
                             (index, result, started)
                         });
                     }
@@ -3370,8 +3481,11 @@ fn gateway_route(initial_state: &AppState) -> gateway_listener::Route {
                     let mut last_response = None;
                     for (index, agent) in candidate_agents.iter().cloned().enumerate() {
                         let started = Instant::now();
+                        let channel_id = billing[&agent.id].channel_id;
                         match forward_agent_request(
                             agent,
+                            calls.clone(),
+                            channel_id,
                             upstream_path.clone(),
                             body.clone(),
                             session_token.clone(),
@@ -3393,7 +3507,7 @@ fn gateway_route(initial_state: &AppState) -> gateway_listener::Route {
                 };
 
                 match selected_response {
-                    Ok((index, status, upstream, started)) => {
+                    Ok((index, status, Forwarded { upstream, activity }, started)) => {
                         // Multiple models may share an agent. Preserve the exact route that won.
                         let selected = candidate_agents.swap_remove(index);
                         let selected_agent_id = selected.id;
@@ -3403,6 +3517,9 @@ fn gateway_route(initial_state: &AppState) -> gateway_listener::Route {
                             body = json!({ "model": body["model"] });
                         }
                         let response = upstream.relay(status, move |resp_json, status| {
+                            if let Some(call) = activity {
+                                if status.is_success() { call.succeeded(unix_timestamp()); }
+                            }
                             // ── Update agent runtime stats ──
                             let model = logged_model(resp_json.as_ref(), &body, Some(&selected));
                             let (usage, media) = if media_usage::is_media_model(&model) {
@@ -3504,6 +3621,7 @@ async fn main() {
     let outbound_proxy_state: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
 
     let initial_state = AppState {
+        gateway_calls: Default::default(),
         channels: channels_state.clone(),
         open_models: open_models_state.clone(),
         tokens: tokens_state.clone(),
@@ -3656,8 +3774,6 @@ async fn main() {
             });
 
             let mut usage_rx = local_usage::island_updates(app_handle.clone());
-            let island_channels = app.state::<AppState>().channels.clone();
-            let island_agents = app.state::<AppState>().agents.clone();
             tauri::async_runtime::spawn(async move {
                 #[cfg(not(windows))]
                 tokio::time::sleep(Duration::from_secs(1)).await;
@@ -3676,6 +3792,8 @@ async fn main() {
                 // The faster system counters need only a small update in between.
                 let mut retry = true;
                 let api_quotas = app_handle.state::<island_plans::ApiQuotas>();
+                let state = app_handle.state::<AppState>();
+                let mut system = None;
                 loop {
                     #[cfg(windows)]
                     {
@@ -3693,8 +3811,8 @@ async fn main() {
                         (usage, current.active_at.clone())
                     };
                     let result = build_island_snapshot_from(
-                        &island_channels,
-                        &island_agents,
+                        &state,
+                        &mut system,
                         quota_rx.borrow_and_update().clone(),
                         &api_quotas,
                         usage,
@@ -3706,6 +3824,10 @@ async fn main() {
                         eprintln!("[RUST] Failed to push island data: {}", e);
                     }
                     tokio::select! {
+                        _ = local_calls::CHANGED.notified() => {},
+                        _ = state.gateway_calls.changed.notified() => {
+                            tokio::time::sleep(Duration::from_millis(80)).await;
+                        },
                         _ = api_quotas.changed.notified() => {},
                         result = quota_rx.changed() => if result.is_err() { break },
                         _ = async {
