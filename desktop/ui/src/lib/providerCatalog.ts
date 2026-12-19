@@ -159,6 +159,7 @@ function isOpenAIPlaceholder(channel: Channel) {
     && !channel.baseUrl && !channel.apiKey && !channel.providerId && !channel.isCustom
 }
 
+// Preserve old configurations. Explicitly unlinked new providers stay unlinked on downgrade.
 export function initialChannel(existing?: Channel) {
   if (existing && (!isOpenAIPlaceholder(existing) || existing.agentTypes?.length)) return existing
   return { ...existing, agentTypes: [], explicitAgentSelection: true }
@@ -175,8 +176,7 @@ export function presetForChannel(channel: Channel) {
   ))
 }
 
-// Native agent synchronization still keys a provider by channel name. Avoid aliasing
-// an existing custom route when a provider of the same name is added to the presets.
+// Keep names distinct when an official preset shares a custom provider’s name.
 export function channelName(provider: ProviderPreset, channels: Channel[]) {
   const names = new Set(channels.map(ch => ch.name))
   let name = provider.name
@@ -194,7 +194,7 @@ export function matchesProvider(p: ProviderPreset, search: string, description: 
   return [p.name, p.desc, description, p.aliases, p.baseUrl, ...p.models].some(value => value?.toLowerCase().includes(query))
 }
 
-// Preserve the order of saved models. The first ID is the agent default.
+// Keep saved model order stable across catalog updates.
 export function initialModels(p: ProviderPreset, existing?: Channel) {
   return [...new Set(existing ? existing.models : p.isCustom ? p.models : p.models.slice(0, 1))]
 }

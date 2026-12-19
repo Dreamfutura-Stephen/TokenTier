@@ -2,8 +2,8 @@ import type { Filter } from '../lib/billingFilter'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
-export type NavPage = 'workbench' | 'agents' | 'gateway' | 'stats' | 'logs' | 'settings' | 'terminal'
-export type SettingsSection = 'general' | 'appearance' | 'shortcuts' | 'agents-config' | 'network' | 'notifications' | 'about'
+export type NavPage = 'workbench' | 'sources' | 'agents' | 'providers' | 'stats' | 'logs' | 'settings' | 'terminal'
+export type SettingsSection = 'general' | 'appearance' | 'shortcuts' | 'agents-config' | 'notifications' | 'about'
 export type Theme = 'dark' | 'light' | 'system'
 export type Lang = 'zh' | 'en' | 'zh-tw' | 'ja' | 'ko' | 'es' | 'fr'
 

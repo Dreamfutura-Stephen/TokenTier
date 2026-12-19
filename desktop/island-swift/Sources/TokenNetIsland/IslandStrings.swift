@@ -27,8 +27,10 @@ final class IslandStrings: ObservableObject {
 
     // MARK: - Strings
 
-    var connected:    String { s(zh: "已连接",    en: "Connected",    ja: "接続中") }
-    var offline:      String { s(zh: "离线",      en: "Offline",      ja: "オフライン") }
+    var quotaDisabled: String { s(zh: "未开启额度查询", en: "Quota checks are off", ja: "残り枠の確認はオフです") }
+    var usageDisabled: String { s(zh: "未开启用量统计", en: "Usage tracking is off", ja: "使用量の集計はオフです") }
+    var manageSources: String { s(zh: "管理数据来源", en: "Manage data sources", ja: "データソースを管理") }
+    var dashboard:    String { s(zh: "打开看板", en: "Open dashboard", ja: "ダッシュボードを開く") }
     var settings:     String { s(zh: "设置",      en: "Settings",     ja: "設定") }
     var brandName:    String { "tokentier" }
     var updated: String { s(zh: "更新于", en: "Updated", ja: "更新") }
@@ -45,7 +47,6 @@ final class IslandStrings: ObservableObject {
     var calling: String { s(zh: "正在调用", en: "Active agents", ja: "呼び出し中") }
     var unmatchedQuota: String { s(zh: "未匹配额度", en: "Quota unknown", ja: "利用枠が不明") }
     var taskActive: String { s(zh: "任务中", en: "Task in progress", ja: "タスク実行中") }
-    var requestActive: String { s(zh: "请求中", en: "Request in progress", ja: "リクエスト中") }
     var recentCalls: String { s(zh: "近 5 分钟", en: "Last 5 minutes", ja: "過去5分間") }
     var openTool: String { s(zh: "打开应用", en: "Open app", ja: "アプリを開く") }
     var openUsage: String { s(zh: "查看用量", en: "View usage", ja: "使用量を見る") }
@@ -113,7 +114,6 @@ final class IslandStrings: ObservableObject {
                      ja: "ログインしてアカウントやプランを確認してください。API の場合は提供元の請求画面を確認してください。")
         }
     }
-    var gateway: String { s(zh: "网关", en: "Gateway", ja: "ゲートウェイ") }
     var remaining:    String { s(zh: "剩",        en: "Left",         ja: "残り") }
     var dayUnit: String { s(zh: " 天", en: "d", ja: "日") }
     var hourUnit: String { s(zh: " 小时", en: "h", ja: "時間") }

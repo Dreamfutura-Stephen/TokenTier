@@ -1,9 +1,16 @@
+import type { ApiDeductions } from '../../lib/billing'
 import type { BillingConfig } from '../../lib/billingTypes'
 import type { LocalChannels, QuotaIssue } from '../../lib/localChannels'
 import { quotaRows } from '../../lib/quota.ts'
 import { appendReadings, quotaForecast, subscriptionReadings, type History, type Point } from '../../lib/quotaHistory.ts'
 import { localUsageAgents } from '../../lib/usageMetrics.ts'
 import type { Channel } from '../../stores/gatewayStore'
+
+export function cycle(minutes: number, zh: boolean) {
+  if (minutes === 10080) return zh ? '每周' : 'Weekly'
+  if (minutes === 1440) return zh ? '每天' : 'Daily'
+  return minutes % 60 ? minutes + (zh ? ' 分钟' : ' min') : minutes / 60 + (zh ? ' 小时' : ' h')
+}
 
 type Row = {
   id: string
@@ -24,7 +31,7 @@ type Row = {
 }
 
 export function quotaData(snapshot: LocalChannels | undefined, history: History, now: number,
-  channels: Channel[], config: BillingConfig, prefixes: Map<Channel, string | null>) {
+  channels: Channel[], config: BillingConfig, prefixes: Map<Channel, string | null>, deductions?: ApiDeductions) {
   const readings = subscriptionReadings(snapshot, now)
   const merged = appendReadings(history, readings, now)
   const live = new Map(readings.map(item => [item.id, item.point]))
@@ -78,11 +85,11 @@ export function quotaData(snapshot: LocalChannels | undefined, history: History,
 
   // Use the dashboard's billing associations. A configured expiry is not a rolling reset.
   const others: Row[] = []
-  for (const item of quotaRows(undefined, channels, [], config, now)) {
+  for (const item of quotaRows(undefined, channels, [], config, now, deductions)) {
     const { channel, quota, name } = item
     const subscription = item.mode === 'subscription'
     const prefix = channel && prefixes.get(channel)
-    const balances = prefix ? Object.keys(merged).filter(id => id.startsWith(prefix)) : []
+    const balances = prefix && !item.manualUnit ? Object.keys(merged).filter(id => id.startsWith(prefix)) : []
     const expires = Date.parse(channel?.expiresAt ?? '') / 1000 || undefined
     for (const id of balances) {
       const points = merged[id]
@@ -98,9 +105,23 @@ export function quotaData(snapshot: LocalChannels | undefined, history: History,
     const target = subscription ? rows : others
     const plan = [item.detail, channel?.planLabel].filter((part, i, list) => part && list.indexOf(part) === i).join(' · ')
     target.push({ id: item.id, name, plan, subscription, points: [], expires,
-      unit: quota?.unit === 'balance' && channel?.currency || quota?.unit || '',
+      unit: item.manualUnit || (quota?.unit === 'balance' && channel?.currency) || quota?.unit || '',
       current: quota?.remaining, percent: quota?.percent,
-      status: quota?.expired ? 'expired' : quota?.remaining == null ? 'missing' : 'channel' })
+      status: quota?.expired ? 'expired' : quota?.remaining == null ? 'missing' : item.manualUnit ? 'manual' : 'channel' })
   }
   return { rows: [...rows, ...others], unavailable }
+}
+
+// A measured source can report multiple simultaneous windows. A label alone
+// cannot identify an account, especially for manually configured subscriptions.
+export function groupSubscriptions(rows: Row[]) {
+  const groups = new Map<string, Row[]>()
+  for (const row of rows) {
+    if (!row.subscription) continue
+    const key = row.minutes ? row.id.replace(/:\d+$/, '') : row.id
+    const group = groups.get(key)
+    if (group) group.push(row)
+    else groups.set(key, [row])
+  }
+  return [...groups.values()]
 }

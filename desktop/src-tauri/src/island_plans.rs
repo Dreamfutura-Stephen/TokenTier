@@ -241,6 +241,7 @@ impl ApiQuotas {
         state: &AppState,
         current: &watch::Receiver<Quota>,
     ) -> Result<Plan, &'static str> {
+        if !crate::local_usage::sources::quota_allowed() { return Err("permission"); }
         let mut quota = current.borrow().clone();
         if target.starts_with("local/") {
             quota.routes = crate::local_channels::detect();
@@ -378,7 +379,16 @@ mod tests {
             "models":["test"],"weight":1, "balance":2.05,"currency":"USD"
         })).unwrap();
         let mut agents = vec![];
-        crate::agent_channels::sync_channels(&mut agents, std::slice::from_ref(&ch));
+        for kind in &ch.agent_types {
+            agents.push(crate::Agent {
+                agent_type: kind.clone(),
+                is_enabled: true,
+                provider: ch.name.clone(),
+                base_url: ch.base_url.clone(),
+                api_key: ch.api_key.clone(),
+                ..Default::default()
+            });
+        }
         let path = temporary("shared");
         let store = ApiQuotas::load(path.clone());
         let quota = Quota::default();

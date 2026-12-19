@@ -195,6 +195,7 @@ fn claude(settings: &Path, global: &Path) -> Option<LocalChannel> {
 }
 
 pub fn detect() -> Vec<LocalChannel> {
+    if !crate::local_usage::sources::quota_allowed() { return Vec::new(); }
     let Ok(home) = crate::home_dir_path() else {
         return Vec::new();
     };

@@ -50,6 +50,12 @@ export function resolveBilling(log: RequestLog, config: BillingConfig): Resoluti
 
   // Multiple matching bindings to the same account are harmless. Never break ties by array order.
   const ids = exact.size ? exact : log.billingAccountId ? new Set([log.billingAccountId]) : ranges
+  // Older local records can identify the configured channel without an account ID.
+  if (!ids.size && log.channelId != null && (detected === 'api' || detected === 'unknown')) {
+    for (const account of config.accounts) {
+      if (account.mode === 'api' && account.channelId === log.channelId) ids.add(account.id)
+    }
+  }
   if (!ids.size) return { mode: detected }
   const account = config.accounts.find(item => ids.has(item.id))
   if (ids.size !== 1 || !account) return { mode: 'unknown', conflict: true }
@@ -57,7 +63,7 @@ export function resolveBilling(log: RequestLog, config: BillingConfig): Resoluti
   return { mode: account.mode, account, rule: effectiveRule(account, log.timestampSecs), manualDebit }
 }
 
-function effectiveRule(account: Account, timestamp: number) {
+export function effectiveRule(account: Account, timestamp: number) {
   if (account.mode !== 'api') return
   let rule: Rule | undefined
   for (const candidate of account.rules) {
@@ -102,6 +108,7 @@ function format([n, d]: Fraction, digits: number): string {
 export function isValidRule(rule: Rule): boolean {
   if (!Number.isSafeInteger(rule.from) || rule.from < 0 || !currencyCode.test(rule.currency)
     || !rule.unit?.trim() || !positive(rule.paid) || !positive(rule.credited)) return false
+  if (rule.multiplier !== undefined && !positive(rule.multiplier)) return false
   if (rule.kind === 'debit') return true
   if (rule.kind === 'tokens') return /^\d+$/.test(rule.packSize) && positive(rule.packSize)
   if (rule.kind !== 'model' || !rule.prices?.length) return false
@@ -115,9 +122,23 @@ export function isValidRule(rule: Rule): boolean {
   return true
 }
 
+function applyMultiplier([n, d]: Fraction, rule: Rule): Fraction {
+  const [factor, scale] = decimal(rule.multiplier ?? '1')!
+  return [n * factor, d * scale]
+}
+
+// Display in the account's payment currency. Totals still use unrounded fractions.
+export function effectiveUnitPrice(price: string, rule: Rule): string {
+  const units = decimal(price)
+  if (!units || !positive(rule.paid) || !positive(rule.credited) || !positive(rule.multiplier ?? '1')) return '—'
+  const cost = convert(applyMultiplier(units, rule), rule)
+  const value = format(cost, 10).replace(/\.?0+$/, '')
+  return cost[0] > 0n && value === '0' ? '<0.0000000001' : value
+}
+
 function tokenUnits(log: RequestLog, rule: Rule): Fraction | null {
   if (log.usageAvailable === false || !Number.isSafeInteger(log.totalTokens) || log.totalTokens < 0) return null
-  if (rule.kind === 'tokens') return [BigInt(log.totalTokens), BigInt(rule.packSize)]
+  if (rule.kind === 'tokens') return applyMultiplier([BigInt(log.totalTokens), BigInt(rule.packSize)], rule)
   if (rule.kind !== 'model') return null
 
   const price = rule.prices.find(row => row.model.trim().toLowerCase() === log.model.toLowerCase())
@@ -127,7 +148,8 @@ function tokenUnits(log: RequestLog, rule: Rule): Fraction | null {
     log.promptTokens, log.completionTokens, log.cacheReadTokens,
     log.cacheWriteTokens ?? (log.agentType === 'codex' ? 0 : null),
   ]
-  return tokenCost(counters, [price.input, price.output, price.read, price.write], log.totalTokens)
+  const cost = tokenCost(counters, [price.input, price.output, price.read, price.write], log.totalTokens)
+  return cost && applyMultiplier(cost, rule)
 }
 
 function tokenCost(counters: (number | null | undefined)[], prices: (string | undefined)[], total: number): Fraction | null {
@@ -279,4 +301,69 @@ export function summarizeBilling(logs: RequestLog[], config: BillingConfig & { c
     apiCostAmounts: amountsFor(combined(sums, apiFallback), true), apiCostCount: billed + converted + estimated + apiFallbackCount, apiFallbackCount,
     actualAmounts: amountsFor(actuals), actualCount: billed + converted,
   }
+}
+
+export type ApiDeduction = { remaining: number; spent: number; counted: number; skipped: number }
+export type ApiDeductions = Map<string, ApiDeduction>
+
+function quotaCharge(log: RequestLog, unit: string, rule: Rule | undefined, manual?: Assignment): Fraction | null {
+  if (unit === 'requests') return [1n, 1n]
+  if (unit === 'tokens') return log.usageAvailable !== false && Number.isSafeInteger(log.totalTokens) && log.totalTokens >= 0
+    ? [BigInt(log.totalTokens), 1n] : null
+
+  const matches = (name?: string) => unit === 'credits' ? /^(credits?|points?|积分|点数)$/i.test(name?.trim() ?? '') : unit === name
+  if (log.billedAmount != null && matches(log.billedCurrency)) return decimal(log.billedAmount)
+  const source = manual ?? log
+  if (source.debit != null && matches(source.debitUnit)) return decimal(source.debit)
+  if (!rule) return null
+  // Reported charges never take a second multiplier. Convert only with an explicit rate.
+  if (log.billedAmount != null) {
+    const charge = decimal(log.billedAmount)
+    return charge && log.billedCurrency === rule.unit && unit === rule.currency ? convert(charge, rule) : null
+  }
+  const amount = source.debit != null
+    ? source.debitUnit === rule.unit ? decimal(source.debit) : null
+    : isMediaRequest(log) ? null : tokenUnits(log, rule)
+  if (!amount) return null
+  if (unit === rule.currency) return convert(amount, rule)
+  return matches(rule.unit) ? amount : null
+}
+
+// Replay the authorized, merged log since calibration. Never decrement the stored
+// baseline in place: refresh, restart and re-import must give the same answer.
+export function apiDeductions(logs: RequestLog[], config: BillingConfig, now: number): ApiDeductions {
+  const balances: ApiDeductions = new Map()
+  const sums = new Map<string, Fraction>()
+  let earliest = Infinity
+  for (const account of config.accounts) {
+    if (account.mode !== 'api' || !account.apiQuota || account.apiQuotaFrom == null) continue
+    balances.set(account.id, { remaining: account.apiQuota.remaining, spent: 0, counted: 0, skipped: 0 })
+    earliest = Math.min(earliest, account.apiQuotaFrom)
+  }
+  if (!balances.size) return balances
+  const seen = new Set<string>()
+  const valid = new Map<Rule, boolean>()
+  for (const log of logs) {
+    if (!Number.isFinite(log.timestampSecs) || log.timestampSecs < earliest || log.timestampSecs > now ||
+      log.excludedReason || !/^2\d\d$/.test(log.status)) continue
+    const { account, rule, manualDebit } = resolveBilling(log, config)
+    if (!account?.apiQuota || account.apiQuotaFrom == null || log.timestampSecs < account.apiQuotaFrom) continue
+    const balance = balances.get(account.id)
+    if (!balance || (log.eventId && seen.has(log.eventId))) continue
+    if (log.eventId) seen.add(log.eventId)
+    if (rule && !valid.has(rule)) valid.set(rule, isValidRule(rule))
+    const amount = quotaCharge(log, account.apiQuota.unit, rule && valid.get(rule) ? rule : undefined, manualDebit)
+    if (!amount) { balance.skipped++; continue }
+    balance.counted++
+    sums.set(account.id, add(sums.get(account.id) ?? zero, amount))
+  }
+  for (const [id, [n,d]] of sums) {
+    const balance = balances.get(id)!
+    const base = decimal(String(balance.remaining))
+    if (!base) { balances.delete(id); continue }
+    const [left, scale] = add(base, [-n, d])
+    balance.spent = Number(format([n,d], 12))
+    balance.remaining = left <= 0n ? 0 : Number(format([left, scale], 12))
+  }
+  return balances
 }

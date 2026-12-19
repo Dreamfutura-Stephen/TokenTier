@@ -1,3 +1,4 @@
+import { useSources } from './stores/sourceStore'
 import { useEffect, useLayoutEffect } from 'react'
 import { watchPrices } from './stores/pricingStore'
 import { useBillingStore } from './stores/billingStore'
@@ -7,7 +8,8 @@ import { useAppStore, ACCENT_PRESETS } from './stores/appStore'
 
 export default function App() {
   useEffect(() => { void useBillingStore.getState().load() }, [])
-  useEffect(watchPrices, [])
+  const needsPrices = useSources(s => !!(s.data?.local.enabled || s.data?.magpie.enabled || s.data?.ccSwitch.enabled))
+  useEffect(() => needsPrices ? watchPrices() : undefined, [needsPrices])
   const theme  = useAppStore((s) => s.theme)
   const lang   = useAppStore((s) => s.lang)
   const accent = useAppStore((s) => s.accent)

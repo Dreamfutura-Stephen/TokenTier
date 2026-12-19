@@ -6,6 +6,9 @@ import type { Account, Assignment, BillingConfig, Price, Rule } from '../lib/bil
 import { useUsageLogs, type RequestLog } from '../lib/usage'
 import { localUsageAgents } from '../lib/usageMetrics'
 import { billingEditorCopy } from './billingEditorCopy'
+import { apiQuotaDraft, apiQuotaUnits, parseApiQuota } from './ApiQuotaValue'
+import { cleanApiAddress } from '../lib/providerDetails'
+import { PROVIDERS } from '../lib/providerCatalog'
 import './BillingEditor.css'
 
 type Props = {
@@ -14,6 +17,7 @@ type Props = {
   onSaved?: (account: Account) => void
   eventId?: string
   initialMode?: Account['mode']
+  provider?: { name?: string; url?: string; agent?: string; vendor?: string; channelId?: number }
 }
 
 // Some desktop webviews do not expose crypto.randomUUID on custom origins.
@@ -49,6 +53,8 @@ function Currency({ value, onChange }: { value: string; onChange: (value: string
 function PriceEditor({ rule, setRule, models }: { rule: Rule; setRule: (rule: Rule) => void; models: string[] }) {
   const { t, i18n } = useTranslation()
   const c = billingEditorCopy(i18n.language)
+  const zh = i18n.language.startsWith('zh')
+  const [advanced, setAdvanced] = useState(rule.currency !== rule.unit || rule.credited !== '1' || rule.paid !== '1')
   const [recharge, setRecharge] = useState(rule.credited !== '1')
   const update = (change: Partial<Rule>) => setRule({ ...rule, ...change })
   const updatePrice = (i: number, change: Partial<Price>) => update({
@@ -57,7 +63,19 @@ function PriceEditor({ rule, setRule, models }: { rule: Rule; setRule: (rule: Ru
   const fields = { input: t('usage.uncached'), output: t('workbench.outputToken'), read: t('usage.cacheRead'), write: t('usage.cacheWrite') }
   return <>
     <div className="be-fields">
-      <label>{c('currency')}<Currency value={rule.currency} onChange={currency => update({ currency })} /></label>
+      <label>{c('currency')}<Currency value={rule.currency} onChange={currency => update(advanced ? { currency } : { currency, unit: currency })} /></label>
+      {rule.kind !== 'debit' && <label>{zh ? '计费倍率' : 'Multiplier'}
+        <input required inputMode="decimal" value={rule.multiplier ?? '1'} maxLength={48} onChange={e => update({ multiplier: e.target.value })} />
+      </label>}
+      <label className="be-check"><input type="checkbox" checked={advanced} onChange={e => {
+        setAdvanced(e.target.checked)
+        if (!e.target.checked) {
+          setRecharge(false)
+          update({ unit: rule.currency, paid: '1', credited: '1' })
+        }
+      }}/>{zh ? '自定义充值换算' : 'Custom conversion'}</label>
+    </div>
+    {advanced && <><div className="be-fields">
       <label>{c('unit')}<input required list="be-units" value={rule.unit} maxLength={32} onChange={e => update({ unit: e.target.value })} /></label>
       <datalist id="be-units">{['USD', 'CNY', c('credits')].map(unit => <option value={unit} key={unit} />)}</datalist>
       <label>{c('conversion')}<select value={recharge ? 'recharge' : 'direct'} onChange={e => {
@@ -71,7 +89,7 @@ function PriceEditor({ rule, setRule, models }: { rule: Rule; setRule: (rule: Ru
       </label>
       {recharge && <label>{c('credited')}<input required inputMode="decimal" value={rule.credited} onChange={e => update({ credited: e.target.value })} /></label>}
       <output>{rateLabel(rule)}</output>
-    </div>
+    </div></>}
     <div className="be-fields">
       <label>{c('kind')}<select value={rule.kind} onChange={e => update({ kind: e.target.value as Rule['kind'] })}>
         {(['tokens', 'model', 'debit'] as const).map(key => <option key={key} value={key}>{c(key)}</option>)}
@@ -121,11 +139,16 @@ function Preview({ before, after, logs }: { before: BillingConfig; after: Billin
 
 type FormProps = Props & { account?: Account; logs: RequestLog[] }
 
-function EditorForm({ account, logs, initialMode, onSaved, onClose, eventId }: FormProps) {
+function EditorForm({ account, logs, initialMode, onSaved, onClose, eventId, provider: preset }: FormProps) {
   const { t, i18n } = useTranslation()
   const c = billingEditorCopy(i18n.language)
   const { config, save } = useBillingStore()
-  const [name, setName] = useState(account?.name ?? '')
+  const zh = i18n.language.startsWith('zh')
+  const [name, setName] = useState(account?.name ?? preset?.name ?? '')
+  const [address, setAddress] = useState(account?.apiUrl ?? preset?.url ?? '')
+  const [recalibrate, setRecalibrate] = useState(false)
+  const [quota, setQuota] = useState(() => apiQuotaDraft(account?.apiQuota))
+  const units: Record<string, string> = { tokens: 'Token', requests: t('channelCard.requestUnit'), credits: t('channelCard.creditUnit') }
   const [mode, setMode] = useState(account?.mode ?? initialMode ?? 'api')
   const [monthly, setMonthly] = useState(account?.monthly ?? '')
   const [currency, setCurrency] = useState(account?.currency ?? 'CNY')
@@ -133,10 +156,12 @@ function EditorForm({ account, logs, initialMode, onSaved, onClose, eventId }: F
   const [now] = useState(currentTime)
   const event = eventId ? logs.find(log => log.eventId === eventId) : undefined
   const activeRule = account?.rules.filter(r => r.from <= (event?.timestampSecs ?? now)).sort((a, b) => b.from - a.from)[0]
-  const [rule, setRule] = useState(activeRule ?? account?.rules.at(-1) ?? blankRule)
+  const [rule, setRule] = useState<Rule>(activeRule ?? account?.rules.at(-1) ?? (preset ? {
+    ...blankRule, kind: 'model', unit: 'CNY', paid: '1',
+  } : blankRule))
   const [pricing, setPricing] = useState(!activeRule)
-  const [agent, setAgent] = useState('-')
-  const [provider, setProvider] = useState('')
+  const [agent, setAgent] = useState(preset?.agent ?? '-')
+  const [provider, setProvider] = useState(preset?.vendor ?? '')
   const [historical, setHistorical] = useState(false)
   const [from, setFrom] = useState(() => inputTime(now - 6 * 86400).slice(0, 10) + 'T00:00')
   const [until, setUntil] = useState('')
@@ -166,9 +191,17 @@ function EditorForm({ account, logs, initialMode, onSaved, onClose, eventId }: F
     const rules = account?.rules ?? []
     const start = event?.timestampSecs ?? (historical && timed ? begin : currentTime())
     if (addingLink && until && unixTime(until) <= start) return setError(c('invalid'))
-    const nextRule = { ...rule, from: start, unit: rule.unit.trim() }
-    if (updatingRate && !isValidRule(nextRule)) return setError(c('invalid'))
+    const nextRule = { ...rule, from: start, unit: rule.unit.trim(), multiplier: rule.kind === 'debit' ? undefined : rule.multiplier }
+    if (updatingRate && !isValidRule(nextRule)) return setError(zh ? '请检查计价规则。倍率与换算比例须大于零，单价不能为负，模型名不能重复。' : c('invalid'))
+    const apiUrl = cleanApiAddress(address)
+    if (mode === 'api' && address.trim() && !apiUrl) return setError(zh
+      ? '请填写 HTTP 或 HTTPS 地址，勿包含账号、密码、查询参数或密钥。'
+      : 'Enter an HTTP(S) address without credentials, query or fragment.')
+    const apiQuota = mode === 'api' && (quota.remaining.trim() || quota.limit.trim()) ? parseApiQuota(quota) : undefined
+    if (typeof apiQuota === 'string') return setError(zh ? '请检查剩余额度和总额。总额须大于零且不低于剩余额度，次数、积分和 Token 需填整数。' : 'Check the balance and total. Counts must be whole numbers. Total must be positive and cover the balance.')
     const updated: Account = {
+      ...account,
+      ...(mode === 'api' && { apiUrl, apiQuota, channelId: account?.channelId ?? preset?.channelId }),
       id, name: name.trim(), mode,
       rules: updatingRate ? [...rules.filter(r => r.from !== start), nextRule].sort((a,b) => a.from - b.from) : rules,
       ...(mode === 'subscription' && { monthly, currency, plan: plan.trim() }),
@@ -186,15 +219,19 @@ function EditorForm({ account, logs, initialMode, onSaved, onClose, eventId }: F
       }
       assignments.push(binding)
     }
-    setPending({ account: updated, config: { accounts, assignments } })
+    setPending({ account: updated, config: { ...config, accounts, assignments } })
   }
 
   async function commit() {
     if (!pending || saving) return
     setSaving(true)
     try {
-      await save(pending.config)
-      onSaved?.(pending.account)
+      const next = pending.account
+      const reset = recalibrate || account?.apiQuota?.remaining !== next.apiQuota?.remaining ||
+        account?.apiQuota?.unit !== next.apiQuota?.unit || account?.apiQuotaFrom == null
+      const saved = { ...next, apiQuotaFrom: !next.apiQuota ? undefined : reset ? currentTime() + 1 : account?.apiQuotaFrom }
+      await save({ ...pending.config, accounts: pending.config.accounts.map(a => a.id === saved.id ? saved : a) })
+      onSaved?.(saved)
       onClose()
     } catch {
       setError(c('failed'))
@@ -205,21 +242,36 @@ function EditorForm({ account, logs, initialMode, onSaved, onClose, eventId }: F
   return <form onSubmit={prepare} onChange={() => { setPending(null); setError('') }} autoComplete="off">
     <div className="be-body">
       <div className="be-fields">
-        <label>{c('name')}<input value={name} onChange={e => setName(e.target.value)} required maxLength={80} /></label>
-        <label>{c('mode')}<select value={mode} disabled={!!account} onChange={e => setMode(e.target.value as Account['mode'])}>
+        <label>{preset ? (zh ? '供应商名称' : 'Provider name') : c('name')}<input value={name} onChange={e => setName(e.target.value)} required maxLength={80} /></label>
+        {preset ? <label>{zh ? 'API 地址（选填）' : 'API URL (optional)'}
+          <input type="url" list="provider-addresses" placeholder="https://api.example.com/v1" value={address} maxLength={500} onChange={e => setAddress(e.target.value)} />
+          <datalist id="provider-addresses">{PROVIDERS.filter(p => !p.baseUrl.includes('{')).map(p => <option key={p.id} value={p.baseUrl}>{p.name}</option>)}</datalist>
+        </label> : <label>{c('mode')}<select value={mode} disabled={!!account} onChange={e => setMode(e.target.value as Account['mode'])}>
           {(['subscription', 'api', 'trial', 'local'] as const).map(k => <option key={k} value={k}>{k === 'api' ? 'API' : c(k)}</option>)}
-        </select></label>
+        </select></label>}
       </div>
+      {preset && <div className="be-fields">
+        <label>{zh ? '额度单位' : 'Quota unit'}<select value={quota.unit} onChange={e => setQuota({ ...quota, unit: e.target.value })}>
+          {apiQuotaUnits.map(u => <option key={u} value={u}>{units[u] ?? u}</option>)}
+        </select></label>
+        <label>{account?.apiQuota ? (zh ? '校准时剩余额度' : 'Opening balance') : (zh ? '剩余额度' : 'Remaining')}<input inputMode="decimal" placeholder="—" value={quota.remaining} onChange={e => setQuota({ ...quota, remaining: e.target.value })} /></label>
+        <label>{zh ? '总额度（选填）' : 'Total (optional)'}<input inputMode="decimal" placeholder="—" value={quota.limit} onChange={e => setQuota({ ...quota, limit: e.target.value })} /></label>
+      </div>}
+      {preset && account?.apiQuotaFrom && <label className="be-check">
+        <input type="checkbox" checked={recalibrate} onChange={e => setRecalibrate(e.target.checked)} />
+        {zh ? '按填写的余额重新起算' : 'Restart from the entered balance'} · {zh ? '上次校准' : 'Last set'} {displayTime(account.apiQuotaFrom - 1)}
+      </label>}
       {mode === 'subscription' && <div className="be-fields">
         <label>{c('plan')}<input value={plan} maxLength={80} onChange={e => setPlan(e.target.value)} /></label>
         <label>{c('monthly')}<input inputMode="decimal" maxLength={32} value={monthly} onChange={e => setMonthly(e.target.value)} /></label>
         <label>{c('currency')}<Currency value={currency} onChange={setCurrency} /></label>
       </div>}
       {mode === 'api' && <section>
-        {activeRule && <>
-          <p>{displayTime(activeRule.from)} · {rateLabel(activeRule)}</p>
-          <label className="be-check"><input type="checkbox" checked={pricing} onChange={e => setPricing(e.target.checked)} />{c('pricingFrom')}</label>
-        </>}
+        {preset && <p>{zh ? '关联本机用量后，按成功调用自动扣减。修改余额或单位会从保存时重新起算，仅调整费率会保留已扣用量。' : 'Link local usage to deduct successful calls. Changing the balance or unit restarts tracking. Editing rates alone preserves the baseline.'}</p>}
+        {activeRule && <p>{displayTime(activeRule.from)} · {rateLabel(activeRule)}</p>}
+        {(activeRule || preset) && <label className="be-check"><input type="checkbox" checked={pricing} onChange={e => setPricing(e.target.checked)} />
+          {activeRule ? c('pricingFrom') : zh ? '设置计费单价与倍率' : 'Set unit prices and multiplier'}
+        </label>}
         {pricing && <PriceEditor rule={rule} setRule={next => { setRule(next); setPending(null) }} models={models} />}
         {event && pricing && <p>{c('rateScope')}</p>}
         {event && event.debit == null && event.billedAmount == null && rate && <label>{c('debitAmount')} · {rate.unit}
@@ -281,11 +333,11 @@ export default function BillingEditor(props: Props) {
   const account = config.accounts.find(a => a.id === id)
   return <dialog className="billing-editor" ref={dialog} onCancel={props.onClose} aria-labelledby="be-title">
     <header>
-      <h2 id="be-title">{c('title')}</h2>
-      <select value={id} aria-label={c('title')} onChange={e => setId(e.target.value)}>
+      <h2 id="be-title">{props.provider ? (i18n.language.startsWith('zh') ? 'API 供应商' : 'API provider') : c('title')}</h2>
+      {!props.provider && <select value={id} aria-label={c('title')} onChange={e => setId(e.target.value)}>
         <option value="">{c('create')}</option>
         {config.accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-      </select>
+      </select>}
       <button type="button" title={t('common.close')} onClick={props.onClose}><span className="material-symbols-outlined">close</span></button>
     </header>
     {!ready || scanning

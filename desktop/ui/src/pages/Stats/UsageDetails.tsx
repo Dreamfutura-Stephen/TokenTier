@@ -77,7 +77,7 @@ function ProjectTree({ logs, context, level = 'projectId' }: Props & { level?: L
   </div>
 }
 
-function TopSessions({ logs, context, empty }: Props & { empty: string }) {
+function TopSessions({ logs, empty }: Props & { empty: string }) {
   const { t } = useTranslation()
   const [limit, setLimit] = useState(initial)
   const [selected, setSelected] = useState<RequestLog[]>()
@@ -96,7 +96,7 @@ function TopSessions({ logs, context, empty }: Props & { empty: string }) {
       </button>
     })}
     <More size={rows.length} limit={limit} change={setLimit} />
-    {selected && <Conversation calls={selected} fromSession gateway={context.source === 'gateway'} close={() => setSelected(undefined)} />}
+    {selected && <Conversation calls={selected} fromSession close={() => setSelected(undefined)} />}
   </>
 }
 

@@ -14,17 +14,19 @@ private let hoverCloseDelay: TimeInterval = 0.55
 class IslandState: ObservableObject {
     @Published var expanded: Bool = false
     var expandedHeight: CGFloat = 360
+    @Published var localAllowed = false
+    @Published var quotaAllowed = false
+    @Published var usageAllowed = false
     @Published var quota = DeviceQuota()
     @Published var apps = OpenAgents()
     @Published var activity = IslandActivity()
     var selection: QuotaSelection {
-        QuotaSelection(quota: quota, apps: apps, activity: activity, legacy: legacy, balances: balances)
+        QuotaSelection(quota: quota, apps: apps, activity: activity, balances: balances)
     }
     @Published var balances: [IslandBalance] = []
     @Published var usage = IslandUsage()
     @Published var tab = IslandTab.quota
     @Published var range = UsageRange.today
-    @Published var legacy: [QuotaPlan] = []
     @Published var sysInfo: SysInfo = .placeholder
 }
 
@@ -54,6 +56,11 @@ class IslandWindowController: NSWindowController {
         panel.contentView = hv
         panel.orderFrontRegardless()
         startMouseMonitor()
+    }
+
+    private func updateAppObserver() {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        guard state.localAllowed else { return }
         state.apps = .current()
         for event in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didLaunchApplicationNotification,
                       NSWorkspace.didTerminateApplicationNotification] {
@@ -62,6 +69,7 @@ class IslandWindowController: NSWindowController {
     }
 
     @objc private func appsChanged(_ note: Notification) {
+        guard state.localAllowed else { return }
         let apps = OpenAgents.current()
         if apps != state.apps { state.apps = apps }
     }
@@ -76,7 +84,7 @@ class IslandWindowController: NSWindowController {
 
     func expand() {
         guard !state.expanded else { return }
-        state.apps = .current()
+        if state.localAllowed { state.apps = .current() }
         let planID = state.selection.plans.first?.id
         if previousPlan != planID { state.tab = .quota }
         previousPlan = planID
@@ -117,7 +125,9 @@ class IslandWindowController: NSWindowController {
     }
 
     func applyData(_ payload: [String: Any]) {
+        let previous = state.localAllowed
         state.applyData(payload)
+        if previous != state.localAllowed { updateAppObserver() }
     }
 
     func scheduleCollapse() {

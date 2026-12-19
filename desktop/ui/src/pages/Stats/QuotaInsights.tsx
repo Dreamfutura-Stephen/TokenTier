@@ -1,3 +1,5 @@
+import { apiDeductions } from '../../lib/billing'
+import type { RequestLog } from '../../lib/usageMetrics'
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { quotaSourceCopy } from '../../components/quotaSourceCopy'
@@ -8,11 +10,12 @@ import { balancePrefix, periodHistory, readQuotaHistory } from '../../lib/quotaH
 import { isTauri } from '../../lib/tauri'
 import { useGatewayStore, type Channel } from '../../stores/gatewayStore'
 import { seriesColor } from '../Workbench/rankingData'
-import { quotaData } from './quotaData'
+import { cycle, quotaData } from './quotaData'
 import QuotaTrend from './QuotaTrend'
 import './quotaInsights.css'
 
 type Props = {
+  allLogs: RequestLog[]
   range: { start: string; end: string }
   config: BillingConfig
   snapshot?: LocalChannels
@@ -21,12 +24,6 @@ type Props = {
   refresh: () => Promise<void>
 }
 type Row = ReturnType<typeof quotaData>['rows'][number]
-
-function cycle(minutes: number, zh: boolean) {
-  if (minutes === 10080) return zh ? '每周' : 'Weekly'
-  if (minutes === 1440) return zh ? '每天' : 'Daily'
-  return minutes % 60 ? minutes + (zh ? ' 分钟' : ' min') : minutes / 60 + (zh ? ' 小时' : ' h')
-}
 
 function countdown(seconds: number, zh: boolean) {
   const minutes = Math.ceil(seconds / 60)
@@ -60,7 +57,7 @@ function forecastText(row: Row, now: number, time: (s: number) => string, locale
   return [zh ? '等待新读数' : 'Awaiting update']
 }
 
-export default function QuotaInsights({ range, config, snapshot, observedAt, failed, refresh }: Props) {
+export default function QuotaInsights({ allLogs, range, config, snapshot, observedAt, failed, refresh }: Props) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language
   const zh = locale.startsWith('zh')
@@ -87,8 +84,8 @@ export default function QuotaInsights({ range, config, snapshot, observedAt, fai
   const time = (seconds: number) => new Date(seconds * 1000).toLocaleString(locale, {
     month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
   })
-  const { rows, unavailable } = useMemo(() => quotaData(snapshot, readQuotaHistory(), now, channels, config, prefixes),
-    [snapshot, now, channels, config, prefixes])
+  const { rows, unavailable } = useMemo(() => quotaData(snapshot, readQuotaHistory(), now, channels, config, prefixes, apiDeductions(allLogs, config, now)),
+    [snapshot, now, channels, config, prefixes, allLogs])
   const table = useMemo(() => {
     const units: Record<string,string> = { percent: '%', balance: t('channelCard.balanceUnit'),
       credits: t('channelCard.creditUnit'), requests: t('channelCard.requestUnit'), tokens: 'Token' }

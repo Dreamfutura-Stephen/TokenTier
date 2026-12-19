@@ -27,7 +27,7 @@ function providerOf(log: RequestLog) {
 export function applyLocalConfig(logs: RequestLog[], snapshot?: LocalChannels) {
   if (!snapshot?.channels.length) return logs
   return logs.map(log => {
-    if (log.planType || log.billingAccountId || log.channelId != null) return log
+    if (log.routeAccount || (log.sources && !log.sources.includes('local')) || log.planType || log.billingAccountId || log.channelId != null) return log
     const channel = snapshot.channels.find(c => c.agentType === log.agentType)
     if (!channel?.since || log.timestampSecs < channel.since) return log
     const provider = providerOf(log)

@@ -4,9 +4,12 @@
 
 ## 数据来源
 
-- Codex 和 Claude Code 的本地记录明确包含媒体模型 ID 和用量明细时，沿用对应的智能体来源。网关的 JSON 结果在「网关」来源查看。
+先在[数据源管理](features.md#数据源管理)开启本机用量与会话。此项需要用户确认授权，也控制下述媒体文件的读取。
+
+- Codex 和 Claude Code 的本地记录明确包含媒体模型 ID 和用量明细时，沿用对应的智能体来源。
+- Magpie 和 CC Switch 可单独授权读取本机调用记录。仅有 Token 总数时，无法推算图片张数、视频分辨率或音频时长。旧版桌面网关已移除，仍使用旧连接的客户端请先[手动迁移](features.md#从旧版网关迁移)。
 - 异步视频任务、语音文件等没有直接返回用量的调用，可让调用程序将完成记录追加到用户主目录下的 `~/.tokentier/media/*.jsonl`。在日志或数据洞察的「数据来源」选择 **Media API**。使用 UTF-8 编码，每行一个 JSON 对象，以换行符结束。桌面端随本机用量定期扫描。
-- 同一任务使用稳定的供应商名和任务 ID。多次轮询结果只计一次，后续可以用同一 ID 补录实际账单。已经记录在智能体本地日志中的调用无需再导入。TokenTier 不会轮询生成任务，也无法直接看到其他应用内未写入日志的消费。
+- 同一任务使用稳定的供应商名和任务 ID。多次轮询结果只计一次，后续可以用同一 ID 补录实际账单。若本机日志或第三方数据源已记录同一任务，请勿重复导入，跨来源的媒体任务可能无法自动匹配。TokenTier 不会轮询生成任务，也无法直接看到其他应用内未写入日志的消费。
 
 ## 最小样例
 
@@ -35,4 +38,4 @@
 
 **等效价格**采用标准在线价，文本和媒体 Token 单价按每百万个计算。每 24 小时检查 [OpenAI](https://developers.openai.com/api/docs/pricing/)、[火山方舟](https://docs.volcengine.com/docs/ark/model-pricing) 和 [BytePlus](https://docs.byteplus.com/en/docs/ModelArk/model-pricing) 的公开价表。异常时保留最近一次有效价格。旧版 [GPT Image](https://developers.openai.com/api/docs/models/gpt-image-1)、Grok Imagine 的[图片](https://docs.grok.com/developers/models/grok-imagine-image)和[视频](https://docs.grok.com/developers/models/grok-imagine-video)采用内置价格。历史等效价格随价表更新，未包含专属优惠、批量折扣和附加服务费。
 
-**实际消费**使用 API 账单金额或按账号规则折算的实际扣点。导入记录默认按 API 归类，可用 `plan_type` 声明订阅等其他方式。账单金额应填写十进制字符串，币种用三个大写字母表示。剩余额度依赖渠道提供的余额或配额数据，不能从等效价格反推。
+**实际消费**使用记录中明确提供的 API 账单金额或按账号规则折算的实际扣点。TokenTier 不会根据媒体任务 ID 向供应商拉取账单，也不会把第三方估算当作实付。导入记录默认按 API 归类，可用 `plan_type` 声明订阅等其他方式。账单金额应填写十进制字符串，币种用三个大写字母表示。剩余额度依赖渠道提供的余额或配额数据，不能从等效价格反推。

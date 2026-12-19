@@ -170,12 +170,26 @@ pub async fn get_deepseek_balance(
     channel_id: usize,
     state: tauri::State<'_, AppState>,
 ) -> Result<Vec<Balance>, &'static str> {
+    let mut changes = crate::local_usage::sources::subscribe();
+    if !crate::local_usage::sources::quota_allowed() {
+        return Err("permission_denied");
+    }
     let key = {
         let channels = state.channels.lock().map_err(|_| "unavailable")?;
         api_key(&channels, channel_id)
             .ok_or("unavailable")?
             .to_owned()
     };
+    tokio::select! {
+        biased;
+        _ = changes.changed() => Err("permission_denied"),
+        result = query_balance(key) => {
+            if crate::local_usage::sources::quota_allowed() { result } else { Err("permission_denied") }
+        }
+    }
+}
+
+async fn query_balance(key: String) -> Result<Vec<Balance>, &'static str> {
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(10))

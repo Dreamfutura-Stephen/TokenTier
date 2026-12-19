@@ -1,0 +1,53 @@
+.sources-page {
+  --source-hover: color-mix(in srgb, var(--color-text) 4%, transparent);
+  container: sources / inline-size;
+  max-width: 1080px; margin-inline: auto; padding: 14px clamp(20px, 2.3vw, 36px) 36px;
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  color: var(--color-text);
+}
+.sources-page.onboarding { max-width: 920px; padding-top: clamp(20px, 4vh, 52px) }
+.sources-page h1 { font-size: 22px; font-weight: 600 }
+.sources-page h2 { font-size: 16px; font-weight: 600 }
+.sources-page :is(h1,h2) + p { margin-top: 5px }
+.sources-page :is(p,label > span > span,.source-links a > span) { font-size: 13px; line-height: 1.6; color: var(--color-text-dim) }
+.sources-page .material-symbols-outlined { font-size: 18px; flex: none }
+.sources-page :is(header,footer,button,strong,footer p) { display: flex; align-items: center; gap: 8px }
+.sources-page :is(header,footer) { flex-wrap: wrap; gap: 10px }
+.sources-page header > div, .sources-page footer p { flex: 1 1 300px }
+.sources-page button {
+  font-size: 13px; min-height: 35px; padding: 6px 14px; border-radius: 7px; font-weight: 500;
+  border: 1px solid var(--color-border); color: inherit; background: var(--color-surface); cursor: pointer;
+}
+.sources-page button:hover:not(:disabled) { background: var(--source-hover) }
+.sources-page button.authorize { background: var(--color-primary); color: var(--color-on-primary); font-weight: 600; border-color: transparent }
+.sources-page button.authorize:hover:not(:disabled) { filter: brightness(.93); background: var(--color-primary) }
+.sources-page button:disabled { opacity: .52; cursor: default }
+.sources-page :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px }
+.sources-page fieldset {
+  margin-block: 20px 15px; background: var(--color-surface); border-radius: 12px;
+  border: 1px solid var(--color-border); padding-inline: 18px; min-width: 0;
+}
+.sources-page label { display: grid; grid-template-columns: auto 1fr auto; align-items: center; padding-block: 14px; gap: 15px; cursor: pointer }
+.sources-page label + label { border-top: 1px solid var(--color-border) }
+.sources-page label > .material-symbols-outlined { font-size: 21px; color: var(--color-text-dim) }
+.sources-page label:has(:checked) > .material-symbols-outlined { color: var(--color-primary) }
+.sources-page strong { font-weight: 550; flex-wrap: wrap; margin-bottom: 3px }
+.sources-page small { color: var(--color-text-dim); font-size: 12px; font-weight: 400 }
+.sources-page input { accent-color: var(--color-primary); width: 17px; height: 17px; cursor: pointer }
+.sources-page [role=alert] { margin-block: 12px; border-inline-start: 3px solid var(--color-warning, #c78333); padding-inline-start: 10px; color: var(--color-text); overflow-wrap: anywhere }
+.sources-page [role=alert] strong { display: inline }
+.sources-page [role=alert] code { user-select: text }
+.source-guides { margin-top: 24px; border-top: 1px solid var(--color-border); padding-top: 20px }
+.source-links { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 2px 20px; margin: 10px -9px 0 }
+.source-links a { color: inherit; border-radius: 8px; padding: 10px; text-decoration: none }
+.source-links a:hover { background: var(--source-hover) }
+.source-links .material-symbols-outlined { font-size: 14px; color: var(--color-text-dim) }
+@container sources (max-width: 720px) {
+  .source-links { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .sources-page footer p { flex-basis: 100% }
+}
+@container sources (max-width: 480px) {
+  .source-links { grid-template-columns: 1fr }
+  .sources-page label { grid-template-columns: 1fr auto }
+  .sources-page label > .material-symbols-outlined { display: none }
+}

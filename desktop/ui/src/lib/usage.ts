@@ -1,3 +1,4 @@
+import { useSources } from '../stores/sourceStore'
 import { useLocalChannels } from './useLocalChannels'
 import { applyLocalConfig } from './localChannels'
 import { useEffect, useMemo, useState } from 'react'
@@ -8,15 +9,20 @@ export { logsForRange, type RequestLog } from './usageMetrics'
 
 type UsageSnapshot = {
   logs: RequestLog[]
+  excluded?: RequestLog[]
   warnings: string[]
+  receivedAt?: number
   scanning: boolean
 }
 
 const empty: UsageSnapshot = { logs: [], warnings: [], scanning: isTauri }
 
-export function useUsageLogs(gateway = false, revision = 0, quotaVisible = false) {
+export function useUsageLogs(revision = 0, quotaVisible = false) {
   const [quotaRevision, setQuotaRevision] = useState(0)
-  const reading = useLocalChannels(!gateway, revision + quotaRevision, quotaVisible)
+  const sources = useSources(s => s.data)
+  const usageAllowed = !!(sources?.local.enabled || sources?.magpie.enabled || sources?.ccSwitch.enabled)
+  const quotaAllowed = !!sources?.quota.enabled
+  const reading = useLocalChannels(quotaAllowed, revision + quotaRevision, quotaVisible)
   async function refreshQuota() {
     try {
       await invoke('refresh_local_quota')
@@ -24,24 +30,31 @@ export function useUsageLogs(gateway = false, revision = 0, quotaVisible = false
       setQuotaRevision(v => v + 1)
     }
   }
-  const [snapshot, setSnapshot] = useState({ gateway, data: empty })
+  const [data, setSnapshot] = useState(empty)
+  const [sourceRevision, setSourceRevision] = useState(0)
+  useEffect(() => {
+    const reload = () => {
+      setSnapshot(empty)
+      setSourceRevision(n => n + 1)
+    }
+    window.addEventListener('tokentier-usage-sources', reload)
+    return () => window.removeEventListener('tokentier-usage-sources', reload)
+  }, [])
 
   useEffect(() => {
-    if (!isTauri) return
+    if (!isTauri || !usageAllowed) return
     let active = true
     let timer: number
     async function refresh() {
       let delay = 60_000
       try {
-        const result: UsageSnapshot = gateway
-          ? { logs: await invoke<RequestLog[]>('get_recent_request_logs'), warnings: [], scanning: false }
-          : await invoke<UsageSnapshot>('get_local_usage')
+        const result = await invoke<UsageSnapshot>('get_local_usage')
         if (!active) return
-        setSnapshot({ gateway, data: result })
+        setSnapshot({ ...result, receivedAt: Date.now() / 1000 })
         if (result.scanning) delay = 2000
       } catch {
         if (active) setSnapshot(previous => ({
-          gateway, data: { ...(previous.gateway === gateway ? previous.data : empty), warnings: ['read_error'], scanning: false },
+          ...previous, warnings: ['read_error'], scanning: false,
         }))
       }
       if (active) timer = window.setTimeout(refresh, delay)
@@ -51,10 +64,9 @@ export function useUsageLogs(gateway = false, revision = 0, quotaVisible = false
       active = false
       window.clearTimeout(timer)
     }
-  }, [gateway, revision])
+  }, [sourceRevision, revision, usageAllowed])
 
-  const data = snapshot.gateway === gateway ? snapshot.data : empty
-  const localChannels = gateway ? undefined : reading.data
+  const localChannels = reading.data
   const logs = useMemo(() => applyLocalConfig(data.logs, localChannels), [data.logs, localChannels])
-  return { ...data, logs, localChannels, observedAt: reading.now, quotaFailed: reading.failed, refreshQuota }
+  return { ...data, scanning: usageAllowed && data.scanning, usageAllowed, quotaAllowed, logs, localChannels, observedAt: reading.now, quotaFailed: reading.failed, refreshQuota }
 }

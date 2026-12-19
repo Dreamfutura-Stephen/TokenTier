@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { invoke } from '../../lib/tauri'
-import type { RequestLog } from '../../lib/usageMetrics'
+import { hasTranscript, type RequestLog } from '../../lib/usageMetrics'
 import { behavior, promptCategory, type Range } from './insights'
 import { sessionGroups } from '../Logs/groups'
 
@@ -64,6 +64,6 @@ export default function Behavior({logs,range,local}:{logs:RequestLog[];range:Ran
       </div>
       <p>{zh?'调用最集中的时段':'Peak hour'} · {weekdays[Math.floor(peak/24)]} {label(peak%24)} · {max.toLocaleString()} {zh?'次调用':'calls'}</p>
     </div>
-    {local && logs.some(l=>l.sessionId && l.eventId) && <PromptSample logs={logs} range={range}/>}
+    {local && logs.some(l=>hasTranscript(l) && l.sessionId && l.eventId) && <PromptSample logs={logs} range={range}/>}
   </>
 }

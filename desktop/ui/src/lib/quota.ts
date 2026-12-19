@@ -1,5 +1,5 @@
 import { addMedia, type MediaTotals } from './mediaUsage.ts'
-import { resolveBilling } from './billing.ts'
+import { resolveBilling, type ApiDeductions } from './billing.ts'
 import type { BillingConfig, BillingMode } from './billingTypes'
 import { currentWindows, type LocalChannels, type QuotaIssue } from './localChannels.ts'
 import { localUsageAgents, type RequestLog } from './usageMetrics.ts'
@@ -37,19 +37,35 @@ export type QuotaRow = {
   channel?: Channel
   quota?: ReturnType<typeof channelQuota>
   query?: boolean
+  accountId?: string
+  manualUnit?: string
   device?: string
   deviceTokens?: number
   issue?: QuotaIssue | 'loading' | 'expired'
 }
 
-export function quotaRows(snapshot: LocalChannels | undefined, channels: Channel[], logs: RequestLog[], config: BillingConfig, now: number) {
+export function quotaRows(snapshot: LocalChannels | undefined, channels: Channel[], logs: RequestLog[], config: BillingConfig, now: number, deductions?: ApiDeductions) {
   const rows = new Map<string, QuotaRow>()
   const linked = new Map<string, QuotaRow>()
+  function link(row: QuotaRow, account: BillingConfig['accounts'][number]) {
+    row.accountId = account.id
+    linked.set(account.id, row)
+    const manual = account.apiQuota
+    if (account.mode !== 'api' || !manual) return
+    const { limit, unit } = manual
+    const remaining = deductions?.get(account.id)?.remaining ?? manual.remaining
+    row.manualUnit = unit
+    row.quota = {
+      unit: unit === 'credits' || unit === 'requests' || unit === 'tokens' ? unit : 'balance',
+      remaining, limit, expired: false, percent: limit ? 100 * remaining / limit : undefined,
+    }
+  }
   const active = channels.filter(ch => ch.status === 'ACTIVE' && ch.vendorType !== 'Local' && ch.planType !== 'local')
 
   for (const [index, ch] of active.entries()) {
     const quota = channelQuota(ch, now)
-    const account = config.accounts.find(a => a.id === ch.billingAccountId)
+    const account = ch.billingAccountId ? config.accounts.find(a => a.id === ch.billingAccountId)
+      : config.accounts.find(a => a.channelId === ch.id && a.mode === 'api')
     const mode = ch.planType === 'codingplan' ? 'subscription' : ch.planType ?? account?.mode ?? 'unknown'
     // Skip bundled placeholder channels, which have neither a plan nor a measured quota.
     if (mode === 'unknown' && !quota.unit) continue
@@ -59,8 +75,8 @@ export function quotaRows(snapshot: LocalChannels | undefined, channels: Channel
     }
     rows.set(row.id, row)
     // Never repeat account-wide usage on every channel sharing the same account.
-    if (account && account.mode === mode && active.filter(c => c.billingAccountId === account.id).length === 1) {
-      linked.set(account.id, row)
+    if (account && account.mode === mode && active.filter(c => c.billingAccountId ? c.billingAccountId === account.id : c.id === account.channelId).length === 1) {
+      link(row, account)
       if (account.name !== ch.name) row.detail = account.name
     }
   }
@@ -68,7 +84,7 @@ export function quotaRows(snapshot: LocalChannels | undefined, channels: Channel
     if (account.mode === 'local' || linked.has(account.id)) continue
     const row = { id: 'account-' + account.id, name: account.name, mode: account.mode, detail: account.plan }
     rows.set(row.id, row)
-    linked.set(account.id, row)
+    link(row, account)
   }
 
   const byAgent = new Map<string, QuotaRow[]>()

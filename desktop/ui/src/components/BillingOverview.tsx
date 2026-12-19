@@ -1,3 +1,4 @@
+import { apiDeductions } from '../lib/billing'
 import { balanceReadings, saveQuotaReadings } from '../lib/quotaHistory'
 import { mediaText } from '../lib/mediaUsage'
 import { useMemo, useState } from 'react'
@@ -31,8 +32,8 @@ export function BillingFilters({ value, onChange }: { value: Filter; onChange: (
 }
 
 const copy: Record<string, string[]> = {
-  zh: ['订阅额度', 'API 余额与配额', '其他渠道', '账号 / 渠道', '周期 / 单位', '今日 Token', '重置 / 到期', '状态 / 操作', '暂未检测到订阅额度', '在供应商配置中添加 API 渠道后，可在这里查看余额或配额。', '已到期', '查询失败', '赠送', '充值', '查询于'],
-  'zh-tw': ['訂閱額度', 'API 餘額與配額', '其他渠道', '帳號 / 渠道', '週期 / 單位', '今日 Token', '重設 / 到期', '狀態 / 操作', '尚未偵測到訂閱額度', '在供應商設定中新增 API 渠道後，可在這裡查看餘額或配額。', '已到期', '查詢失敗', '贈送', '儲值', '查詢於'],
+  zh: ['订阅额度', 'API 余额与配额', '其他渠道', '账号 / 渠道', '周期 / 单位', '今日 Token', '重置 / 到期', '状态 / 操作', '暂未检测到订阅额度', '在供应商列表中填写 API 额度后，可在这里查看。', '已到期', '查询失败', '赠送', '充值', '查询于'],
+  'zh-tw': ['訂閱額度', 'API 餘額與配額', '其他渠道', '帳號 / 渠道', '週期 / 單位', '今日 Token', '重設 / 到期', '狀態 / 操作', '尚未偵測到訂閱額度', '可在供應商列表中填寫 API 額度。', '已到期', '查詢失敗', '贈送', '儲值', '查詢於'],
   en: ['Subscription limits', 'API balances & limits', 'Other channels', 'Account / channel', 'Window / unit', 'Tokens today', 'Reset / expiry', 'Status / action', 'No subscription limits detected', 'Add an API channel in Providers to see its balance or limits here.', 'Expired', 'Check failed', 'Granted', 'Paid', 'Checked'],
   ja: ['サブスクの上限', 'API 残高と上限', 'その他の経路', 'アカウント / 経路', '期間 / 単位', '本日のトークン', 'リセット / 期限', '状態 / 操作', 'サブスクの上限は未検出です', 'プロバイダー設定で API 経路を追加すると、残高や上限が表示されます。', '期限切れ', '取得失敗', '付与', '入金', '確認時刻'],
   ko: ['구독 한도', 'API 잔액 및 한도', '기타 채널', '계정 / 채널', '주기 / 단위', '오늘의 토큰', '초기화 / 만료', '상태 / 작업', '감지된 구독 한도가 없습니다', '공급자 설정에서 API 채널을 추가하면 잔액 또는 한도를 확인할 수 있습니다.', '만료됨', '조회 실패', '지급', '충전', '조회 시각'],
@@ -132,7 +133,7 @@ function QuotaEntry({ row, now }: { row: QuotaRow; now: number }) {
   const when = (ms: number) => new Date(ms).toLocaleString(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   const unit = quota?.unit && {
     credits: t('channelCard.creditUnit'), tokens: 'Token', requests: t('channelCard.requestUnit'),
-    percent: '%', balance: channel?.currency || t('channelCard.balanceUnit'),
+    percent: '%', balance: row.manualUnit || channel?.currency || t('channelCard.balanceUnit'),
   }[quota.unit]
   const periods = windows?.length ? windows : [undefined]
   return <tbody>
@@ -185,12 +186,13 @@ function QuotaEntry({ row, now }: { row: QuotaRow; now: number }) {
   </tbody>
 }
 
-type Props = { snapshot?: LocalChannels; channels: Channel[]; now: number; logs: RequestLog[]; failed?: boolean }
+type Props = { allLogs: RequestLog[]; snapshot?: LocalChannels; channels: Channel[]; now: number; logs: RequestLog[]; failed?: boolean }
 
-export function BillingOverview({ snapshot, channels, now, logs, failed }: Props) {
+export function BillingOverview({ allLogs, snapshot, channels, now, logs, failed }: Props) {
   const { t, i18n } = useTranslation()
   const config = useBillingStore(s => s.config)
-  const rows = useMemo(() => quotaRows(snapshot, channels, logs, config, now), [snapshot, channels, logs, config, now])
+  const deductions = useMemo(() => apiDeductions(allLogs, config, Math.floor(now)), [allLogs, config, now])
+  const rows = useMemo(() => quotaRows(snapshot, channels, logs, config, now, deductions), [snapshot, channels, logs, config, now, deductions])
   const [subscription, api, other, account, period, , reset, status, noSub, noAPI] = copy[i18n.language] ?? copy.en
   const devices = rows.filter(r => r.device && r.mode === 'unknown')
   const secondary = devices.filter(row => row.tokens == null && !readOnlyAgents.some(tool => tool.key === row.device))

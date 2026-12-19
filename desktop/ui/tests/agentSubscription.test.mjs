@@ -74,3 +74,19 @@ test('use only exact device windows; installed apps and MiniMax CLI do not prove
     assert.equal(agentSubscription(id, snapshot, hourly.reset), undefined)
   }
 })
+
+test('subscription tier comes only from a matching and current account', () => {
+  const pro = { ...local, quota: { ...local.quota, plan: 'ChatGPT Pro' } }
+  assert.equal(agentSubscription('codex', pro, now).plan, 'ChatGPT Pro')
+  assert.equal(agentSubscription('codex_desktop', pro, now + 241)?.plan, undefined)
+  assert.equal(agentSubscription('claudecode', pro, now).plan, undefined)
+  assert.equal(agentSubscription('codex', { ...pro, codexMode: 'api' }, now), undefined)
+  const onlyPlan = { ...local, quota: { checked: now, windows: [], installed: [{ id: 'minimax', name: 'MiniMax Code', plan: 'MiniMax Build' }] } }
+  assert.equal(agentSubscription('minimax', onlyPlan, now).plan, 'MiniMax Build')
+  assert.equal(agentSubscription('minimax', onlyPlan, now + 241), undefined)
+})
+
+test('Codex refresh time takes precedence over the last scan of other agents', () => {
+  const reading = { ...local, channels: [], quota: { ...local.quota, codexChecked: now - 255 } }
+  assert.equal(agentSubscription('codex', reading, now), undefined)
+})

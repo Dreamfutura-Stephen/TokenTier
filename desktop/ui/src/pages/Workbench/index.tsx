@@ -1,3 +1,4 @@
+import SourceAccess from '../../components/SourceAccess'
 import UsageCalendar from '../../components/UsageCalendar'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -522,7 +523,7 @@ export default function Workbench() {
   }
   const setPage = useAppStore(state => state.setPage)
   const [revision, setRevision] = useState(0)
-  const localUsage = useUsageLogs(false, revision, view === 'quota')
+  const localUsage = useUsageLogs(revision, view === 'quota')
   const openLogs = useAppStore(state => state.openLogs)
   const requestLogs = localUsage.logs
   const first = useMemo(() => toDateInputValue(new Date(requestLogs.reduce((min, log) =>
@@ -619,26 +620,27 @@ export default function Workbench() {
                 document.getElementById('tab-' + next)?.focus()
               }}>{t('dashboard.' + key + 'Tab')}</button>)}
           </div>
-          <div className="dashboard-tools">
+          {(view === 'usage' ? localUsage.usageAllowed : localUsage.quotaAllowed) && <div className="dashboard-tools">
             {view === 'usage' ? <>
               <button className="overview-details" onClick={() => openLogs({ ...dateRange, source: 'local' })}>{t('fees.details')} ↗</button>
               <WorkbenchHeaderActions dateRange={dateRange} choice={choice} presets={presets} onDateRangeChange={setChoice} />
-            </> : <button className="overview-details" onClick={() => setPage('gateway')}>{t('nav.gateway')} ↗</button>}
-            <button className="dashboard-refresh" disabled={refreshStatus === 'refreshing'} title={t('common.refresh')} onClick={() => void refreshData({ showSuccess: true, quota: view === 'quota' })}>
+            </> : <button className="overview-details" onClick={() => setPage('providers')}>{t('nav.providers')} ↗</button>}
+            <button className="dashboard-refresh" disabled={refreshStatus === 'refreshing'} title={t('common.refresh')} onClick={() => void refreshData({ showSuccess: true, quota: view === 'quota' && localUsage.quotaAllowed })}>
               <span className={'material-symbols-outlined' + (refreshStatus === 'refreshing' ? ' animate-spin' : '')}>{refreshStatus === 'success' ? 'check' : refreshStatus === 'failure' ? 'error' : 'refresh'}</span>
             </button>
-          </div>
+          </div>}
         </header>
         <div role="tabpanel" id="panel-usage" aria-labelledby="tab-usage" hidden={view !== 'usage'}>
+          {!localUsage.usageAllowed ? <SourceAccess /> : <>
           <Summary logs={filtered} all={requestLogs} range={dateRange} />
           <OverviewTrend logs={filtered} range={dateRange}
             calendar={<UsageCalendar logs={requestLogs} end={dateRange.end} />} />
-          {(!filtered.length || localUsage.warnings.includes('dsh_compressed')) && <UsageStatus {...localUsage} />}
+          {(!filtered.length || localUsage.warnings.length > 0) && <UsageStatus {...localUsage} />}</>}
         </div>
         <div role="tabpanel" id="panel-quota" aria-labelledby="tab-quota" hidden={view !== 'quota'}>
-          {quotaOpened && <Suspense fallback={<p>{t('common.loading')}</p>}>
-            <BillingOverview failed={localUsage.quotaFailed} snapshot={localUsage.localChannels}
-              channels={channels} now={Math.max(currentTime.getTime() / 1000, localUsage.observedAt)} logs={todayLogs} />
+          {!localUsage.quotaAllowed ? <SourceAccess quota /> : quotaOpened && <Suspense fallback={<p>{t('common.loading')}</p>}>
+            <BillingOverview allLogs={requestLogs} failed={localUsage.quotaFailed} snapshot={localUsage.localChannels}
+              channels={channels} now={Math.max(currentTime.getTime() / 1000, localUsage.observedAt, localUsage.receivedAt ?? 0)} logs={todayLogs} />
           </Suspense>}
         </div>
       </div>

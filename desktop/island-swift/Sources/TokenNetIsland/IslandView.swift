@@ -23,7 +23,7 @@ struct IslandRootView: View {
                         IslandCompactView(onTap: {
                             state.tab = .quota
                             withAnimation(openAnim) { state.expanded = true }
-                        }, selection: state.selection, loading: state.quota.loading)
+                        }, selection: state.quotaAllowed ? state.selection : nil, loading: state.quotaAllowed && state.quota.loading)
                         .frame(height: 34)
                         .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .top)))
                     }
@@ -85,15 +85,15 @@ private let compactHeight:   CGFloat = 34
 
 struct IslandCompactView: View {
     var onTap: () -> Void
-    let selection: QuotaSelection
+    let selection: QuotaSelection?
     let loading: Bool
     @ObservedObject private var L = IslandStrings.shared
 
     var body: some View {
         Group {
-            if let plan = selection.plans.first {
+            if let plan = selection?.plans.first {
                 QuotaView(plan: plan, compact: true, loading: loading)
-            } else if loading || !selection.guides.isEmpty {
+            } else if loading || selection?.guides.isEmpty == false {
                 HStack(spacing: 8) {
                     if loading { QuotaSpinner().frame(width: 10, height: 10) }
                     Text(loading ? L.loadingQuota : L.viewGuide).foregroundStyle(.white)
@@ -282,10 +282,19 @@ struct IslandExpandedBodyView: View {
             .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
             .padding(.horizontal, 21)
             Group {
-                switch state.tab {
-                case .quota:
+                if state.tab == .quota ? !state.quotaAllowed : !state.usageAllowed {
+                    VStack(spacing: 8) {
+                        Text(state.tab == .quota ? L.quotaDisabled : L.usageDisabled)
+                            .foregroundStyle(.white.opacity(0.8))
+                        Button(L.manageSources) { openMainApp(path: "sources") }
+                            .buttonStyle(.plain).foregroundStyle(islandAccent)
+                    }
+                    .font(.system(size: 12))
+                    .frame(maxWidth: .infinity, minHeight: 74)
+                    .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+                } else if state.tab == .quota {
                     QuotaPanel(state: state)
-                case .usage:
+                } else {
                     UsagePanel(usage: state.usage, range: $state.range)
                 }
             }
@@ -307,17 +316,16 @@ struct ExpandedHeader: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            // 网络状态
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(sysInfo.networkOK
-                          ? Color(red: 0, green: 0.83, blue: 0.67)
-                          : Color(red: 1, green: 0.35, blue: 0.35))
-                    .frame(width: 5, height: 5)
-                Text(L.gateway + " · " + (sysInfo.networkOK ? L.connected : L.offline))
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.white.opacity(0.75))
+            Button { openMainApp(path: "workbench") } label: {
+                HStack(spacing: 4) {
+                    Text("TokenTier")
+                    Image(systemName: "arrow.up.right")
+                }
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.white.opacity(0.85))
             }
+            .buttonStyle(.plain)
+            .help(L.dashboard)
 
             // CPU pill
             statPill(icon: "cpu",
@@ -336,7 +344,7 @@ struct ExpandedHeader: View {
             Spacer(minLength: 0)
 
             // 设置
-            Button(action: { openMainApp(path: "workbench") }) {
+            Button(action: { openMainApp(path: "settings") }) {
                 Image(systemName: "gearshape")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(.white.opacity(0.5))
@@ -345,6 +353,7 @@ struct ExpandedHeader: View {
                     .clipShape(RoundedRectangle(cornerRadius: 7))
             }
             .buttonStyle(.plain)
+            .help(L.settings)
 
             // 关闭
             Button(action: onClose) {
@@ -412,9 +421,7 @@ func openMainApp(path: String) {
         "/Applications/TokenTier.app",
         home + "/Applications/tokentier.app",
         home + "/Applications/TokenTier.app",
-        "/Applications/TokenNet Gateway.app",
         "/Applications/TokenNet.app",
-        home + "/Applications/TokenNet Gateway.app",
         home + "/Applications/TokenNet.app",
     ]
     if let host, host.pathExtension == "app", Bundle(url: host)?.bundleIdentifier == "com.tokentier.desktop" {
@@ -441,7 +448,6 @@ func openMainApp(path: String) {
         srcTauri + "/target/debug/tokentier-desktop",
         srcTauri + "/target/debug/tokentier",
         srcTauri + "/target/debug/tokennet-desktop",
-        srcTauri + "/target/debug/TokenNet Gateway",
     ]
     for devBin in devBins {
         if FileManager.default.fileExists(atPath: devBin) {
@@ -501,71 +507,56 @@ private func sendDesktopMessage(_ message: [String: String]) -> Bool {
 // MARK: - SysInfo Model
 
 struct SysInfo {
-    var networkOK: Bool
     var cpuPct: Int
     var memPct: Int
 
     static var placeholder: SysInfo {
         SysInfo(
-            networkOK: false,
             cpuPct: 0,
             memPct: 0
         )
     }
 }
 
-// Older gateways provide daily and weekly limits on their agent rows.
-private func gatewayPlan(_ item: [String: Any]) -> QuotaPlan? {
-    let now = Date()
-    let windows = [("daily", 1440), ("weekly", 10080)].compactMap { key, minutes -> SubscriptionQuota.Window? in
-        let limit = intValue(item[key + "Limit"])
-        let used = intValue(item[key + "Used"])
-        guard limit > 0, used >= 0, let reset = parseDate(item[key + "ResetAt"] as? String), reset > now else { return nil }
-        let remaining = max(0, limit - used)
-        return .init(minutes: minutes, remaining: Int(100 * Double(remaining) / Double(limit)), reset: reset,
-                     amount: remaining, unit: item["quotaUnit"] as? String)
-    }
-    guard !windows.isEmpty else { return nil }
-    let name = item["shortName"] as? String ?? item["name"] as? String ?? IslandStrings.shared.gateway
-    var id = item["agentType"] as? String ?? ""
-    switch id {
-    case "codex_desktop": id = "codex"
-    case "claudecode", "claudecode_desktop": id = "claude"
-    case "hermes_desktop": id = "hermes_agent"
-    case "": id = name
-    default: break
-    }
-    let key = (item["channelId"] as? Int).map { "channel/\($0)" } ?? "legacy/" + id
-    let label = item["plan"] as? String ?? ""
-    let title = label.isEmpty || label == "CodingPlan" ? name : label
-    return QuotaPlan(id: key, title: title, windows: windows)
-}
-
 extension IslandState {
     func applyData(_ payload: [String: Any]) {
-        if ["gatewayCalls", "localCalls", "recentLocalIds", "activeAgentIds"].contains(where: { payload[$0] != nil }) {
+        // A status-only frame may omit data. Explicit revocation discards it.
+        if let allowed = payload["localAllowed"] as? Bool, localAllowed != allowed {
+            localAllowed = allowed
+            if !allowed {
+                apps = OpenAgents()
+                activity = IslandActivity()
+            }
+        }
+        if let allowed = payload["quotaAllowed"] as? Bool, quotaAllowed != allowed {
+            quotaAllowed = allowed
+            if !allowed {
+                quota = DeviceQuota()
+                balances = []
+            }
+        }
+        if let allowed = payload["usageAllowed"] as? Bool, usageAllowed != allowed {
+            usageAllowed = allowed
+            if !allowed { usage = IslandUsage() }
+        }
+        if localAllowed, ["localCalls", "recentLocalIds", "activeAgentIds"].contains(where: { payload[$0] != nil }) {
             activity = IslandActivity(payload)
         }
-        if let data = payload["quota"] as? [String: Any] {
+        if quotaAllowed, let data = payload["quota"] as? [String: Any] {
             quota = DeviceQuota(data, plans: payload["agentPlans"] as? [[String: Any]] ?? [])
         }
-        if let rows = payload["balances"] as? [[String: Any]] {
+        if quotaAllowed, let rows = payload["balances"] as? [[String: Any]] {
             balances = rows.compactMap(IslandBalance.init)
         }
         // The smaller status frames omit usage between background scans.
-        if let data = payload["usage"] as? [String: Any] {
+        if usageAllowed, let data = payload["usage"] as? [String: Any] {
             usage = IslandUsage(data)
         }
         if let system = payload["system"] as? [String: Any] {
             sysInfo = SysInfo(
-                networkOK: boolValue(system["networkOk"]),
                 cpuPct: intValue(system["cpuPct"]),
                 memPct: intValue(system["memPct"])
             )
-        }
-
-        if let agentPayloads = payload["agents"] as? [[String: Any]] {
-            legacy = agentPayloads.compactMap(gatewayPlan)
         }
     }
 }
@@ -576,22 +567,4 @@ private func intValue(_ value: Any?) -> Int {
     if let double = value as? Double { return Int(double) }
     if let string = value as? String { return Int(string) ?? 0 }
     return 0
-}
-
-private func boolValue(_ value: Any?) -> Bool {
-    if let bool = value as? Bool { return bool }
-    if let int = value as? Int { return int != 0 }
-    if let string = value as? String {
-        return ["true", "1", "yes", "connected", "active", "running"].contains(string.lowercased())
-    }
-    return false
-}
-
-private func parseDate(_ value: String?) -> Date? {
-    guard let value, !value.isEmpty else { return nil }
-    let iso = ISO8601DateFormatter()
-    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    if let date = iso.date(from: value) { return date }
-    iso.formatOptions = [.withInternetDateTime]
-    return iso.date(from: value)
 }

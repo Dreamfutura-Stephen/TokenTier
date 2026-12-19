@@ -5,7 +5,7 @@ import { PROVIDERS, azureEndpoint, channelName, initialChannel, initialModels, m
 const preset = id => PROVIDERS.find(p => p.id === id)
 const channel = p => ({ name: p.name, vendorType: p.type, baseUrl: p.baseUrl, models: ['my-model', 'old'] })
 
-test('fresh providers and the bundled placeholder start unlinked; edits preserve existing access', () => {
+test('new providers remain unlinked on downgrade and edits preserve legacy metadata', () => {
   const empty = { agentTypes: [], explicitAgentSelection: true }
   assert.deepEqual(initialChannel(), empty)
   const seed = { id: 1, name: 'OpenAI 官方', vendorType: 'OpenAI', baseUrl: '', apiKey: '', agentTypes: [] }
@@ -68,7 +68,7 @@ test('Azure requires a resource and a deployment, not a public model ID', () => 
   assert.deepEqual(initialModels(p), [])
 })
 
-test('saved defaults survive catalog expansion, remote results, partial bulk edits and re-opening', () => {
+test('saved selections survive catalog expansion, remote results, partial bulk edits and re-opening', () => {
   const p = preset('deepseek')
   const saved = channel(p)
   const selected = initialModels(p, saved)
@@ -82,7 +82,7 @@ test('saved defaults survive catalog expansion, remote results, partial bulk edi
   assert.deepEqual(saved.models, ['my-model', 'old'])
 })
 
-test('duplicate names use separate agent identities even after reopening a saved channel', () => {
+test('duplicate names use separate provider identities even after reopening a saved channel', () => {
   const qwen = preset('qwen')
   const custom = {...qwen, id: 'custom_1', isCustom: true, baseUrl: 'https://example.org/api'}
   const saved = {...channel(custom), providerId: custom.id}

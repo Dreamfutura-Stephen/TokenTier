@@ -12,6 +12,11 @@ type BillingStore = {
 
 const key = 'tokentier-billing-v1'
 const empty: BillingConfig = { accounts: [], assignments: [] }
+async function persist(config: BillingConfig) {
+  if (isTauri) await invoke('save_billing_config', { config })
+  else localStorage.setItem(key, JSON.stringify(config))
+}
+
 let pending = false
 export const useBillingStore = create<BillingStore>((set, get) => ({
   config: empty, ready: false, error: null,
@@ -23,6 +28,14 @@ export const useBillingStore = create<BillingStore>((set, get) => ({
         ? await invoke('load_billing_config')
         : JSON.parse(localStorage.getItem(key) ?? 'null') ?? empty
       if (!Array.isArray(config.accounts) || !Array.isArray(config.assignments)) throw new Error('billing')
+      // Earlier snapshots had no date. Anchor once on upgrade, never charge
+      // history already reflected in an existing balance.
+      const legacy = config.accounts.filter(a => a.mode === 'api' && a.apiQuota && a.apiQuotaFrom == null)
+      if (legacy.length) {
+        const from = Math.floor(Date.now() / 1000) + 1
+        for (const account of legacy) account.apiQuotaFrom = from
+        await persist(config)
+      }
       set({ config, ready: true, error: null })
     } catch {
       set({ error: 'read_error' })
@@ -34,8 +47,7 @@ export const useBillingStore = create<BillingStore>((set, get) => ({
     if (pending || !get().ready) throw new Error('billing unavailable')
     pending = true
     try {
-      if (isTauri) await invoke('save_billing_config', { config })
-      else localStorage.setItem(key, JSON.stringify(config))
+      await persist(config)
       set({ config, error: null })
     } catch (error) {
       set({ error: 'save_error' })

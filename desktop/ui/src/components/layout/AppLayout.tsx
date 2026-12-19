@@ -1,3 +1,4 @@
+import { useSources } from '../../stores/sourceStore'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import WindowChrome, { TITLEBAR_HEIGHT } from './WindowChrome'
@@ -11,8 +12,9 @@ import { apiQuotaTarget } from '../ApiQuotaValue'
 import { useGatewayStore, type Channel } from '../../stores/gatewayStore'
 import { useNotificationStore } from '../../stores/notificationStore'
 
+const Sources = lazy(() => import('../../pages/Sources'))
 const Workbench = lazy(() => import('../../pages/Workbench'))
-const Gateway  = lazy(() => import('../../pages/Gateway'))
+const Providers = lazy(() => import('../../pages/Providers'))
 const Agents   = lazy(() => import('../../pages/Agents'))
 const Stats    = lazy(() => import('../../pages/Stats'))
 const Logs = lazy(() => import('../../pages/Logs'))
@@ -34,7 +36,8 @@ function CurrentPage() {
   return (
     <Suspense fallback={<PageLoader />}>
       {page === 'workbench' && <Workbench />}
-      {page === 'gateway'  && <Gateway />}
+      {page === 'providers'  && <Providers />}
+      {page === 'sources' && <Sources />}
       {page === 'agents'   && <Agents />}
       {page === 'logs'     && <Logs />}
       {page === 'stats'    && <Stats />}
@@ -55,7 +58,7 @@ function useExternalNavigation() {
       ['show-settings', 'settings'],
       ['show-about', 'settings'],
     ]
-    const validPages = new Set<NavPage>(['workbench', 'agents', 'gateway', 'stats', 'logs', 'settings', 'terminal'])
+    const validPages = new Set<NavPage>(['workbench', 'sources', 'agents', 'providers', 'stats', 'logs', 'settings', 'terminal'])
     const unlisteners: Array<() => void> = []
     let disposed = false
 
@@ -172,7 +175,10 @@ export default function AppLayout() {
   const { t } = useTranslation()
   const page = useAppStore((s) => s.currentPage)
   const setPage = useAppStore((s) => s.setPage)
-  const isSettings = page === 'settings'
+  const { data, reload, error } = useSources()
+  useEffect(() => { void reload() }, [reload])
+  const onboarded = !!data?.onboarded
+  const isSettings = onboarded && page === 'settings'
   const islandVisible = useAppStore((s) => s.islandVisible)
   const trayVisible = useAppStore((s) => s.trayVisible)
   const lastTrayVisible = useRef(false)
@@ -203,13 +209,14 @@ export default function AppLayout() {
           </>
         )}
       </WindowChrome>
-      {!isSettings && <Sidebar />}
+      {onboarded && !isSettings && <Sidebar />}
       <main className="app-main-surface flex-1 min-w-0 overflow-y-auto" style={{ marginTop: isSettings ? 0 : TITLEBAR_HEIGHT }} key={page}>
-        <CurrentPage />
+        {onboarded ? <CurrentPage /> : data || error
+          ? <Suspense fallback={<PageLoader />}><Sources onboarding /></Suspense> : <PageLoader />}
       </main>
-      <NotificationQuotaMonitor />
+      {data?.quota.enabled && <NotificationQuotaMonitor />}
       <NotificationHost />
-      {quotaTarget && <Suspense fallback={null}>
+      {data?.quota.enabled && quotaTarget && <Suspense fallback={null}>
         <ApiQuota key={quotaTarget} target={quotaTarget} onClose={closeQuota} />
       </Suspense>}
     </div>

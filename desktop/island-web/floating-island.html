@@ -159,8 +159,6 @@
     border-bottom: 1px solid rgba(255,255,255,0.08);
     flex-shrink: 0;
   }
-  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-  .status-label { font-size: 11px; font-weight: 600; color: rgba(255,255,255,0.75); }
   .sys-badge {
     display: flex; align-items: center; gap: 4px;
     background: rgba(255,255,255,0.07);
@@ -288,7 +286,7 @@
   .calendar .month:last-of-type { justify-self: end; }
 
   /* The Windows flyout uses the whole notification-area window, without a draggable pill. */
-  #dashboard { display: none; }
+  #dashboard { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 650; }
   .tray { --panel-w: 100vw; --panel-h: 100vh; }
   .tray #island.expanded {
     height: 100%; max-height: none; border-radius: 14px; transition: none;
@@ -300,10 +298,10 @@
     height: 100%; max-height: none; padding: 0 10px 10px;
   }
   .tray #header { display: contents; }
-  .tray #header :is(.sys-badge,.status-dot,.status-label,.header-spacer) { display: none; }
-  .tray #dashboard { display: flex; align-items: center; gap: 4px; margin: 0 9px 0 6px; font-size: 14px; font-weight: 650; }
-  .tray #dashboard svg { width: 14px; color: #a5a5ad; }
-  .tray #dashboard:hover svg { color: var(--accent); }
+  .tray #header :is(.sys-badge,.header-spacer) { display: none; }
+  .tray #dashboard { margin: 0 9px 0 6px; font-size: 14px; }
+  #dashboard svg { width: 14px; color: #a5a5ad; }
+  #dashboard:hover svg { color: var(--accent); }
   .tray .icon-btn { width: 28px; height: 28px; border-radius: 6px; color: #ccc; }
   .tray [role=tablist] { grid-area: 1 / 2; font-size: 13px; gap: 12px; padding: 0 6px 0 0; }
   .tray [role=tab] { padding: 7px 3px; }
@@ -354,7 +352,7 @@
         <div class="breathe"></div>
         <span class="idle-label">TokenTier</span>
       </div>
-      <!-- Agent marquee (hidden when no agents) -->
+      <!-- Compact quota summary -->
       <div id="pill-content" style="display:none"></div>
     </div>
 
@@ -365,8 +363,6 @@
           TokenTier
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 12 12 4M4 4h8v8"/></svg>
         </button>
-        <div class="status-dot"></div>
-        <span class="status-label">网关 · —</span>
         <div class="sys-badge">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
           <span id="cpu-pct">--</span>
@@ -416,10 +412,11 @@ const stamp = document.getElementById("stamp");
 const refresh = document.getElementById("refresh");
 let isExpanded = false;
 let hoverTimer = null, collapseTimer = null;
-let agents = [], agentPlans = [], balances = [], quota = {}, usage = {};
+let agentPlans = [], balances = [], quota = {}, usage = {};
 let activity = {}, showOthers = false, lastQuotaHTML = '';
 let selected = "quota", period = 1, renderedDay = "";
 let quotaFailed = false;
+let quotaAllowed = false, usageAllowed = false, quotaRevision = 0;
 
 const pad = value => String(value).padStart(2, "0");
 const dayKey = date => [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join("-");
@@ -476,16 +473,9 @@ function meter(name, remaining, limit, unit, reset, api = false) {
 const units = { tokens: 'Token', requests: '次', credits: '积分', balance: '余额' };
 const apiTarget = /^(?:channel\/[0-9]+|local\/[a-z0-9_-]+\/[A-Za-z0-9._-]+)$/;
 
-function agentId(agent) {
-  const id = (agent.agentType || agent.shortName || agent.name || '').toLowerCase().replace(/ agent$/, '').replaceAll(' ', '_');
-  if (id === 'codex_desktop') return 'codex';
-  if (['claudecode', 'claudecode_desktop', 'claude_code'].includes(id)) return 'claude';
-  return id === 'hermes_desktop' ? 'hermes_agent' : id;
-}
-
 function planTitle(row) {
   if (row.mode === 'api') return ['API', row.provider].filter(Boolean).join(' · ');
-  if (row.channelId != null || row.agent) return row.plan || row.name;
+  if (row.channelId != null) return row.plan || row.name;
   if (row.id === 'minimax' && row.plan && !row.plan.startsWith('MiniMax')) {
     return 'MiniMax ' + row.plan.replace(/^M Plan · /, '');
   }
@@ -497,7 +487,7 @@ function planTitle(row) {
 function quotaRows(now) {
   const rows = [];
   const installed = new Map((quota.installed ?? []).map(tool => [tool.id, tool]));
-  const subscriptions = new Map(), localApi = new Set(), channels = new Map();
+  const subscriptions = new Map(), localApi = new Set(), channels = new Set();
   for (const item of agentPlans) {
     if (item.mode === 'subscription' && item.channelId == null) {
       subscriptions.set(item.id, item);
@@ -522,7 +512,7 @@ function quotaRows(now) {
       const plan = [item.provider, item.plan !== item.provider && item.plan].filter(Boolean).join(' · ');
       const row = { id: item.id, name: item.name, mode: item.mode, provider: item.provider,
         plan: api ? undefined : plan, channelId, target, limits };
-      if (!local) channels.set(channelId, row);
+      if (!local) channels.add(channelId);
       rows.push(row);
     }
   }
@@ -532,7 +522,7 @@ function quotaRows(now) {
   const codexPlan = freshQuota(now, codexChecked) ? quota.plan : undefined;
   if ((codexPlan || codexWindows.length) && !installed.has('codex')) installed.set('codex', { name: 'Codex' });
   for (const [id, tool] of installed) {
-    // A local API login supersedes cached windows. Gateway API channels can coexist.
+    // A local API login supersedes cached windows. Configured balances remain separate.
     if (localApi.has(id)) continue;
     const sub = subscriptions.get(id);
     // The top-level windows are exclusively Codex, even if other tools have no readings.
@@ -544,37 +534,14 @@ function quotaRows(now) {
       label: duration(w.minutes), remaining: w.remaining, limit: 100, unit: '%', reset: w.reset,
     })) });
   }
-  for (const agent of agents) {
-    const id = agentId(agent);
-    const limits = [
-      ['日额度', agent.dailyLimit, agent.dailyUsed, agent.dailyResetAt],
-      ['周额度', agent.weeklyLimit, agent.weeklyUsed, agent.weeklyResetAt],
-    ].filter(([,limit,used,reset]) => limit > 0 && used >= 0 && !(Date.parse(reset) / 1000 <= now))
-      .map(([label,limit,used,reset]) => ({
-        label, remaining: Math.max(0, limit - used), limit,
-        unit: units[agent.quotaUnit] ?? agent.quotaUnit, reset: Date.parse(reset) / 1000,
-      }));
-    if (!limits.length) continue;
-    const channel = channels.get(agent.channelId);
-    if (channel) {
-      if (channel.mode !== 'api' && !channel.limits.length) channel.limits = limits;
-      continue;
-    }
-    if (agent.channelId == null && localApi.has(id)) continue;
-    const row = { id, name: agent.name, plan: agent.plan, limits, agent, channelId: agent.channelId };
-    if (agent.channelId != null) channels.set(agent.channelId, row);
-    rows.push(row);
-  }
   // The compact pill and the expanded tray must lead with the same API.
-  const activeChannels = new Set((activity.gatewayCalls ?? []).filter(c => c.calling === true && c.channelId != null).map(c => c.channelId));
   function order(row) {
     if (row.mode === 'api') {
-      if (activeChannels.has(row.channelId)) return 0;
       if (row.channelId == null && activity.localCalls?.includes(row.id)) return 1;
       return row.limits.length ? 2 : 5;
     }
     if (!row.limits.length) return 6;
-    return row.channelId != null || row.agent ? 4 : 3;
+    return row.channelId != null ? 4 : 3;
   }
   return rows.filter(row => row.mode || row.limits.length || row.plan || !rows.some(other => other.id === row.id && other.limits.length))
     .sort((a, b) => order(a) - order(b));
@@ -599,7 +566,7 @@ function guideFor(id, issue) {
     case 'codebuddy': return '登录 CodeBuddy 官网，点击头像 → 个人主页 → 套餐与用量。';
     case 'claude': return '在 Claude Code 会话中输入 <code>/usage</code>，查看套餐使用情况。';
     default: return '登录智能体官网，在账户中查看套餐用量。使用 API 时请前往' +
-      (window.__TAURI_IPC__ ? '<button data-provider>供应商配置 ↗</button>' : '供应商配置') + '。';
+      (window.__TAURI_IPC__ ? '<button data-provider>额度管理 ↗</button>' : '额度管理') + '。';
   }
 }
 
@@ -615,47 +582,46 @@ function quotaCard(row) {
 }
 
 function groupCalls(rows) {
-  const { localCalls = [], recentLocalIds = [], gatewayCalls = [] } = activity;
+  const { localCalls = [], recentLocalIds = [] } = activity;
   const byPlan = new Map(), recent = new Set(), activeNames = new Set();
-  function add(source, name, status) {
-    activeNames.add(name);
-    if (!byPlan.has(source)) byPlan.set(source, new Map());
-    byPlan.get(source).set(name, status);
-  }
-  // A local task can span several requests. Recent logs may belong to a
-  // previous login, so only show the current plan alongside live activity.
+  // Recent usage may belong to a previous login. Only attach current tasks.
   for (const id of new Set([...localCalls, ...recentLocalIds])) {
-    const source = rows.find(row => !row.agent && row.channelId == null && row.id === id);
+    const source = rows.find(row => row.channelId == null && row.id === id);
     const name = ({ codex: 'Codex', minimax: 'MiniMax Code', claude: 'Claude', mmx: 'MiniMax CLI' })[id]
       ?? source?.name ?? quota.installed?.find(tool => tool.id === id)?.name ?? id;
-    if (gatewayCalls.some(call => call.calling === true && call.id === id && call.name === name)) continue;
-    if (localCalls.includes(id)) add(source, name, '任务中');
-    else recent.add(name);
+    if (localCalls.includes(id)) {
+      activeNames.add(name);
+      if (!byPlan.has(source)) byPlan.set(source, new Set());
+      byPlan.get(source).add(name);
+    } else if (!activeNames.has(name)) recent.add(name);
   }
-  for (const call of gatewayCalls) {
-    if (!call.id || !call.name) continue;
-    if (call.calling !== true) { recent.add(call.name); continue; }
-    const source = call.channelId == null ? undefined : rows.find(row => row.channelId === call.channelId);
-    add(source, call.name, '请求中');
-  }
-  for (const name of activeNames) recent.delete(name);
   return { byPlan, recent };
 }
 
 function callers(group, label) {
   if (!group) return '';
   return '<div class="callers"><span>' + label + '</span><div>' +
-    [...group].map(([name, status]) => '<div class="caller"><span>' + escapeText(name) +
-      '</span><small>' + status + '</small></div>').join('') + '</div></div>';
+    [...group].map(name => '<div class="caller"><span>' + escapeText(name) +
+      '</span><small>任务中</small></div>').join('') + '</div></div>';
+}
+
+function renderDisabled(message) {
+  refresh.hidden = true;
+  stamp.textContent = '';
+  lastQuotaHTML = '';
+  panel.removeAttribute('aria-busy');
+  panel.innerHTML = '<section class="card"><div class="empty"><strong>' + message +
+    '</strong><button data-sources>管理数据来源 ↗</button></div></section>';
 }
 
 function renderQuota() {
+  if (!quotaAllowed) return renderDisabled('未开启额度查询');
   const now = Math.floor(Date.now() / 1000);
   const rows = quotaRows(now);
   const loading = refresh.disabled || (!quota.checked && !quotaFailed);
   panel.setAttribute('aria-busy', String(loading));
   refresh.textContent = loading ? '检测中' : quotaFailed ? '重试' : '重新检测';
-  stamp.textContent = quotaFailed ? '更新失败' : rows.some(row => !row.agent && row.channelId == null && row.mode !== 'api' && row.limits.length) ? updated(quota.checked || quota.codexChecked) : '';
+  stamp.textContent = quotaFailed ? '更新失败' : rows.some(row => row.channelId == null && row.mode !== 'api' && row.limits.length) ? updated(quota.checked || quota.codexChecked) : '';
   const cards = [], others = [];
   const plans = [];
   for (const row of rows) {
@@ -675,8 +641,8 @@ function renderQuota() {
   } else if (!cards.length && !others.length) {
     if (quotaFailed) cards.push('读取额度失败，请重试。');
     else if (tray) cards.push('<div class="empty"><strong>暂未获取额度</strong>' +
-      '<p>打开并登录智能体后，点击「重新检测」。<br>使用 API 时，可在供应商配置中关联账号。</p>' +
-      '<button data-provider>供应商配置 ↗</button></div>');
+      '<p>打开并登录智能体后，点击「重新检测」。<br>使用 API 时，可在额度管理中设置预算。</p>' +
+      '<button data-provider>额度管理 ↗</button></div>');
     else cards.push('先登录并使用智能体，然后重新检测额度。');
   }
   let html = cards.map(content => '<section class="card">' + content + '</section>').join('');
@@ -866,6 +832,7 @@ function renderChart(container, { html, points, tip, order, total }) {
 
 function renderTab() {
   if (selected === "quota") return renderQuota();
+  if (!usageAllowed) return renderDisabled('未开启用量统计');
   refresh.hidden = true;
   panel.removeAttribute('aria-busy');
   lastQuotaHTML = '';
@@ -898,24 +865,34 @@ function acceptQuota(next) {
 function applySnapshot(snapshot) {
   if (!snapshot) return;
   if (!tray && snapshot.system) {
-    const { cpuPct, memPct, networkOk } = snapshot.system;
+    const { cpuPct, memPct } = snapshot.system;
     document.getElementById('cpu-pct').textContent = Math.round(cpuPct) + '%';
     document.getElementById('mem-pct').textContent = Math.round(memPct) + '%';
-    document.querySelector('.status-label').textContent = networkOk ? '网关 · 已连接' : '网关 · 离线';
-    document.querySelector('.status-dot').style.background = networkOk ? 'var(--accent)' : '#ff716c';
   }
-  if (snapshot.agents) agents = snapshot.agents;
-  if (Array.isArray(snapshot.agentPlans)) agentPlans = snapshot.agentPlans;
-  if (snapshot.balances) balances = snapshot.balances;
-  const { localCalls, recentLocalIds, gatewayCalls, activeAgentIds } = snapshot;
-  if (localCalls || recentLocalIds || gatewayCalls || activeAgentIds) {
-    activity = { localCalls, recentLocalIds: recentLocalIds ?? activeAgentIds, gatewayCalls };
+  const previouslyAllowed = usageAllowed;
+  usageAllowed = snapshot.usageAllowed === true;
+  if (!usageAllowed) usage = {};
+  if (snapshot.localAllowed !== true) activity = {};
+  quotaAllowed = snapshot.quotaAllowed === true;
+  if (!quotaAllowed) {
+    quotaRevision++;
+    agentPlans = [];
+    balances = [];
+    quota = {};
+    refresh.disabled = false;
+    quotaFailed = false;
   }
-  if (snapshot.quota) acceptQuota(snapshot.quota);
+  if (quotaAllowed && Array.isArray(snapshot.agentPlans)) agentPlans = snapshot.agentPlans;
+  if (quotaAllowed && snapshot.balances) balances = snapshot.balances;
+  const { localCalls, recentLocalIds, activeAgentIds } = snapshot;
+  if (snapshot.localAllowed === true && (localCalls || recentLocalIds || activeAgentIds)) {
+    activity = { localCalls, recentLocalIds: recentLocalIds ?? activeAgentIds };
+  }
+  if (quotaAllowed && snapshot.quota) acceptQuota(snapshot.quota);
   const changed = snapshot.usage && ['checked', 'partial', 'scanning', 'failed'].some(key => snapshot.usage[key] !== usage[key]);
-  if (snapshot.usage) usage = snapshot.usage;
+  if (usageAllowed && snapshot.usage) usage = snapshot.usage;
   if (!isExpanded) renderPill();
-  else if (selected === 'quota' || changed || renderedDay !== dayKey(new Date())) renderTab();
+  else if (previouslyAllowed !== usageAllowed || selected === 'quota' || changed || renderedDay !== dayKey(new Date())) renderTab();
 }
 
 function revealQuota() {
@@ -930,29 +907,33 @@ function revealQuota() {
 }
 
 async function refreshQuota() {
-  if (refresh.disabled) return;
+  if (!quotaAllowed || refresh.disabled) return;
+  const revision = quotaRevision;
   refresh.disabled = true;
   quotaFailed = false;
   if (isExpanded && selected === 'quota') renderQuota();
   try {
     await invoke('refresh_local_quota');
+    if (revision !== quotaRevision) return;
     const latest = (await invoke('get_local_channels')).quota;
     if (!latest?.checked) throw new Error('No quota snapshot');
-    quota = latest;
+    if (revision === quotaRevision) quota = latest;
   } catch {
-    quotaFailed = true;
+    if (revision === quotaRevision) quotaFailed = true;
   } finally {
-    refresh.disabled = false;
-    revealQuota();
+    if (revision === quotaRevision) {
+      refresh.disabled = false;
+      revealQuota();
+    }
   }
 }
 
 function openQuota() {
-  if (refresh.disabled) return;
+  if (!quotaAllowed || refresh.disabled) return;
   const now = Math.floor(Date.now() / 1000);
   const age = now - (quota.checked ?? 0);
   const missing = quotaRows(now).some(row =>
-    !row.agent && row.channelId == null && row.mode !== 'api' && ['codex', 'minimax', 'mmx'].includes(row.id) && !row.limits.length);
+    row.channelId == null && row.mode !== 'api' && ['codex', 'minimax', 'mmx'].includes(row.id) && !row.limits.length);
   // Reuse a recent check, including a short cooldown for unavailable accounts.
   if (window.__TAURI_IPC__ && (age < 0 || age >= 30 || (age >= 5 && missing))) {
     void refreshQuota();
@@ -1014,16 +995,15 @@ if (window.__TAURI_IPC__) {
   await appWindow.listen('island-data', event => applySnapshot(event.payload));
   if (tray) {
     // The same hidden WebView is reused across tray clicks.
-    await appWindow.listen('tray-open', event => {
+    await appWindow.listen('tray-reset', () => applySnapshot({}));
+    await appWindow.listen('tray-open', () => {
       activity = {};
-      if (event.payload) acceptQuota(event.payload);
       openQuota();
     });
     closeBtn.onclick = () => appWindow.hide();
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape') appWindow.hide();
     });
-    document.getElementById('dashboard').onclick = () => invoke('open_main_window', { page: 'workbench' });
     await appWindow.emit('tray-ready');
   } else {
     appWindow.listen('island-expand', expand);
@@ -1035,10 +1015,13 @@ if (window.__TAURI_IPC__) {
     }
   }
   panel.addEventListener('click', event => {
+    if (event.target.closest('[data-sources]')) invoke('open_main_window', { page: 'sources' });
+    if (!quotaAllowed) return;
     const target = event.target.closest('[data-api-quota]')?.dataset.apiQuota;
     if (apiTarget.test(target)) invoke('open_main_window', { page: 'api-quota/' + target });
     if (event.target.closest('[data-provider]')) invoke('open_main_window', { page: 'gateway' });
   });
+  document.getElementById('dashboard').onclick = () => invoke('open_main_window', { page: 'workbench' });
   refresh.onclick = refreshQuota;
   document.getElementById('settings').onclick = () => invoke('open_main_window', { page: 'settings' });
 }

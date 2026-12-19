@@ -1,5 +1,3 @@
-import { isManualGateway } from './gatewaySetup.ts'
-
 const originalCatalog = [
   { key: 'claudecode',         name: 'ClaudeCode',         icon: 'terminal',              desc: 'Anthropic coding agent', descKey: 'agentCatalog.claudeCodeDesc' },
   { key: 'claudecode_desktop', name: 'ClaudeCode Desktop', icon: 'desktop_mac',           desc: 'ClaudeCode desktop companion', descKey: 'agentCatalog.claudeCodeDesktopDesc' },
@@ -12,7 +10,6 @@ const originalCatalog = [
   { key: 'windsurf',           name: 'Windsurf',           icon: 'cyclone',               desc: 'Visual Programming IDE', descKey: 'agentCatalog.windsurfDesc' },
   { key: 'hermes_agent',       name: 'Hermes Agent',       icon: 'smart_toy',             desc: 'Hermes agent runtime', descKey: 'agentCatalog.hermesAgentDesc' },
   { key: 'hermes_desktop',     name: 'Hermes Desktop',     icon: 'desktop_mac',           desc: 'Hermes desktop runtime', descKey: 'agentCatalog.hermesDesktopDesc' },
-  { key: 'custom',             name: 'Custom',             nameKey: 'agentCatalog.customName', icon: 'settings_applications', desc: 'Any custom integration', descKey: 'agentCatalog.customDesc' },
 ]
 
 export const readOnlyAgents = [
@@ -57,20 +54,11 @@ const otherAgents = [
   { key: 'gemini_assist', name: 'Gemini Code Assist', kind: 'VS Code', vendor: 'Google' },
 ] as const
 
-const configurable = originalCatalog.filter(agent => agent.key !== 'custom')
+const originalAgents = originalCatalog
   .map(agent => ({ ...agent, name: agent.name.replace('ClaudeCode', 'Claude Code') }))
 
-export const directory = [...configurable, ...readOnlyAgents, ...otherAgents]
+export const directory = [...originalAgents, ...readOnlyAgents, ...otherAgents]
 export type DirectoryAgent = typeof directory[number]
-
-// Empty permissions in old files cover only the original built-in adapters.
-export const legacyAgentKeys = configurable.map(agent => agent.key)
-export const AGENT_CATALOG = [
-  ...originalCatalog,
-  ...directory.filter(agent => isManualGateway(agent.key)).map(({ key, name }) => ({
-    key, name, nameKey: undefined, icon: 'cable', desc: 'OpenAI Compatible', descKey: 'gatewaySetup.manual',
-  })),
-]
 
 export function installedAgents(installed: Record<string, boolean>, hidden: Set<string>) {
   return directory.filter(agent => installed[agent.key] === true && !hidden.has(agent.key))
@@ -96,7 +84,7 @@ export function loadHiddenAgents(storage: Pick<Storage, 'getItem'> = localStorag
     const ids = JSON.parse(value ?? storage.getItem('tokentier_agent_card_selection') ?? 'null')
     if (Array.isArray(ids)) {
       // Legacy settings stored the enabled gateway cards, before other tools had switches.
-      if (value === null) return new Set(configurable.map(agent => agent.key).filter(key => !ids.includes(key)))
+      if (value === null) return new Set(originalAgents.map(agent => agent.key).filter(key => !ids.includes(key)))
       return new Set(ids.filter(id => typeof id === 'string'))
     }
   } catch { /* An invalid preference must not suppress real installations. */ }

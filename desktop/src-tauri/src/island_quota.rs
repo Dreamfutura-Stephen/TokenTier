@@ -2,6 +2,7 @@
 mod local;
 mod mcode;
 mod minimax;
+use crate::local_usage::sources;
 pub(crate) use local::command_paths;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -168,13 +169,12 @@ fn account_plan(result: &Value) -> Option<&'static str> {
     }
 }
 
-pub fn installations() -> Vec<local::Agent> {
-    local::discover().agents
-}
-
 pub fn initial() -> Quota {
+    if !sources::quota_allowed() {
+        return Quota::default();
+    }
     Quota {
-        installed: Some(installations()),
+        installed: sources::local_allowed().then(|| local::discover(true).agents),
         routes: crate::local_channels::detect(),
         ..Quota::default()
     }
@@ -192,7 +192,15 @@ fn preview_codex(current: &mut Quota, codex: &Quota) -> bool {
 }
 
 pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Quota {
-    let mut detected = local::discover();
+    // The shared poller drops this future on preference changes. Its CLI
+    // children all use kill_on_drop, so they cannot outlive a revoked read.
+    if !sources::quota_allowed() {
+        return Quota::default();
+    }
+    let mut detected = local::discover(sources::local_allowed());
+    if !sources::quota_allowed() {
+        return Quota::default();
+    }
     let timeout = Duration::from_secs(15);
     let (codex, plan, code) = tokio::join!(
         async {
@@ -201,7 +209,9 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
                 .ok()
                 .flatten();
             if let (Some(tx), Some(codex)) = (progress, result.as_ref()) {
-                tx.send_if_modified(|current| preview_codex(current, codex));
+                tx.send_if_modified(|current| {
+                    sources::quota_allowed() && preview_codex(current, codex)
+                });
             }
             result
         },
@@ -233,6 +243,9 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
     if let Some(mmx) = detected.agents.iter_mut().find(|a| a.id == "mmx") {
         mmx.windows = plan.unwrap_or_default();
     }
+    if !sources::quota_allowed() {
+        return Quota::default();
+    }
     let mut quota = codex.unwrap_or_default();
     quota.routes = crate::local_channels::detect();
     quota.checked = now();
@@ -245,13 +258,24 @@ pub async fn refresh_local_quota(
     state: tauri::State<'_, tokio::sync::watch::Receiver<Quota>>,
     wake: tauri::State<'_, std::sync::Arc<tokio::sync::Notify>>,
 ) -> Result<(), ()> {
+    let mut changes = sources::subscribe();
+    if !sources::quota_allowed() {
+        return Err(());
+    }
     let mut updates = state.inner().clone();
     updates.borrow_and_update();
     wake.notify_one();
     // Include the poller's five-second cooldown and IPC delivery time.
     tokio::time::timeout(MCODE_TIMEOUT + Duration::from_secs(7), async {
         loop {
-            updates.changed().await.map_err(|_| ())?;
+            tokio::select! {
+                biased;
+                _ = changes.changed() => return Err(()),
+                result = updates.changed() => result.map_err(|_| ())?,
+            }
+            if !sources::quota_allowed() {
+                return Err(());
+            }
             if updates.borrow_and_update().checked > 0 {
                 return Ok(());
             }
@@ -263,9 +287,18 @@ pub async fn refresh_local_quota(
 
 #[tauri::command]
 pub fn get_local_channels(state: tauri::State<'_, tokio::sync::watch::Receiver<Quota>>) -> Value {
+    let empty = || json!({"channels": [], "codexMode": null, "quota": Quota::default()});
+    let changes = sources::subscribe();
+    if !sources::quota_allowed() {
+        return empty();
+    }
     let quota = state.borrow().clone();
+    let channels = crate::local_channels::detect();
+    if changes.has_changed().unwrap_or(true) || !sources::quota_allowed() {
+        return empty();
+    }
     json!({
-        "channels": crate::local_channels::detect(),
+        "channels": channels,
         "codexMode": quota.mode,
         "quota": quota,
     })

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { localUsageAgents, logsForRange, modelCalls, monthlyUsage, selectUsage, tokenBreakdown } from '../src/lib/usageMetrics.ts'
+import { hasTranscript, localUsageAgents, logsForRange, modelCalls, monthlyUsage, selectUsage, tokenBreakdown } from '../src/lib/usageMetrics.ts'
 
 function record(time, totalTokens) {
   return { timestampSecs: new Date(time).getTime() / 1000, totalTokens }
@@ -33,18 +33,22 @@ test('uses calendar days even when clocks change', () => {
   assert.deepEqual(logsForRange(logs, day, day), logs.slice(0, 2))
 })
 
-test('agent and gateway views never merge duplicate observations', () => {
-  const codex = { agentType: 'codex', totalTokens: 100 }
+test('source filters preserve merged calls and only local observations have transcripts', () => {
+  const codex = { agentType: 'codex', totalTokens: 100, sources: ['local','magpie','cc_switch'] }
   const claude = { agentType: 'claude', model: 'deepseek-flash', totalTokens: 50 }
   const dsh = { agentType: 'dsh', model: 'deepseek-flash', provider: 'deepseek', totalTokens: 60 }
   const local = [codex, claude, dsh]
-  const gateway = [{ ...dsh, channelId: 1 }]
+  const proxy = { ...dsh, sources: ['cc_switch'] }
   assert.equal(localUsageAgents.dsh, 'DeepSeek Harness')
-  assert.deepEqual(selectUsage('local', local, gateway), local)
-  assert.deepEqual(selectUsage('codex', local, gateway), [codex])
-  assert.deepEqual(selectUsage('claude', local, gateway), [claude])
-  assert.deepEqual(selectUsage('dsh', local, gateway), [dsh])
-  assert.deepEqual(selectUsage('gateway', local, gateway), gateway)
+  assert.deepEqual(selectUsage('local', local), local)
+  assert.deepEqual(selectUsage('codex', local), [codex])
+  assert.deepEqual(selectUsage('claude', local), [claude])
+  assert.deepEqual(selectUsage('dsh', local), [dsh])
+  assert.deepEqual(selectUsage('cc_switch', [...local, proxy]), [codex, proxy])
+  assert.deepEqual(selectUsage('magpie', [...local, proxy]), [codex])
+  assert.equal(hasTranscript(proxy), false)
+  assert.equal(hasTranscript(codex), true)
+  assert.equal(hasTranscript(claude), true)
 })
 
 test('cache reads and writes are already part of input and total', () => {

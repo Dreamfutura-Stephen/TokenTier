@@ -10,7 +10,6 @@ export interface Channel {
   vendorType: VendorType
   providerId?: string
   weight: number
-  qps: number
   status: ChannelStatus
   models: string[]
   agentTypes: string[]
@@ -35,12 +34,6 @@ export interface Channel {
   apiKey?: string
   baseUrl?: string
   isCustom?: boolean
-  executionPolicy?: ChannelExecutionPolicy
-}
-
-export interface ChannelExecutionPolicy {
-  requestJitterMs: number
-  stripClientMetadata: boolean
 }
 
 export interface CustomProvider {
@@ -60,8 +53,13 @@ interface GatewayState {
   deleteChannel: (id: number) => Promise<void>
   loadChannels: () => Promise<void>
   addCustomProvider: (provider: CustomProvider) => Promise<void>
-  deleteCustomProvider: (id: string) => Promise<void>
   loadCustomProviders: () => Promise<void>
+}
+
+async function persistChannels(channels: Channel[]) {
+  if (isTauri && await invoke<boolean>('save_channels', { channels }) === false) {
+    throw new Error('Failed to save providers')
+  }
 }
 
 export const useGatewayStore = create<GatewayState>()((set, get) => ({
@@ -76,7 +74,7 @@ export const useGatewayStore = create<GatewayState>()((set, get) => ({
       const channels = await invoke<Channel[]>('get_channels')
       if (channels) set({ channels })
     } catch (e) {
-      console.warn('[gateway] load channels failed', e)
+      console.warn('[providers] load channels failed', e)
     } finally {
       set({ isLoading: false })
     }
@@ -85,57 +83,31 @@ export const useGatewayStore = create<GatewayState>()((set, get) => ({
   loadCustomProviders: async () => {
     if (!isTauri) return
     try {
-      const providers = await invoke<CustomProvider[]>('get_custom_providers').catch(() => null)
+      const providers = await invoke<CustomProvider[]>('get_custom_providers')
       if (providers) set({ customProviders: providers })
     } catch (e) {
-      console.warn('[gateway] load custom providers failed', e)
+      console.warn('[providers] load custom providers failed', e)
     }
   },
 
   addCustomProvider: async (provider) => {
-    const newProviders = [...get().customProviders, provider]
-    set({ customProviders: newProviders })
-    if (!isTauri) return
-    try {
-      await invoke('save_custom_providers', { providers: newProviders })
-    } catch (e) {
-      console.error('[gateway] save custom providers failed', e)
-    }
-  },
-
-  deleteCustomProvider: async (id) => {
-    const newProviders = get().customProviders.filter((p) => p.id !== id)
-    set({ customProviders: newProviders })
-    if (!isTauri) return
-    try {
-      await invoke('save_custom_providers', { providers: newProviders })
-    } catch (e) {
-      console.error('[gateway] delete custom provider failed', e)
-    }
+    const providers = [...get().customProviders, provider]
+    if (isTauri) await invoke('save_custom_providers', { providers })
+    set({ customProviders: providers })
   },
 
   addOrUpdateChannel: async (ch) => {
-    const newChannels = get().channels.find((c) => c.id === ch.id)
-      ? get().channels.map((c) => (c.id === ch.id ? ch : c))
-      : [...get().channels, ch]
-    if (isTauri) {
-      await invoke('save_channels', { channels: newChannels })
-      if (!ch.explicitAgentSelection || ch.agentTypes.length) {
-        await invoke('sync_channels_to_agents', { channels: newChannels })
-      }
-    }
-    set({ channels: newChannels })
+    const existing = get().channels
+    const channels = existing.some(c => c.id === ch.id)
+      ? existing.map(c => c.id === ch.id ? ch : c)
+      : [...existing, ch]
+    await persistChannels(channels)
+    set({ channels })
   },
 
   deleteChannel: async (id) => {
-    const newChannels = get().channels.filter((c) => c.id !== id)
-    set({ channels: newChannels })
-    if (!isTauri) return
-    try {
-      await invoke('save_channels', { channels: newChannels })
-      await invoke('sync_channels_to_agents', { channels: newChannels })
-    } catch (e) {
-      console.error('[gateway] delete channel failed', e)
-    }
+    const channels = get().channels.filter(c => c.id !== id)
+    await persistChannels(channels)
+    set({ channels })
   },
 }))

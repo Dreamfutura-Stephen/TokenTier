@@ -4,7 +4,7 @@ import type { RequestLog } from '../../lib/usageMetrics'
 export function sessionGroups(logs: RequestLog[]) {
   const groups = new Map<string, RequestLog[]>()
   for (const log of logs) {
-    if (!log.sessionId) continue
+    if (!log.sessionId || (log.sources && !log.sources.includes('local'))) continue
     const key = (log.projectId ?? 'unknown') + ':' + log.agentType + ':' + log.sessionId
     const group = groups.get(key)
     if (group) group.push(log)

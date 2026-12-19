@@ -1,5 +1,11 @@
 //! Read-only history import. Persist counters and cursors together, never transcript paths or lines.
+mod cc_switch;
 mod dsh;
+mod magpie;
+mod merge;
+pub(crate) mod sources;
+use merge::{External, Provenance};
+use std::borrow::Cow;
 mod media;
 #[cfg(target_os = "macos")]
 mod minimax;
@@ -91,8 +97,8 @@ struct LocalLog {
     project_name: Option<String>,
     timestamp_secs: u64,
     agent_id: usize,
-    agent_type: &'static str,
-    agent_name: &'static str,
+    agent_type: Cow<'static, str>,
+    agent_name: Cow<'static, str>,
     provider: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     plan_type: Option<String>,
@@ -112,13 +118,17 @@ struct LocalLog {
     #[serde(flatten)]
     bill: Option<Box<Bill>>,
     total_tokens: u64,
-    status: &'static str,
+    status: Cow<'static, str>,
+    #[serde(flatten)]
+    origin: Option<Box<Provenance>>,
     latency_ms: u64,
 }
 
 #[derive(Default, Serialize, Clone)]
 pub struct Snapshot {
     logs: Vec<LocalLog>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    excluded: Vec<LocalLog>,
     warnings: BTreeSet<&'static str>,
     scanning: bool,
 }
@@ -184,7 +194,7 @@ impl Snapshot {
                 continue;
             }
             if checked - log.timestamp_secs <= crate::ISLAND_ACTIVITY_SECS {
-                if let Some(id) = crate::island_agent_id(log.agent_type) {
+                if let Some(id) = crate::island_agent_id(&log.agent_type) {
                     active_at.entry(id).or_insert(log.timestamp_secs);
                 }
             }
@@ -213,10 +223,10 @@ impl Snapshot {
             })
             .collect();
         // Missing optional tools and unknown input/output splits do not reduce total tokens.
-        let partial = self
-            .warnings
-            .iter()
-            .any(|warning| !matches!(*warning, "codex_missing" | "claude_missing" | "incomplete"));
+        let partial = !self.excluded.is_empty()
+            || self.warnings.iter().any(|warning| {
+                !matches!(*warning, "codex_missing" | "claude_missing" | "incomplete")
+            });
         IslandUsage {
             checked,
             scanning: self.scanning,
@@ -611,8 +621,8 @@ impl History {
             logs.push(LocalLog {
                 timestamp_secs: e.timestamp_secs,
                 agent_id,
-                agent_type: source,
-                agent_name,
+                agent_type: source.into(),
+                agent_name: agent_name.into(),
                 event_id: key.clone(),
                 session_id,
                 project_id: project.map(|p| p.id.clone()),
@@ -635,13 +645,15 @@ impl History {
                         .flatten()
                         .fold(0, u64::saturating_add)
                 }),
-                status: "200",
+                status: "200".into(),
+                origin: None,
                 latency_ms: 0,
             });
         }
         logs.sort_unstable_by_key(|log| std::cmp::Reverse(log.timestamp_secs));
         Snapshot {
             logs,
+            excluded: Vec::new(),
             warnings,
             scanning: false,
         }
@@ -650,6 +662,7 @@ impl History {
 
 #[derive(Default)]
 struct Cache {
+    imports: [sources::Import; 2],
     history: Option<History>,
     dirty: bool,
     last: Option<(Instant, u64, Snapshot)>,
@@ -750,7 +763,18 @@ pub fn island_updates(app: tauri::AppHandle) -> tokio::sync::watch::Receiver<Isl
     });
     tauri::async_runtime::spawn(async move {
         let store = app.state::<UsageStore>();
+        let mut changes = sources::subscribe();
+        let mut revision = *changes.borrow();
         loop {
+            let latest = *changes.borrow_and_update();
+            if revision != latest {
+                revision = latest;
+                // Clear the previous frame even if the new scan stalls or fails.
+                tx.send_replace(IslandUsage {
+                    scanning: true,
+                    ..Default::default()
+                });
+            }
             let result = read_usage(
                 &app,
                 &store,
@@ -758,6 +782,9 @@ pub fn island_updates(app: tauri::AppHandle) -> tokio::sync::watch::Receiver<Isl
                 Snapshot::island_usage,
             )
             .await;
+            if changes.has_changed().unwrap_or(false) {
+                continue;
+            }
             let next = match result {
                 Ok(data) => data,
                 Err(_) => {
@@ -773,7 +800,10 @@ pub fn island_updates(app: tauri::AppHandle) -> tokio::sync::watch::Receiver<Isl
             if tx.send(next).is_err() {
                 break;
             }
-            tokio::time::sleep(Duration::from_secs(60)).await;
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(60)) => {},
+                _ = changes.changed() => {},
+            }
         }
     });
     rx
@@ -825,7 +855,13 @@ async fn read_usage<T: Send + 'static>(
                 return Ok(select(snapshot, *checked));
             }
         }
-        let snapshot = state.refresh(&path, &roots);
+        let prefs = sources::current();
+        let mut snapshot = if prefs.local {
+            state.refresh(&path, &roots)
+        } else {
+            Snapshot::default()
+        };
+        sources::append(&mut snapshot, &mut state.imports, &home, prefs);
         let checked = crate::unix_timestamp();
         let data = select(&snapshot, checked);
         state.last = Some((Instant::now(), checked, snapshot));
@@ -844,11 +880,16 @@ pub async fn get_session_messages(
     tauri::async_runtime::spawn_blocking(move || {
         let (location, path) = {
             let state = cache.lock().ok()?;
+            if !sources::local_allowed() {
+                return None;
+            }
             let history = state.history.as_ref()?;
             let location = history.locations.get(&event_id)?;
             (location.clone(), history.paths.get(&location.file)?.clone())
         };
-        transcript::read(&path, &location).ok()
+        transcript::read(&path, &location)
+            .ok()
+            .filter(|_| sources::local_allowed())
     })
     .await
     .ok()

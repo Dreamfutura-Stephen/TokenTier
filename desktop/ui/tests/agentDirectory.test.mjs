@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  AGENT_CATALOG, directory, installedAgents, searchAgents, loadHiddenAgents, hiddenAgentsKey,
+  directory, installedAgents, searchAgents, loadHiddenAgents, hiddenAgentsKey,
 } from '../src/lib/agentDirectory.ts'
 
 const keys = agents => agents.map(agent => agent.key)
@@ -10,9 +10,7 @@ const oldGateways = [
   'openclaw', 'cursor', 'windsurf', 'hermes_agent', 'hermes_desktop',
 ]
 
-test('gateway access is limited to known adapters and supported manual clients', () => {
-  assert.deepEqual(keys(AGENT_CATALOG).sort(), [...oldGateways, 'custom', 'workbuddy', 'codebuddy',
-    'qwen_code', 'aider', 'cline_vscode', 'continue_vscode', 'cherry_studio', 'zed'].sort())
+test('directory uses distinct identifiers for detected desktop apps, CLIs and extensions', () => {
   assert.equal(directory.length, 47)
   assert.equal(directory.length, new Set(keys(directory)).size)
   assert.equal(directory.some(agent => agent.key === 'custom'), false)

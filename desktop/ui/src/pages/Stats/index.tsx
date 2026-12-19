@@ -1,3 +1,4 @@
+import SourceAccess from '../../components/SourceAccess'
 import { mediaText, mediaTotals } from '../../lib/mediaUsage'
 import PriceInfo from './PriceInfo'
 import UsageCalendar from '../../components/UsageCalendar'
@@ -385,9 +386,8 @@ export default function Stats() {
   const openLogs = useAppStore(state => state.openLogs)
   const [tab, setTab] = useState<ReportTab>('overview')
   const [report,setReport] = useState<React.ComponentProps<typeof ReportGuide> | null>(null)
-  const showGateway = source === 'gateway' && tab !== 'quota'
-  const usage = useUsageLogs(showGateway, 0, tab === 'quota')
-  const requestLogs = useMemo(() => selectUsage(source, usage.logs, usage.logs), [source, usage.logs])
+  const usage = useUsageLogs(0, tab === 'quota')
+  const requestLogs = useMemo(() => selectUsage(source, usage.logs), [source, usage.logs])
   const [dateRange, setDateRange] = useState<DateRange>(() => ({
     start: toDateInputValue(addDays(new Date(), -29)),
     end: toDateInputValue(new Date()),
@@ -496,9 +496,10 @@ export default function Stats() {
     </header>
     {tab!=='quota' && filtersOpen && <div className="fee-filters">
       <select aria-label={t('usage.source')} value={source} onChange={e => setSource(e.target.value)}>
-        <option value="local">{t('usage.local')}</option>
+        <option value="local">{t('usage.combined')}</option>
         {Object.entries(localUsageAgents).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        <option value="gateway">{t('usage.gateway')}</option>
+        <option value="magpie">Magpie</option>
+        <option value="cc_switch">CC Switch</option>
       </select>
       <select value={selected} aria-label={t('workbench.model')} onChange={e => setModel(e.target.value)}>
         <option value="">{t('stats.allModels')}</option>
@@ -511,9 +512,9 @@ export default function Stats() {
       {(Object.keys(tabs) as ReportTab[]).map(key => <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{tabs[key]}</button>)}
       {tab!=='quota' && <button className="report-link" disabled={!calls} onClick={() => showLogs()}>{t('fees.details')} →</button>}
     </div>
-    {tab==='quota' ? <QuotaInsights range={dateRange} config={config} snapshot={usage.localChannels}
-      observedAt={usage.observedAt} failed={usage.quotaFailed} refresh={usage.refreshQuota} /> : <>
-    {(showGateway || usage.scanning || usage.warnings.length > 0 || !calls) && <UsageStatus {...usage} gateway={showGateway} />}
+    {!(tab==='quota' ? usage.quotaAllowed : usage.usageAllowed) ? <SourceAccess quota={tab==='quota'} /> : tab==='quota' ? <QuotaInsights allLogs={usage.logs} range={dateRange} config={config} snapshot={usage.localChannels}
+      observedAt={Math.max(usage.observedAt, usage.receivedAt ?? 0)} failed={usage.quotaFailed} refresh={usage.refreshQuota} /> : <>
+    {(usage.scanning || usage.warnings.length > 0 || !calls) && <UsageStatus {...usage} />}
     {!calls && costs && <><PriceInfo /><CostInsights data={costs} range={dateRange} /></>}
     {!calls ? <p className="report-empty">{t(usage.scanning ? 'usage.scanning' : 'workbench.emptyUsageDesc')}</p> : tab==='overview'
       ? <InsightOverview logs={filteredLogs} previous={previous} config={config} context={{...logContext,...dateRange}} range={dateRange} />
@@ -538,7 +539,7 @@ export default function Stats() {
       </div>
       {tab==='usage' && <UsageDetails logs={filteredLogs} context={{...logContext,...dateRange}}/>}
       {costs && <><PriceInfo /><CostInsights data={costs} range={dateRange}/></>}
-      {tab==='activity' && <Behavior key={JSON.stringify([dateRange,logContext])} logs={filteredLogs} range={dateRange} local={!showGateway}/>}
+      {tab==='activity' && <Behavior key={JSON.stringify([dateRange,logContext])} logs={filteredLogs} range={dateRange} local/>}
       <div className="report-line">
         <h2>{copy('details')}</h2>
         <select aria-label={copy('group')} value={dimension} onChange={e => {setDimension(e.target.value as Dimension); setLimit(50)}}>

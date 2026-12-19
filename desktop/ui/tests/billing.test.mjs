@@ -1,7 +1,7 @@
 import test from 'node:test'
 import { billingDisplay } from '../src/lib/billingDisplay.ts'
 import assert from 'node:assert/strict'
-import { isValidRule, resolveBilling, summarizeBilling } from '../src/lib/billing.ts'
+import { effectiveUnitPrice, isValidRule, resolveBilling, summarizeBilling } from '../src/lib/billing.ts'
 
 const price = { model: 'sample', input: '2', output: '8', read: '0.25', write: '3' }
 const rule = {
@@ -172,4 +172,24 @@ test('reference pricing requires a unique active exact model rate and never allo
     const updated = { ...api, rules: [rule, { ...replacement, from: 10 }] }
     assert.equal(summarizeBilling([sub], { ...config, accounts: [updated, subscription] }).equivalentCount, 0)
   }
+})
+
+test('provider multipliers adjust estimates only, including the custom equivalent, from the effective time', () => {
+  const rates = withRules(rule, { ...rule, from: 10, multiplier: '1.25' })
+  assert.deepEqual(summarizeBilling([{ ...log, timestampSecs: 9 }], rates).amounts, { CNY: '1.46' })
+  const result = summarizeBilling([log], rates)
+  assert.deepEqual(result.amounts, { CNY: '1.83' })
+  assert.deepEqual(result.equivalentAmounts, result.amounts)
+  assert.deepEqual(summarizeBilling([debit], rates).amounts, { CNY: '7.00' })
+  assert.deepEqual(summarizeBilling([{ ...debit, billedCurrency: 'USD', billedAmount: '2' }], rates).amounts, { USD: '2.00' })
+  for (const multiplier of ['0', '-1', 'NaN', '', '1e4']) assert.equal(isValidRule({ ...rule, multiplier }), false)
+})
+
+test('displayed rates apply recharge conversion and multiplier with the same decimal precision as estimates', () => {
+  const rate = {...rule, multiplier:'1.25'}
+  assert.equal(effectiveUnitPrice('2',rate),'0.5')
+  assert.equal(effectiveUnitPrice('40',rate),'10')
+  assert.equal(effectiveUnitPrice('0',rate),'0')
+  assert.equal(effectiveUnitPrice('0.00000000001',rate),'<0.0000000001')
+  assert.equal(effectiveUnitPrice('2',{...rate,credited:'0'}),'—')
 })

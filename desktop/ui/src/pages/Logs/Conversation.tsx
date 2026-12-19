@@ -1,3 +1,4 @@
+import { hasTranscript, sourceLabel } from '../../lib/usageMetrics'
 import { mediaTotals, mediaText } from '../../lib/mediaUsage'
 import { isMediaRequest } from '../../lib/pricing/media'
 import BillingEditor from '../../components/BillingEditor'
@@ -52,7 +53,7 @@ function Messages({ eventId, fromStart }: { eventId: string; fromStart: boolean 
   </>
 }
 
-export default function Conversation({ calls, gateway, close, fromSession }: { fromSession: boolean; calls: RequestLog[]; gateway: boolean; close: () => void }) {
+export default function Conversation({ calls, close, fromSession }: { fromSession: boolean; calls: RequestLog[]; close: () => void }) {
   const { t } = useTranslation()
   const dialog = useRef<HTMLDialogElement>(null)
   const [index, setIndex] = useState(0)
@@ -62,9 +63,9 @@ export default function Conversation({ calls, gateway, close, fromSession }: { f
   const [editing, setEditing] = useState(false)
   const { account, mode, conflict } = resolveBilling(log, config)
   const cost = billingDisplay([log], config, 4)
-  const standard = quote(log, config.catalog)
+  const standard = !log.excludedReason && quote(log, config.catalog)
   const media = isMediaRequest(log)
-  const noSession = gateway || log.agentType === 'media'
+  const noSession = !hasTranscript(log)
   const quantity = [mediaText(mediaTotals([log]), t), log.media?.resolution,
     log.media?.hasVideoInput != null && t(log.media.hasVideoInput ? 'media.withVideo' : 'media.withoutVideo'),
   ].filter(Boolean).join(' · ')
@@ -86,7 +87,7 @@ export default function Conversation({ calls, gateway, close, fromSession }: { f
       <b>{log.model}</b> · {new Date(log.timestampSecs * 1000).toLocaleString()} · {log.provider || '—'}
       {quantity && <div>{quantity}</div>}
       {!media && <div>{t('usage.uncached')} {log.promptTokens?.toLocaleString() ?? '—'} · {t('workbench.outputToken')} {log.completionTokens?.toLocaleString() ?? '—'} · {t('usage.cacheRead')} {log.cacheReadTokens?.toLocaleString() ?? '—'} · {t('usage.cacheWrite')} {log.cacheWriteTokens?.toLocaleString() ?? '—'}</div>}
-      {t('stats.totalToken')} {log.usageAvailable === false ? '—' : log.totalTokens.toLocaleString()} · <span title={t('fees.equivalentHint')}>{t('fees.equivalent')} {cost.equivalentText}</span> · <span title={t('fees.actualHint')}>{t('fees.actual')} {cost.actualText}</span>
+      {t('stats.totalToken')} {log.usageAvailable === false ? '—' : log.totalTokens.toLocaleString()}{!log.excludedReason && <> · <span title={t('fees.equivalentHint')}>{t('fees.equivalent')} {cost.equivalentText}</span> · <span title={t('fees.actualHint')}>{t('fees.actual')} {cost.actualText}</span></>}
       {standard && <details key={log.eventId ?? index}>
         <summary>{t('fees.rateInfo')} · {standard.source === 'doubao' ? 'Doubao' : vendorNames[standard.source]}</summary>
         {'terms' in standard ? standard.terms.map(term => <div key={term.unit}>
@@ -97,15 +98,21 @@ export default function Conversation({ calls, gateway, close, fromSession }: { f
         </div>)}
       </details>}
       {media && !standard && <p>{t('media.missing')}</p>}
-      {gateway && <> · HTTP {log.status} · {t('workbench.latency')} {log.latencyMs} ms</>}
+      {log.sources && <div>
+        {sourceLabel(log, t('logs.sessionLog'))} · {log.status}
+        {log.latencyMs > 0 && <> · {t('workbench.latency')} {log.latencyMs} ms</>}
+        {log.firstTokenMs != null && <> · TTFT {log.firstTokenMs} ms</>}
+        {log.requestedModel && log.requestedModel !== log.model && <div>{log.requestedModel} → {log.model}</div>}
+        {log.excludedReason && <div>{t('usage.excluded')} · {t('usage.' + log.excludedReason)}</div>}
+      </div>}
     </div>
-    {!gateway && log.eventId && <div className="log-info">
+    {!log.excludedReason && log.eventId && <div className="log-info">
       {t(conflict ? 'fees.conflict' : mode === 'unknown' ? 'usage.local' : 'fees.' + mode)} {account?.name}
       {(mode === 'api' || account || conflict) && <> · <button onClick={() => setEditing(true)}>{t('fees.bind')}</button></>}
     </div>}
     {editing && <BillingEditor accountId={account?.id} eventId={log.eventId}
       onSaved={() => setEditing(false)} onClose={() => setEditing(false)} />}
-    {!gateway && log.eventId && log.sessionId
+    {!noSession && log.eventId && log.sessionId
       ? <Messages fromStart={fromStart} key={log.eventId} eventId={log.eventId} />
       : !media && <p>{t('logs.unavailable')}</p>}
   </dialog>

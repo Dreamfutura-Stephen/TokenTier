@@ -27,6 +27,11 @@ export type MediaUsage = {
 }
 
 export type RequestLog = {
+  sources?: ('local' | 'magpie' | 'cc_switch')[]
+  routeAccount?: string
+  requestedModel?: string
+  firstTokenMs?: number
+  excludedReason?: 'ambiguous' | 'failed' | 'missing'
   media?: MediaUsage
   eventId?: string
   sessionId?: string | null
@@ -63,9 +68,17 @@ export function logsForRange(logs: RequestLog[], start: Date, end: Date) {
   return logs.filter((log) => log.timestampSecs >= from && log.timestampSecs < until)
 }
 
-// A gateway request can also be in a local transcript. Never sum the two sources.
-export function selectUsage(source: string, local: RequestLog[], gateway: RequestLog[]) {
-  if (source === 'gateway') return gateway
+export function hasTranscript(log: RequestLog) {
+  return log.agentType !== 'media' && (!log.sources || log.sources.includes('local'))
+}
+
+export function sourceLabel(log: RequestLog, local: string) {
+  return log.sources?.map(id => id === 'local' ? local : id === 'magpie' ? 'Magpie' : 'CC Switch').join(' · ')
+}
+
+// Filters project the same deduplicated set. A merged call can appear in both views.
+export function selectUsage(source: string, local: RequestLog[]) {
+  if (source === 'magpie' || source === 'cc_switch') return local.filter(log => log.sources?.includes(source))
   if (source === 'local') return local
   return local.filter((log) => log.agentType === source)
 }

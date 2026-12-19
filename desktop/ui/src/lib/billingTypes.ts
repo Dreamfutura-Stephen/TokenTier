@@ -6,6 +6,7 @@ export type Rule = {
   unit: string
   paid: string
   credited: string // direct ratio uses credited='1'
+  multiplier?: string // applied only to usage estimates, never to recorded debits
   kind: 'tokens' | 'model' | 'debit'
   packSize: string // tokens per unit
   prices: Price[]
@@ -15,6 +16,10 @@ export type Account = {
   name: string
   mode: Exclude<BillingMode, 'unknown'>
   rules: Rule[]
+  channelId?: number
+  apiUrl?: string
+  apiQuotaFrom?: number // first second after the user-confirmed balance snapshot
+  apiQuota?: import('../components/ApiQuotaValue').ApiQuotaValue
   plan?: string
   monthly?: string
   currency?: string
@@ -30,4 +35,4 @@ export type Assignment = {
   debit?: string
   debitUnit?: string
 }
-export type BillingConfig = { accounts: Account[]; assignments: Assignment[] }
+export type BillingConfig = { accounts: Account[]; assignments: Assignment[]; purchases?: import('./purchases').Purchase[] }

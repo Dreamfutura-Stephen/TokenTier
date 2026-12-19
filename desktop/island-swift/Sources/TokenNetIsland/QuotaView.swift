@@ -85,7 +85,7 @@ struct DeviceQuota {
             var tool = index.map { tools[$0] } ?? Tool(id: id, plan: SubscriptionQuota(nil, name: name))
             if let source = ChannelPlan(item, tool: id) {
                 guard !tool.sources.contains(where: { $0.id == source.id }) else { continue }
-                // A local API login supersedes cached windows. A gateway can coexist.
+                // A local API login supersedes cached windows. Configured balances remain separate.
                 if source.id.hasPrefix("local/") {
                     tool.plan = SubscriptionQuota(nil, name: name)
                     tool.subscription = false
@@ -261,7 +261,7 @@ private struct QuotaCallersView: View {
                 ForEach(callers) { caller in
                     HStack(spacing: 7) {
                         Text(caller.name).fontWeight(.medium).foregroundStyle(.white)
-                        Text(caller.local ? L.taskActive : L.requestActive).fixedSize()
+                        Text(L.taskActive).fixedSize()
                     }
                     .lineLimit(1).minimumScaleFactor(0.85)
                     .accessibilityElement(children: .combine)

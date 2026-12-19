@@ -1,4 +1,4 @@
-//! Detect installed tools independently of a running process, gateway or logged-in plan.
+//! Detect installed tools independently of a running process or logged-in plan.
 //! Installation discovery alone never establishes a plan or quota.
 use super::Window;
 use serde::Serialize;
@@ -24,13 +24,18 @@ pub(super) struct Discovery {
     pub mcode: Option<PathBuf>,
 }
 
-pub(super) fn discover() -> Discovery {
+// Without local discovery permission, locate only the two client executables
+// used for account lookups. Do not enumerate app bundles or configuration files.
+pub(super) fn discover(include_apps: bool) -> Discovery {
+    if !include_apps {
+        return scan(&[], &command_paths(), None, false);
+    }
     let home = crate::home_dir_path().ok();
     let mut apps = vec![PathBuf::from("/Applications")];
     if let Some(home) = &home {
         apps.push(home.join("Applications"));
     }
-    scan(&apps, &command_paths(), home.as_deref())
+    scan(&apps, &command_paths(), home.as_deref(), true)
 }
 
 // Finder-launched apps usually lack the Homebrew paths needed by Node CLI shims.
@@ -47,7 +52,7 @@ pub(crate) fn command_paths() -> Vec<PathBuf> {
     bins
 }
 
-fn scan(apps: &[PathBuf], bins: &[PathBuf], home: Option<&Path>) -> Discovery {
+fn scan(apps: &[PathBuf], bins: &[PathBuf], home: Option<&Path>, include_apps: bool) -> Discovery {
     let binary = |name: &str| {
         let executable = format!("{}{}", name, std::env::consts::EXE_SUFFIX);
         bins.iter()
@@ -56,6 +61,9 @@ fn scan(apps: &[PathBuf], bins: &[PathBuf], home: Option<&Path>) -> Discovery {
     };
     let mut agents = vec![];
     let mut add = |id, name, bundles: &[&str], cli: &str, config: &str| {
+        if !include_apps && id != "minimax" {
+            return;
+        }
         let installed = apps.iter().any(|dir| {
             bundles.iter().any(|bundle| {
                 let path = dir.join(bundle);
@@ -185,7 +193,7 @@ mod tests {
         let bins = [root.join("bin")];
         fs::create_dir_all(&bins[0]).unwrap();
         let ids = || {
-            scan(&apps, &bins, Some(&root))
+            scan(&apps, &bins, Some(&root), true)
                 .agents
                 .into_iter()
                 .map(|a| a.id)
@@ -214,7 +222,18 @@ mod tests {
         )
         .unwrap();
         assert_eq!(ids(), ["minimax", "workbuddy", "codebuddy", "mmx"]);
-        let agents = scan(&apps, &bins, Some(&root)).agents;
+        fs::write(
+            bins[0].join(format!("cursor{}", std::env::consts::EXE_SUFFIX)),
+            "",
+        )
+        .unwrap();
+        let limited = scan(&[], &bins, None, false);
+        assert_eq!(
+            limited.agents.iter().map(|a| a.id).collect::<Vec<_>>(),
+            ["minimax", "mmx"]
+        );
+        assert!(limited.mcode.is_some() && limited.mmx.is_some());
+        let agents = scan(&apps, &bins, Some(&root), true).agents;
         let json = serde_json::to_string(&agents).unwrap();
         assert!(
             !json.contains("not exported")
@@ -227,7 +246,7 @@ mod tests {
     #[test]
     #[ignore = "requires the desktop applications on this Mac"]
     fn local_workbuddy_and_minimax() {
-        let found = discover();
+        let found = discover(true);
         println!("{}", serde_json::to_string(&found.agents).unwrap());
         for id in ["minimax", "workbuddy"] {
             assert_eq!(found.agents.iter().filter(|a| a.id == id).count(), 1);

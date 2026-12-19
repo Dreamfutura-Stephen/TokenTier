@@ -44,6 +44,15 @@ fn menu() -> SystemTray {
         .with_tooltip("TokenTier · 双击打开主窗口，右键显示菜单")
 }
 
+// A hidden tray WebView retains its DOM between opens and does not receive
+// normal island updates. Clear it immediately on any permission change.
+pub(crate) fn reset_snapshot(app: &AppHandle) {
+    if let Some(panel) = app.get_window(PANEL) {
+        let _ = panel.emit("tray-reset", ());
+    }
+    app.state::<Tray>().refresh.notify_one();
+}
+
 pub fn setup(app: &AppHandle) {
     let handle = app.clone();
     if let Some(panel) = app.get_window(PANEL) {
@@ -261,10 +270,8 @@ fn show(app: &AppHandle, position: PhysicalPosition<f64>, size: PhysicalSize<f64
             (r.bottom - r.top) as u32,
         ))
         .ok()?;
-    if let Some(quota) = app.try_state::<tokio::sync::watch::Receiver<crate::island_quota::Quota>>()
-    {
-        let _ = panel.emit("tray-open", quota.borrow().clone());
-    }
+    // The regular update immediately below supplies a permission-checked frame.
+    let _ = panel.emit("tray-open", ());
     panel.show().ok()?;
     panel.set_focus().ok()?;
     app.state::<Tray>().refresh.notify_one();

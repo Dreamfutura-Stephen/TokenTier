@@ -1,550 +1,172 @@
-document.addEventListener('DOMContentLoaded', () => {
-    // 1. Navbar Scroll Effect
-    const navbar = document.getElementById('navbar');
-    window.addEventListener('scroll', () => {
-      if (window.scrollY > 20) {
-        navbar.classList.add('scrolled');
-      } else {
-        navbar.classList.remove('scrolled');
-      }
-    });
-  
-    // 2. Smooth Scrolling for Anchor Links
-    document.querySelectorAll('a[href^="#"]').forEach(anchor => {
-      anchor.addEventListener('click', function (e) {
-        e.preventDefault();
-        const targetId = this.getAttribute('href');
-        if (targetId === '#') return;
-        
-        const targetElement = document.querySelector(targetId);
-        if (targetElement) {
-          window.scrollTo({
-            top: targetElement.offsetTop - 80, // Offset for navbar
-            behavior: 'smooth'
-          });
-        }
-      });
-    });
-  
-    // 3. Network Canvas Animation (Hero Section)
-    const canvas = document.getElementById('networkCanvas');
-    if (canvas) {
-      const ctx = canvas.getContext('2d');
-      let width, height;
-      let particles = [];
-      
-      const resize = () => {
-        width = canvas.parentElement.offsetWidth;
-        height = canvas.parentElement.offsetHeight;
-        canvas.width = width;
-        canvas.height = height;
-      };
-      
-      window.addEventListener('resize', resize);
-      resize();
-      
-      class Particle {
-        constructor() {
-          this.x = Math.random() * width;
-          this.y = Math.random() * height;
-          this.vx = (Math.random() - 0.5) * 1;
-          this.vy = (Math.random() - 0.5) * 1;
-          this.size = Math.random() * 2 + 1;
-          this.color = Math.random() > 0.5 ? '#3B82F6' : '#6EE7B7';
-        }
-        
-        update() {
-          this.x += this.vx;
-          this.y += this.vy;
-          
-          if (this.x < 0 || this.x > width) this.vx *= -1;
-          if (this.y < 0 || this.y > height) this.vy *= -1;
-        }
-        
-        draw() {
-          ctx.beginPath();
-          ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
-          ctx.fillStyle = this.color;
-          ctx.globalAlpha = 0.5;
-          ctx.fill();
-        }
-      }
-      
-      // Initialize particles
-      for (let i = 0; i < 50; i++) {
-        particles.push(new Particle());
-      }
-      
-      // Node positions relative to canvas center
-      const nodes = [
-        { x: 0.5, y: 0.5 },    // Center
-        { x: 0.2, y: 0.2 },    // TL
-        { x: 0.8, y: 0.2 },    // TR
-        { x: 0.2, y: 0.8 },    // BL
-        { x: 0.8, y: 0.8 }     // BR
-      ];
-      
-      let dataPackets = [];
-      
-      class DataPacket {
-        constructor(startNode, endNode, color) {
-          this.sx = startNode.x * width;
-          this.sy = startNode.y * height;
-          this.ex = endNode.x * width + (Math.random() - 0.5)*20;
-          this.ey = endNode.y * height + (Math.random() - 0.5)*20;
-          this.progress = 0;
-          this.speed = 0.01 + Math.random() * 0.02;
-          this.color = color;
-        }
-        
-        update() {
-          this.progress += this.speed;
-          return this.progress >= 1;
-        }
-        
-        draw() {
-          const x = this.sx + (this.ex - this.sx) * this.progress;
-          const y = this.sy + (this.ey - this.sy) * this.progress;
-          
-          ctx.beginPath();
-          ctx.arc(x, y, 3, 0, Math.PI * 2);
-          ctx.fillStyle = this.color;
-          ctx.globalAlpha = 1;
-          ctx.shadowBlur = 10;
-          ctx.shadowColor = this.color;
-          ctx.fill();
-          
-          // Reset shadow
-          ctx.shadowBlur = 0;
-        }
-      }
-      
-      const drawConnections = () => {
-        const center = { x: width * 0.5, y: height * 0.5 };
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
-        
-        nodes.forEach((node, i) => {
-          if (i === 0) return; // Skip center to center
-          const nx = node.x * width;
-          const ny = node.y * height;
-          
-          ctx.beginPath();
-          ctx.moveTo(center.x, center.y);
-          ctx.lineTo(nx, ny);
-          ctx.stroke();
-        });
-      };
-      
-      const generatePackets = () => {
-        if (Math.random() > 0.9) {
-          const targetIdx = Math.floor(Math.random() * 4) + 1;
-          const isIncoming = Math.random() > 0.5;
-          const start = isIncoming ? nodes[targetIdx] : nodes[0];
-          const end = isIncoming ? nodes[0] : nodes[targetIdx];
-          const color = isIncoming ? '#6EE7B7' : '#3B82F6';
-          
-          dataPackets.push(new DataPacket(start, end, color));
-        }
-      };
-      
-      const animate = () => {
-        ctx.clearRect(0, 0, width, height);
-        
-        // Draw static connections
-        drawConnections();
-        
-        // Update and draw background particles
-        particles.forEach(p => {
-          p.update();
-          p.draw();
-        });
-        
-        // Connect nearby particles
-        for(let i=0; i<particles.length; i++) {
-          for(let j=i+1; j<particles.length; j++) {
-            const dx = particles[i].x - particles[j].x;
-            const dy = particles[i].y - particles[j].y;
-            const dist = Math.sqrt(dx*dx + dy*dy);
-            
-            if(dist < 100) {
-              ctx.beginPath();
-              ctx.moveTo(particles[i].x, particles[i].y);
-              ctx.lineTo(particles[j].x, particles[j].y);
-              ctx.strokeStyle = `rgba(59, 130, 246, ${0.2 - dist/500})`;
-              ctx.lineWidth = 0.5;
-              ctx.stroke();
-            }
-          }
-        }
-        
-        // Generate and draw data packets (simulating tokens)
-        generatePackets();
-        
-        for (let i = dataPackets.length - 1; i >= 0; i--) {
-          const isDone = dataPackets[i].update();
-          if (isDone) {
-            dataPackets.splice(i, 1);
-          } else {
-            dataPackets[i].draw();
-          }
-        }
-        
-        requestAnimationFrame(animate);
-      };
-      
-      animate();
-    }
-  
-    // 4. Number Animation (Intersection Observer)
-    const stats = document.querySelectorAll('.stat-value[data-target]');
-    
-    const animateNumbers = (entries, observer) => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          const element = entry.target;
-          const target = parseInt(element.getAttribute('data-target'));
-          let current = 0;
-          const duration = 1500;
-          const stepTime = 50;
-          const steps = duration / stepTime;
-          const increment = target / steps;
-          
-          const timer = setInterval(() => {
-            current += increment;
-            if (current >= target) {
-              element.innerText = target;
-              clearInterval(timer);
-            } else {
-              element.innerText = Math.ceil(current);
-            }
-          }, stepTime);
-          
-          observer.unobserve(element);
-        }
-      });
-    };
-    
-    const statsObserver = new IntersectionObserver(animateNumbers, { threshold: 0.5 });
-    stats.forEach(stat => statsObserver.observe(stat));
-  
-    // 5. Tier Card Metric Bars Animation
-    const tierCards = document.querySelectorAll('.tier-card');
-    
-    const animateBars = (entries, observer) => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          const card = entry.target;
-          const fills = card.querySelectorAll('.metric-fill');
-          
-          fills.forEach(fill => {
-            const width = fill.style.getPropertyValue('--fill');
-            // Slight delay for effect
-            setTimeout(() => {
-              fill.style.width = width;
-            }, 300);
-          });
-          
-          observer.unobserve(card);
-        }
-      });
-    };
-    
-    const barsObserver = new IntersectionObserver(animateBars, { threshold: 0.3 });
-    tierCards.forEach(card => barsObserver.observe(card));
+const root = document.documentElement;
+const theme = document.querySelector('#theme');
+const nav = document.querySelector('nav');
+const menu = document.getElementById('menu');
+const links = [...nav.querySelectorAll('a')];
+const sections = links.map(link => document.querySelector(link.hash));
 
-    // 6. Modal Interactions
-    const modal = document.getElementById('joinModal');
-    const btnJoinElements = document.querySelectorAll('#btn-join, .section-cta .btn-primary');
-    const modalCloseBtn = document.getElementById('joinModalClose');
-    const joinForm = document.getElementById('joinForm');
-    
-    // Mobile Nav Menu Logic
-    const navToggle = document.getElementById('nav-toggle');
-    const navLinks = document.querySelector('.nav-links');
-    const navActions = document.querySelector('.nav-actions');
+function syncTheme() {
+  const light = root.dataset.theme === 'light';
+  theme.setAttribute('aria-label', light ? '切换到深色模式' : '切换到浅色模式');
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', getComputedStyle(root).getPropertyValue('--bg').trim());
+}
 
-    if(navToggle) {
-      navToggle.addEventListener('click', () => {
-        navLinks.style.display = navLinks.style.display === 'flex' ? 'none' : 'flex';
-        navLinks.style.flexDirection = 'column';
-        navLinks.style.position = 'absolute';
-        navLinks.style.top = '100%';
-        navLinks.style.left = '0';
-        navLinks.style.width = '100%';
-        navLinks.style.background = 'var(--glass-bg)';
-        navLinks.style.backdropFilter = 'blur(12px)';
-        navLinks.style.padding = '20px';
-        navLinks.style.borderBottom = '1px solid var(--border-color)';
-        
-        navActions.style.display = navActions.style.display === 'flex' ? 'none' : 'flex';
-        navActions.style.position = 'absolute';
-        navActions.style.top = 'calc(100% + ' + navLinks.offsetHeight + 'px)';
-        navActions.style.left = '0';
-        navActions.style.width = '100%';
-        navActions.style.background = 'var(--glass-bg)';
-        navActions.style.padding = '20px';
-        navActions.style.justifyContent = 'center';
-      });
-    }
+theme.addEventListener('click', () => {
+  root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+  try { localStorage.setItem('tokentier-theme', root.dataset.theme); } catch {}
+  syncTheme();
+  paintWaves();
+});
+syncTheme();
 
-    const openModal = () => {
-      modal.classList.add('active');
-    };
+function setMenu(open) {
+  nav.classList.toggle('open', open);
+  menu.setAttribute('aria-expanded', open);
+}
+menu.addEventListener('click', event => {
+  setMenu(!nav.classList.contains('open'));
+  if (!event.detail && nav.classList.contains('open')) links[0].focus();
+});
+document.addEventListener('click', event => {
+  if (event.target instanceof Node && !menu.contains(event.target)) setMenu(false);
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && nav.classList.contains('open')) {
+    setMenu(false);
+    menu.focus();
+  }
+});
 
-    const closeModal = () => {
-      modal.classList.remove('active');
-    };
-
-    btnJoinElements.forEach(btn => {
-      btn.addEventListener('click', openModal);
-    });
-
-    modalCloseBtn.addEventListener('click', closeModal);
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal) closeModal();
-    });
-
-    joinForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const btn = joinForm.querySelector('button[type="submit"]');
-      const originalText = btn.innerText;
-      btn.innerText = '提交中...';
-      btn.style.opacity = '0.7';
-      
-      // Simulate API call
-      setTimeout(() => {
-        btn.innerText = '申请成功！我们会尽快联系您';
-        btn.style.background = 'var(--accent-green)';
-        btn.style.opacity = '1';
-        
-        setTimeout(() => {
-          closeModal();
-          // Reset form
-          joinForm.reset();
-          btn.innerText = originalText;
-          btn.style.background = '';
-        }, 2000);
-      }, 1000);
-    });
-
-    // 7. Whitepaper interaction
-    const btnWhitepaperElements = document.querySelectorAll('#btn-whitepaper, .section-cta .btn-outline');
-    btnWhitepaperElements.forEach(btn => {
-      btn.addEventListener('click', () => {
-        const originalText = btn.innerText;
-        btn.innerText = '正在生成下载链接...';
-        setTimeout(() => {
-          btn.innerText = '白皮书 v1.0 敬请期待';
-          setTimeout(() => {
-            btn.innerText = originalText;
-          }, 3000);
-        }, 800);
-      });
-    });
-
-    // 8. Marketplace Data Generator / Fetcher
-    const generateMarketNodes = async () => {
-      const nodeList = document.getElementById('nodeList');
-      if (!nodeList) return;
-
-      let nodes = [];
-      try {
-        const res = await fetch('http://localhost:4000/nodes');
-        if (res.ok) {
-          nodes = await res.json();
-        } else {
-          throw new Error('Fallback');
-        }
-      } catch (err) {
-        // Fallback random generation
-        const models = ['Claude 3.5 Sonnet', 'GPT-4o', 'Llama 3 70B', 'Mixtral 8x22B', 'Gemini 1.5 Pro'];
-        const avatars = ['🤖', '💻', '⚡️', '🚀', '🔥', '🌐'];
-        for (let i = 0; i < 12; i++) {
-          nodes.push({
-            id: `Peer_${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
-            model: models[Math.floor(Math.random() * models.length)],
-            avatar: avatars[Math.floor(Math.random() * avatars.length)],
-            ratio: (Math.random() * 0.05 + 0.01).toFixed(4),
-            delay: Math.floor(Math.random() * 300 + 50),
-            score: (Math.random() * 2 + 97).toFixed(1)
-          });
-        }
-      }
-
-      let html = '';
-      nodes.forEach(node => {
-        html += `
-          <div class="node-item">
-            <div class="node-info">
-              <div class="node-avatar">${node.avatar}</div>
-              <div class="node-meta">
-                <h4>${node.id}</h4>
-                <span class="node-tag">${node.model}</span>
-              </div>
-            </div>
-            <div class="node-stats">
-              <div class="stat-col">
-                <span class="label">延迟</span>
-                <span class="val">${node.delay}ms</span>
-              </div>
-              <div class="stat-col">
-                <span class="label">信誉分</span>
-                <span class="val">${node.score}</span>
-              </div>
-              <div class="stat-col">
-                <span class="label">Karma消耗比</span>
-                <span class="val price">${node.ratio} R</span>
-              </div>
-              <button class="btn-primary btn-buy-node" data-name="${node.id}" data-model="${node.model}" data-price="${node.ratio}" style="padding: 6px 16px; font-size: 0.9rem;">连接对等打通</button>
-            </div>
-          </div>
-        `;
-      });
-      nodeList.innerHTML = html;
-      
-      // Re-initialize modal logic after rendering new DOM
-      initBuyModal();
-    };
-    
-    // 9. Dashboard Chart Generator
-    const generateChart = () => {
-      const chartArea = document.getElementById('mockChart');
-      if (!chartArea) return;
-      
-      const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-      let html = '';
-      
-      days.forEach(day => {
-        // height percentage between 30 and 100
-        const height = Math.floor(Math.random() * 70) + 30;
-        const val = (height * 0.1).toFixed(1) + 'M';
-        html += `
-          <div class="chart-bar" style="height: ${height}%" data-val="${val}">
-            <div style="position:absolute; bottom:-25px; left:50%; transform:translateX(-50%); font-size:0.8rem; color:var(--text-secondary);">${day}</div>
-          </div>
-        `;
-      });
-      
-      chartArea.innerHTML = html;
-    };
-
-    // 10. Buy Modal Logic
-    const initBuyModal = () => {
-      const buyModal = document.getElementById('buyModal');
-      const buyModalClose = document.getElementById('buyModalClose');
-      const buyForm = document.getElementById('buyForm');
-      if (!buyModal) return;
-
-      const buyBtns = document.querySelectorAll('.btn-buy-node');
-      let currentPrice = 0;
-      let currentAmount = 5;
-
-      const updateAmount = () => {
-        const total = (currentPrice * currentAmount * 1000).toFixed(2);
-        document.getElementById('buyTotalAmount').innerText = `${total} Karma`;
-      };
-
-      buyBtns.forEach(btn => {
-        btn.addEventListener('click', (e) => {
-          const name = btn.getAttribute('data-name');
-          const model = btn.getAttribute('data-model');
-          const price = btn.getAttribute('data-price');
-          currentPrice = parseFloat(price);
-
-          document.getElementById('buyNodeName').innerText = name;
-          document.getElementById('buyNodeModel').innerText = model;
-          document.getElementById('buyNodePrice').innerText = `${price} R / 1K Tks`;
-          // Reset amount to 5
-          currentAmount = 5;
-          const amountBtns = document.querySelectorAll('.buy-amount-btn');
-          amountBtns.forEach(b => {
-             if (b.getAttribute('data-val') === '5') {
-                 b.style.borderColor = 'var(--primary-color)';
-                 b.style.background = 'rgba(59,130,246,0.1)';
-             } else {
-                 b.style.borderColor = 'var(--border-color)';
-                 b.style.background = 'transparent';
-             }
-          });
-          updateAmount();
-
-          buyModal.classList.add('active');
-        });
-      });
-
-      buyModalClose.addEventListener('click', () => {
-        buyModal.classList.remove('active');
-      });
-
-      buyModal.addEventListener('click', (e) => {
-        if (e.target === buyModal) buyModal.classList.remove('active');
-      });
-
-      const amountBtns = document.querySelectorAll('.buy-amount-btn');
-      amountBtns.forEach(btn => {
-        btn.addEventListener('click', () => {
-          amountBtns.forEach(b => {
-             b.style.borderColor = 'var(--border-color)';
-             b.style.background = 'transparent';
-          });
-          btn.style.borderColor = 'var(--primary-color)';
-          btn.style.background = 'rgba(59,130,246,0.1)';
-          currentAmount = parseInt(btn.getAttribute('data-val'));
-          updateAmount();
-        });
-      });
-
-      buyForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const submitBtn = buyForm.querySelector('button[type="submit"]');
-        const originalText = submitBtn.innerText;
-        submitBtn.innerText = '链接建立中...';
-        submitBtn.style.opacity = '0.7';
-
-        try {
-          // Attempting to hit the Go API Gateway natively (Phase 2 feature)
-          const nodeName = document.getElementById('buyNodeName').innerText;
-          const nodeModel = document.getElementById('buyNodeModel').innerText;
-          const response = await fetch('http://localhost:8080/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': 'Bearer test-frontend-auth'
-            },
-            body: JSON.stringify({
-              model: nodeModel,
-              messages: [{ role: 'user', content: `Please test connection to ${nodeName}.` }],
-              stream: false
-            })
-          });
-
-          if (!response.ok) {
-             throw new Error('Gateway returned non-OK status');
-          }
-          
-          const result = await response.json();
-          console.log("Edge Gateway Response:", result);
-          
-          submitBtn.innerText = '沙盒安全隧道已打通！(API响应成功)';
-        } catch (err) {
-          console.log("Mocking Sandbox Connection (Go Backend likely offline)", err);
-          submitBtn.innerText = '沙盒安全隧道已打通！(Mock)';
-        }
-
-        submitBtn.style.opacity = '1';
-        submitBtn.style.background = '#10B981';
-
-        setTimeout(() => {
-           buyModal.classList.remove('active');
-           submitBtn.innerText = originalText;
-           submitBtn.style.background = 'var(--accent-green)';
-        }, 2000);
-      });
-    };
-
-    // Run generators
-    generateMarketNodes();
-    generateChart();
-    initBuyModal();
+function highlightSection() {
+  const current = sections.filter(section => section.getBoundingClientRect().top <= innerHeight * .33).pop();
+  links.forEach(link => {
+    if (link.hash === '#' + current?.id) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
   });
+}
+window.addEventListener('scroll', highlightSection, { passive: true });
+highlightSection();
+
+for (const list of document.querySelectorAll('[role=tablist]')) {
+  const tabs = [...list.querySelectorAll('button')];
+  const panel = document.getElementById(tabs[0].getAttribute('aria-controls'));
+  const image = panel.querySelector('img');
+  const vertical = list.getAttribute('aria-orientation') === 'vertical';
+  function select(tab) {
+    tabs.forEach(item => {
+      item.setAttribute('aria-selected', String(item === tab));
+      item.tabIndex = item === tab ? 0 : -1;
+    });
+    panel.setAttribute('aria-labelledby', tab.id);
+    image.src = 'assets/' + tab.id + '.png';
+    image.alt = tab.dataset.alt;
+    if (panel.id === 'desk-view') {
+      document.querySelector('#desk-tip').textContent = tab.id === 'windows-tray'
+        ? 'Windows 托盘面板预览。点击系统托盘中的 TokenTier 图标查看额度。'
+        : '在 macOS 上，点击屏幕顶部的浮岛即可展开。';
+    }
+  }
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => select(tab));
+    tab.addEventListener('keydown', event => {
+      const keys = vertical ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight'];
+      let next;
+      if (keys.includes(event.key)) next = (index + (event.key === keys[0] ? -1 : 1) + tabs.length) % tabs.length;
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = tabs.length - 1;
+      else return;
+      event.preventDefault();
+      tabs[next].focus();
+      select(tabs[next]);
+    });
+  });
+}
+
+const dialog = document.querySelector('dialog');
+for (const button of document.querySelectorAll('.preview')) {
+  button.addEventListener('click', () => {
+    const image = button.querySelector('img');
+    const enlarged = dialog.querySelector('img');
+    enlarged.alt = image.alt;
+    enlarged.src = image.src;
+    dialog.classList.toggle('compact', Boolean(button.closest('.desk-view')));
+    dialog.showModal();
+    enlarged.parentElement.scrollTo(0, 0);
+  });
+}
+dialog.addEventListener('click', event => {
+  if (event.target === dialog || (event.target instanceof Element && event.target.closest('button'))) dialog.close();
+});
+
+// Render the particle field only when its size or palette changes.
+const canvas = document.querySelector('canvas');
+function paintWaves() {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const scale = Math.min(devicePixelRatio, 2);
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  ctx.scale(scale, scale);
+  const light = root.dataset.theme === 'light';
+  const mobile = width < 680;
+  const base = canvas.parentElement.offsetHeight;
+  const amplitude = mobile ? 92 : Math.min(width * .157, 240);
+  const color = light ? '88,136,0' : '181,248,48';
+  let seed = 301;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (const reverse of [false, true]) {
+    ctx.save();
+    if (reverse) {
+      ctx.translate(width, 0);
+      ctx.scale(-1, 1);
+    }
+    const glow = ctx.createRadialGradient(width * .075, base - 32, 0, width * .075, base - 32, amplitude * 1.65);
+    glow.addColorStop(0, 'rgba(' + color + ',.14)');
+    glow.addColorStop(1, 'rgba(' + color + ',0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = 'rgb(' + color + ')';
+    for (let i = 0; i < width * .65; i++) {
+      const x = random() * width * .48;
+      const y = random() * (base + 140);
+      const size = .5 + random() ** 4 * 1.6;
+      ctx.globalAlpha = random() * .7 * (1 - x / (width * .48)) * Math.min(1, y / 160);
+      ctx.fillRect(x, y, size, size);
+    }
+    for (let row = 0; row < 64; row++) {
+      const t = row / 63;
+      const length = width * .48;
+      const points = Math.round(length / (mobile ? 3 : 4));
+      const ridge = Math.pow(1 - t, 3);
+      const phase = reverse ? .38 : 0;
+      ctx.beginPath();
+      for (let point = 0; point <= points; point++) {
+        const u = point / points;
+        const x = u * length;
+        const y = base + amplitude * (
+          -.44 + t * .88 + .65 * u
+          - (.39 + .08 * Math.cos(t * 7)) * Math.sin(u * 6.4 + .13 + t * 4.1 + phase)
+          + .12 * Math.cos(u * 11 - t * 5 + phase)
+        );
+        const opacity = Math.pow(1 - u, 1.6);
+        ctx.globalAlpha = opacity * (.45 + ridge * .55) * (.55 + .45 * random());
+        const r = (.77 + ridge * .26) * (mobile ? .73 : 1);
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+        ctx.lineTo(x, y);
+      }
+      if (row % 3 === 0) {
+        const stroke = ctx.createLinearGradient(0, 0, length, 0);
+        stroke.addColorStop(0, 'rgba(' + color + ',.55)');
+        stroke.addColorStop(.84, 'rgba(' + color + ',0)');
+        ctx.strokeStyle = stroke;
+        ctx.globalAlpha = .27 + .65 * ridge;
+        ctx.lineWidth = .7;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+}
+new ResizeObserver(paintWaves).observe(canvas);

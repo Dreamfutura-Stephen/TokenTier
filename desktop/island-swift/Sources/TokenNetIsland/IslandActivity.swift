@@ -44,7 +44,6 @@ struct OpenAgents: Equatable {
 struct QuotaCaller: Identifiable {
     let id: String
     let name: String
-    let local: Bool
 }
 
 // The stable key identifies the quota source, never a tier name or a client.
@@ -62,26 +61,13 @@ struct QuotaPlan: Identifiable {
 }
 
 struct IslandActivity {
-    struct Gateway {
-        let id: String
-        let name: String
-        let channel: String?
-        let calling: Bool
-    }
-    var local: [String] = []
-    var recent: [String] = []
-    var gateway: [Gateway] = []
+    let local: [String]
+    let recent: [String]
 
     init(_ frame: [String: Any] = [:]) {
         local = frame["localCalls"] as? [String] ?? []
         // Older desktops reported a mixed list of recent IDs, never in-flight work.
         recent = frame["recentLocalIds"] as? [String] ?? frame["activeAgentIds"] as? [String] ?? []
-        gateway = (frame["gatewayCalls"] as? [[String: Any]] ?? []).compactMap { item in
-            guard let id = item["id"] as? String, !id.isEmpty,
-                  let name = item["name"] as? String, !name.isEmpty else { return nil }
-            return Gateway(id: id, name: name, channel: (item["channelId"] as? Int).map { "channel/\($0)" },
-                           calling: item["calling"] as? Bool == true)
-        }
     }
 }
 
@@ -91,7 +77,7 @@ struct QuotaSelection {
     var unmatched: [QuotaCaller] = []
     var recent: [String] = []
 
-    init(quota: DeviceQuota, apps: OpenAgents, activity: IslandActivity, legacy: [QuotaPlan], balances: [IslandBalance]) {
+    init(quota: DeviceQuota, apps: OpenAgents, activity: IslandActivity, balances: [IslandBalance]) {
         var localAPI: [String: String] = [:]
         var tools = quota.tools
         let foreground = [apps.foreground].compactMap { $0 }
@@ -103,7 +89,7 @@ struct QuotaSelection {
             if tool.hasSubscription {
                 plans.append(QuotaPlan(id: "subscription/" + tool.id, title: tool.title, windows: tool.plan.windows,
                                        checked: tool.plan.checked, guide: tool.plan.windows.isEmpty ? tool : nil))
-            } else if tool.sources.isEmpty && !legacy.contains(where: { $0.id == "legacy/" + tool.id }) {
+            } else if tool.sources.isEmpty {
                 guides.append(tool)
             }
         }
@@ -115,24 +101,14 @@ struct QuotaSelection {
                 if source.id.hasPrefix("local/") { localAPI[tool.id] = source.id }
             }
         }
-        for route in legacy {
-            if let i = plans.firstIndex(where: { $0.id == route.id }) {
-                // Agent limits cannot fill in a missing API account balance.
-                if plans[i].apiTarget == nil && !plans[i].hasReading { plans[i].windows = route.windows }
-            } else if route.id.hasPrefix("legacy/"), localAPI[String(route.id.dropFirst("legacy/".count))] != nil {
-                continue
-            } else { plans.append(route) }
-        }
         for (i, balance) in balances.enumerated() {
             plans.append(QuotaPlan(id: "balance/\(i)", title: balance.name, balance: balance))
         }
-        // The compact island uses the first card. Only a live call can promote
+        // The compact island uses the first card. Only an active local task can promote
         // an API without a reading ahead of known balances.
-        let activeChannels = Set(activity.gateway.filter(\.calling).compactMap(\.channel))
         let activeLocal = Set(activity.local.compactMap { localAPI[$0] })
         func priority(_ plan: QuotaPlan) -> Int {
             if let target = plan.apiTarget {
-                if activeChannels.contains(target) { return 0 }
                 if activeLocal.contains(target) { return 1 }
                 return plan.hasReading ? 2 : 4
             }
@@ -144,30 +120,20 @@ struct QuotaSelection {
         func name(_ id: String) -> String? {
             OpenAgents.names[id] ?? tools.first { $0.id == id }?.name
         }
-        // A tier name may be shared by unrelated accounts. Only attach a
-        // caller to the exact source, once for all of its quota windows.
+        // A local task identifies the login, never a similarly named account.
         var names = Set<String>()
-        func attach(_ caller: QuotaCaller, to source: String?) {
-            names.insert(caller.name)
-            if let source, let index = plans.firstIndex(where: { $0.id == source }) {
+        var seen = Set<String>()
+        for id in activity.local where seen.insert(id).inserted {
+            guard let name = name(id) else { continue }
+            names.insert(name)
+            let caller = QuotaCaller(id: id, name: name)
+            let source = localAPI[id] ?? "subscription/" + id
+            if let index = plans.firstIndex(where: { $0.id == source }) {
                 plans[index].callers.append(caller)
             } else {
                 unmatched.append(caller)
             }
         }
-        var seen = Set<String>()
-        for id in activity.local where seen.insert(id).inserted {
-            guard let name = name(id) else { continue }
-            // A routed request is more specific than its enclosing local task.
-            if activity.gateway.contains(where: { $0.calling && $0.id == id && $0.name == name }) { continue }
-            attach(QuotaCaller(id: id, name: name, local: true), to: localAPI[id] ?? "subscription/" + id)
-        }
-        for row in activity.gateway where row.calling {
-            let key = "gateway/\(row.channel ?? "-")/\(row.id)/\(row.name)"
-            guard seen.insert(key).inserted else { continue }
-            attach(QuotaCaller(id: key, name: row.name, local: false), to: row.channel)
-        }
-        let completed = activity.recent.compactMap(name) + activity.gateway.filter { !$0.calling }.map(\.name)
-        recent = completed.filter { names.insert($0).inserted }
+        recent = activity.recent.compactMap(name).filter { names.insert($0).inserted }
     }
 }

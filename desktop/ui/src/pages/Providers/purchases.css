@@ -1,0 +1,29 @@
+.purchase-heading { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+.purchase-heading h2 { margin-right: auto; font-size: 16px; font-weight: 600 }
+.purchase-history > p { margin-block: 6px 12px; font-size: 13px; color: var(--color-text-dim) }
+.purchase-heading button, .purchase-list button {
+  border-radius: 7px; padding: 6px 10px; font-size: 13px; cursor: pointer; color: inherit;
+}
+.purchase-heading button { border: 1px solid var(--color-border); background: var(--color-surface) }
+.purchase-heading button:hover, .purchase-list button:hover { background: var(--color-surface-high) }
+.purchase-empty, .purchase-list {
+  background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 10px;
+  font-size: 13px; overflow: auto; max-height: 360px;
+}
+.purchase-empty { padding: 18px; text-align: center; color: var(--color-text-dim) }
+.purchase-list table { width: 100%; text-align: left; font-variant-numeric: tabular-nums; border-collapse: collapse }
+.purchase-list :is(th, td) { padding: 9px 14px; white-space: nowrap }
+.purchase-list th { color: var(--color-text-dim); font-weight: 500 }
+.purchase-list td { border-top: 1px solid var(--color-border) }
+.purchase-list :is(th, td):last-child { text-align: right }
+.purchase-list td:is(:nth-child(2), :nth-child(4)) { white-space: normal; overflow-wrap: anywhere; min-width: 90px }
+.purchase-list td button { margin-right: -10px }
+.purchase-list > button { display: block; margin: 5px auto }
+.billing-editor.purchase-dialog { width: min(490px, 94vw) }
+.purchase-dialog code { padding: 10px; border-radius: 8px; background: var(--color-bg); font-size: 13px; user-select: text; overflow-wrap: anywhere }
+.purchase-dialog input[type=file] { height: auto; padding-block: 8px; cursor: pointer }
+.purchase-dialog input::file-selector-button { color: var(--color-primary); margin-inline-end: 12px; cursor: pointer }
+.purchase-dialog .order-option { border-top: 1px solid var(--color-border); padding-top: 12px; gap: 12px; cursor: pointer }
+.order-option input { flex: none }
+.order-option span { overflow-wrap: anywhere }
+.order-option b { margin-left: auto; white-space: nowrap; color: var(--color-text); font-variant-numeric: tabular-nums }

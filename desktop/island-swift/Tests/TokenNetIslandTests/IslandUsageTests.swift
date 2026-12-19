@@ -49,7 +49,7 @@ final class IslandUsageTests: XCTestCase {
         let state = IslandState()
         state.tab = .usage
         state.range = .week
-        let raw: [String: Any] = ["cmd": "update_data", "usage": ["checked": now, "buckets": [[now, 500, 2]]],
+        let raw: [String: Any] = ["cmd": "update_data", "quotaAllowed": true, "usageAllowed": true, "usage": ["checked": now, "buckets": [[now, 500, 2]]],
                                    "balances": [["name": "Test", "unit": "USD", "remaining": 0, "limit": 10]]]
         let json = try JSONSerialization.data(withJSONObject: raw)
         state.applyData(try JSONSerialization.jsonObject(with: json) as! [String: Any])

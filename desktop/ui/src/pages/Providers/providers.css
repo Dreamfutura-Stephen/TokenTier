@@ -1,0 +1,40 @@
+.providers-page {
+  max-width: 1240px; margin-inline: auto; padding: 14px clamp(20px, 2.3vw, 36px) 36px;
+  color: var(--color-text); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+}
+.providers-page h1 { font-size: 22px; font-weight: 600 }
+.pv-heading h2 { font-size: 16px; font-weight: 600 }
+.providers-page > section { margin-top: 26px }
+.pv-heading { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap }
+.pv-button, .pv-link { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; cursor: pointer; border-radius: 7px; white-space: nowrap }
+.pv-button { border: 1px solid var(--color-border); padding: 7px 13px }
+.pv-button.primary { background: var(--color-primary); color: var(--color-on-primary); font-weight: 600 }
+.pv-button:hover { filter: brightness(.94) }
+.pv-link { color: var(--color-text-dim); padding-block: 5px }
+.pv-link:hover { color: var(--color-primary) }
+.pv-link:disabled { cursor: wait }
+.pv-heading .material-symbols-outlined { font-size: 17px }
+.providers-page > section > p { margin-top: 5px; font-size: 13px; color: var(--color-text-dim) }
+.providers-page > section > [role=alert] { color: var(--color-error) }
+.pv-table, .pv-empty {
+  margin-top: 12px; border: 1px solid var(--color-border); border-radius: 10px; font-size: 13px;
+  background: var(--color-surface); overflow-x: auto; font-variant-numeric: tabular-nums;
+}
+.pv-empty { padding: 18px; text-align: center; color: var(--color-text-dim) }
+.pv-table table { width: 100%; text-align: left; border-collapse: collapse }
+.pv-table :is(th,td) { padding: 10px 14px; white-space: nowrap; font-weight: 400 }
+.pv-table thead { color: var(--color-text-dim); font-size: 12px }
+.pv-table tbody tr { border-top: 1px solid var(--color-border) }
+.pv-table tbody tr:hover { background: color-mix(in srgb,var(--color-text) 2%,transparent) }
+.pv-table th[scope] { font-weight: 550; white-space: normal; min-width: 130px; max-width: 300px; overflow-wrap: anywhere }
+.pv-table small { display: block; color: var(--color-text-dim); font-size: 12px; font-weight: 400; user-select: text }
+.pv-table :is(td,th):last-child { text-align: right }
+.pv-level, .pv-brand { display: flex; align-items: center; gap: 9px }
+.pv-level progress { accent-color: var(--color-primary); width: clamp(66px, 9vw, 126px); height: 6px; border-radius: 6px; overflow: hidden }
+.pv-level progress::-webkit-progress-bar { background: var(--color-border) }
+.pv-level progress::-webkit-progress-value { background: var(--color-primary); border-radius: 6px }
+.provider-prices summary { cursor: pointer }
+.provider-prices div { margin-top: 7px; font-size: 12px; display: grid; gap: 2px; white-space: normal; overflow-wrap: anywhere; max-width: 240px }
+.provider-prices span { color: var(--color-text-dim) }
+.pv-table.pv-plans :is(td,th) { text-align: left }
+.pv-plans small { margin-top: 3px }

@@ -4,8 +4,9 @@
   "description": "",
   "main": "app.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "mock": "json-server --watch db.json --port 4000"
+    "test": "node --test site.test.mjs",
+    "mock": "json-server --watch db.json --port 4000",
+    "build": "node build.mjs"
   },
   "keywords": [],
   "author": "",

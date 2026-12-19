@@ -1,10 +1,11 @@
+import SourceAccess from '../../components/SourceAccess'
 import { mediaTotals, mediaText } from '../../lib/mediaUsage'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { StatsDateRangeControl } from '../Stats'
 import { UsageChart } from '../Workbench'
 import { logsForRange, useUsageLogs, type RequestLog } from '../../lib/usage'
-import { localUsageAgents, selectUsage, tokenBreakdown } from '../../lib/usageMetrics'
+import { hasTranscript, sourceLabel, localUsageAgents, selectUsage, tokenBreakdown } from '../../lib/usageMetrics'
 import { allBilling, filterBilling } from '../../lib/billingFilter'
 import { billingDisplay } from '../../lib/billingDisplay'
 import { useAppStore } from '../../stores/appStore'
@@ -42,17 +43,18 @@ export default function Logs() {
     return { start: today, end: today }
   })
   const mediaOnly = source === 'media'
-  const gateway = source === 'gateway'
-  const usage = useUsageLogs(gateway)
+  const excluded = source === 'excluded'
+  const requestInfo = excluded || source === 'magpie' || source === 'cc_switch'
+  const usage = useUsageLogs()
   const config = usePricingConfig()
   const billingLabel = [
     billing.mode !== 'all' && t('fees.' + billing.mode),
     billing.account && (config.accounts.find(account => account.id === billing.account)?.name || t('fees.unknown')),
   ].filter(Boolean).join(' · ')
   const hourly = range.start === range.end
-  const dated = useMemo(() => logsForRange(selectUsage(source, usage.logs, usage.logs),
+  const dated = useMemo(() => logsForRange(excluded ? usage.excluded ?? [] : selectUsage(source, usage.logs),
     new Date(range.start + 'T00:00:00'), new Date(range.end + 'T00:00:00'))
-    .sort((a,b) => b.timestampSecs - a.timestampSecs), [source, usage.logs, range])
+    .sort((a,b) => b.timestampSecs - a.timestampSecs), [source, usage.logs, usage.excluded, excluded, range])
   const base = useMemo(() => filterBilling(dated, config, billing), [dated, config, billing])
   const models = useMemo(() => unique(base.map(row => row.model || '—')), [base])
   const vendors = useMemo(() => unique(base.map(provider).filter(Boolean)), [base])
@@ -70,7 +72,7 @@ export default function Logs() {
       return hourly ? date.getHours() === selected.getHours() : date.toDateString() === selected.toDateString()
     })
   }, [bucket, filtered, hourly])
-  const groups = useMemo(() => sessionGroups(logs), [logs])
+  const groups = useMemo(() => sessionGroups(logs.filter(hasTranscript)), [logs])
   const projects = useMemo(() => projectGroups(groups), [groups])
   const size = sessions ? projects.length : logs.length
   const pages = Math.max(1, Math.ceil(size / pageSize))
@@ -87,19 +89,25 @@ export default function Logs() {
     mediaOnly ? { label: t('fees.unpriced'), value: (filtered.length - cost.equivalentCount).toLocaleString() }
       : { label: t('fees.cacheRate'), value: totals.share == null ? '—' : totals.share.toFixed(2) + '%' },
   ]
+  if (!usage.usageAllowed) return <div className="stats-shell log-page">
+    <header className="stats-hero"><h1>{t('logs.title')}</h1></header>
+    <SourceAccess />
+  </div>
   return <div className="stats-shell log-page">
     <header className="stats-hero">
       <h1>{t('logs.title')}</h1>
       <select value={source} aria-label={t('usage.source')} onChange={e => { changeScope(); setSource(e.target.value); setSessions(false) }}>
-        <option value="local">{t('usage.local')}</option>
+        <option value="local">{t('usage.combined')}</option>
         {Object.entries(localUsageAgents).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        <option value="gateway">{t('usage.gateway')}</option>
+        <option value="magpie">Magpie</option>
+        <option value="cc_switch">CC Switch</option>
+        <option value="excluded">{t('usage.excluded')}</option>
       </select>
       <StatsDateRangeControl dateRange={range} onDateRangeChange={next => { changeScope(); setRange(next) }} />
     </header>
     {mediaOnly && <p className="media-help">{t('media.import')} <code>~/.tokentier/media/*.jsonl</code></p>}
-    {(gateway || usage.scanning || usage.warnings.length > 0) && <UsageStatus {...usage} gateway={gateway} />}
-    <section className="log-summary">
+    {(usage.scanning || usage.warnings.length > 0) && <UsageStatus {...usage} />}
+    {excluded ? <p className="media-help">{t('usage.excludedHint')}</p> : <section className="log-summary">
       <dl>{metrics.map(({label, value, priceCount, hint}) => <div key={label} title={hint}>
         <dt>{label}{priceCount != null && filtered.length > 0 && <small> · {t('fees.priced')} {priceCount}/{filtered.length}</small>}</dt>
         <dd>{value.split(' · ').map(line => <div key={line}>{line}</div>)}</dd>
@@ -111,11 +119,11 @@ export default function Logs() {
         <UsageChart view="total" range={range} logs={filtered} granularity={hourly ? 'hour' : 'day'}
           onRecords={items => { setBucket(items[0].timestampSecs); setPage(0) }} />
       </div>}
-    </section>
+    </section>}
     <section className="log-list">
       <div className="log-tools">
         <button aria-pressed={!sessions} onClick={() => { setSessions(false); setPage(0) }}>{t('logs.calls')} <span>{logs.length.toLocaleString()}</span></button>
-        {!gateway && !mediaOnly && <button aria-pressed={sessions} onClick={() => { setSessions(true); setPage(0) }}>{t('logs.sessions')} <span>{groups.length.toLocaleString()}</span></button>}
+        {!excluded && !mediaOnly && <button aria-pressed={sessions} onClick={() => { setSessions(true); setPage(0) }}>{t('logs.sessions')} <span>{groups.length.toLocaleString()}</span></button>}
         {billingLabel && <button onClick={() => { reset(); setBilling(allBilling) }}>{billingLabel} ×</button>}
         {projectId !== undefined && <button onClick={() => { reset(); setProjectId(undefined) }}>
           {base.find(row => row.projectId === projectId)?.projectName || projectId || t('logs.unknownProject')} ×
@@ -133,7 +141,7 @@ export default function Logs() {
             {model && !models.includes(model) && <option>{model}</option>}
             {models.map(m => <option key={m}>{m}</option>)}
           </select>
-          {gateway && <select aria-label={t('common.status')} value={status} onChange={e => { reset(); setStatus(e.target.value) }}>
+          {requestInfo && <select aria-label={t('common.status')} value={status} onChange={e => { reset(); setStatus(e.target.value) }}>
             <option value="">{t('logs.allStatus')}</option>
             {unique(base.map(row => row.status)).map(code => <option key={code}>{code}</option>)}
           </select>}
@@ -143,14 +151,14 @@ export default function Logs() {
         sessions ? projects.slice(start, start + pageSize).map(project =>
           <ProjectFolder key={project.id} project={project} onSelect={setSelection} />) :
         <RecordTable visible={logs.slice(start, start + pageSize).map(row => [row])}
-          mediaOnly={mediaOnly} gateway={gateway} hourly={hourly} onSelect={setSelection} />}
+          mediaOnly={mediaOnly} requestInfo={requestInfo} hourly={hourly} onSelect={setSelection} />}
       {pages > 1 && <footer>
         <button aria-label={t('logs.previous')} disabled={current === 0} onClick={() => setPage(current-1)}>‹</button>
         {current+1} / {pages}
         <button aria-label={t('logs.next')} disabled={current === pages-1} onClick={() => setPage(current+1)}>›</button>
       </footer>}
     </section>
-    {selection && <Conversation fromSession={sessions} calls={selection} gateway={gateway} close={() => setSelection(undefined)} />}
+    {selection && <Conversation fromSession={sessions} calls={selection} close={() => setSelection(undefined)} />}
   </div>
 }
 
@@ -176,11 +184,11 @@ function ProjectFolder({ project, onSelect }: { project: Project; onSelect: (ite
   </section>
 }
 
-function RecordTable({ visible, mediaOnly = false, sessions = false, gateway = false, hourly = false, onSelect }: {
+function RecordTable({ visible, mediaOnly = false, sessions = false, requestInfo = false, hourly = false, onSelect }: {
   visible: RequestLog[][]
   mediaOnly?: boolean
   sessions?: boolean
-  gateway?: boolean
+  requestInfo?: boolean
   hourly?: boolean
   onSelect: (items: RequestLog[]) => void
 }) {
@@ -191,7 +199,7 @@ function RecordTable({ visible, mediaOnly = false, sessions = false, gateway = f
       <thead><tr>
         {[sessions ? 'logs.sessions' : 'workbench.time','workbench.configAgents',sessions ? 'stats.calls' : 'workbench.configProviders','workbench.model','fees.equivalent','fees.actual',
           ...(mediaOnly ? ['media.usage', 'media.resolution'] : ['usage.uncached','workbench.outputToken','usage.cacheRead']), 'stats.totalToken',
-          ...(gateway ? ['common.status','workbench.latency'] : [])].map(key => <th key={key}>{t(key)}</th>)}
+          ...(requestInfo ? ['common.status','workbench.latency'] : [])].map(key => <th key={key}>{t(key)}</th>)}
         <th />
       </tr></thead>
       <tbody>{visible.map((items,i) => {
@@ -208,13 +216,17 @@ function RecordTable({ visible, mediaOnly = false, sessions = false, gateway = f
             {!hourly && <small>{localDate(when)} </small>}{when.toTimeString().slice(0,8)}
           </button></td>
           <td>{first.agentName || first.agentType}
-            {!gateway && !sessions && first.projectName && <small title={first.projectName}>{first.projectName}</small>}
+            {!sessions && first.projectName && <small title={first.projectName}>{first.projectName}</small>}
           </td>
-          <td>{sessions ? items.length : provider(first) || (gateway ? '—' : t('logs.sessionLog'))}</td>
+          <td>{sessions ? items.length : provider(first) || (first.sources ? '—' : t('logs.sessionLog'))}
+            {!sessions && first.sources && <small>{sourceLabel(first, t('logs.sessionLog'))}</small>}
+            {first.excludedReason && <small>{t('usage.' + first.excludedReason)}</small>}
+          </td>
           <td title={[names.join(', '), media].filter(Boolean).join(' · ')}>{names[0]}{names.length > 1 && ' +' + (names.length - 1)}
             {!mediaOnly && media && <small>{media}</small>}
           </td>
           {(['equivalent', 'actual'] as const).map(kind => {
+            if (first.excludedReason) return <td key={kind}>—</td>
             const priced = fee[`${kind}Count`]
             const amount = fee[`${kind}Text`]
             return <td key={kind} title={`${amount} · ${t('fees.' + kind + 'Hint')}`}>
@@ -226,7 +238,7 @@ function RecordTable({ visible, mediaOnly = false, sessions = false, gateway = f
             : [values.fresh,values.output,values.cache].map((value,j) =>
               <td key={j} title={value?.toLocaleString()}>{count(value)}</td>)}
           <td title={total?.toLocaleString()}>{count(total)}</td>
-          {gateway && <><td>{first.status}</td><td>{first.latencyMs} ms</td></>}
+          {requestInfo && <><td>{first.status}</td><td>{first.latencyMs ? first.latencyMs + ' ms' : '—'}</td></>}
           <td><span className="material-symbols-outlined">chevron_right</span></td>
         </tr>
       })}</tbody>

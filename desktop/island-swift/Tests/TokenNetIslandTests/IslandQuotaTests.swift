@@ -14,6 +14,38 @@ final class IslandQuotaTests: XCTestCase {
         ]], now: now)
     }
 
+    func testNoConsentIgnoresCachedDataAndRevokeClearsIt() {
+        let state = IslandState()
+        let now = Int(Date().timeIntervalSince1970)
+        var frame: [String: Any] = [
+            "quota": ["checked": now, "plan": "ChatGPT Plus", "windows": [quota]],
+            "localCalls": ["codex"], "recentLocalIds": ["cursor"],
+            "balances": [["name": "API", "unit": "USD", "remaining": 2.0]],
+            "usage": ["checked": now, "buckets": [[now, 500, 2]]]
+        ]
+        state.applyData(frame)
+        XCTAssertTrue(state.selection.plans.isEmpty && state.selection.recent.isEmpty)
+        XCTAssertTrue(state.balances.isEmpty)
+        XCTAssertEqual(state.usage.checked, 0)
+        frame["localAllowed"] = true
+        frame["quotaAllowed"] = true
+        frame["usageAllowed"] = true
+        state.applyData(frame)
+        XCTAssertEqual(state.selection.plans.first?.callers.map(\.name), ["Codex"])
+        XCTAssertEqual(state.selection.recent, ["Cursor"])
+        XCTAssertEqual(state.balances.count, 1)
+        XCTAssertEqual(state.usage.checked, now)
+        state.apps = OpenAgents(foreground: "codex", running: ["codex"])
+        frame["localAllowed"] = false
+        state.applyData(frame)
+        XCTAssertEqual(state.apps, OpenAgents())
+        XCTAssertTrue(state.activity.local.isEmpty && state.selection.recent.isEmpty)
+        XCTAssertFalse(state.selection.plans.isEmpty)
+        state.applyData(["quotaAllowed": false, "usageAllowed": false])
+        XCTAssertTrue(state.balances.isEmpty && state.selection.plans.isEmpty)
+        XCTAssertEqual(state.usage.checked, 0)
+    }
+
     func testPlanLabelsStayWithTheirOwnWindows() throws {
         let data: [String: Any] = ["checked": now.timeIntervalSince1970,
             "plan": "ChatGPT Pro", "windows": [["minutes": 10080, "remaining": 25]],
@@ -73,32 +105,32 @@ final class IslandQuotaTests: XCTestCase {
         let state = IslandState()
         state.quota = sample
         state.apps = OpenAgents(foreground: "minimax", running: ["minimax", "workbuddy"])
-        state.applyData(["activeAgentIds": ["mmx", "codex"]])
+        state.applyData(["localAllowed":true, "quotaAllowed":true, "activeAgentIds": ["mmx", "codex"]])
         XCTAssertEqual(state.selection.plans.map(\.id), ["subscription/codex", "subscription/workbuddy", "subscription/mmx"])
         XCTAssertEqual(state.selection.plans[1].windows.first?.remaining, 0)
         XCTAssertEqual(state.selection.guides.map(\.id), ["minimax", "claude"])
         XCTAssertTrue(state.selection.plans.allSatisfy { $0.callers.isEmpty })
         XCTAssertTrue(state.selection.unmatched.isEmpty)
         XCTAssertEqual(state.selection.recent, ["MiniMax CLI", "Codex"])
-        state.applyData(["activeAgentIds": []])
+        state.applyData(["localAllowed":true, "quotaAllowed":true, "activeAgentIds": []])
         XCTAssertTrue(state.selection.recent.isEmpty)
         XCTAssertEqual(state.selection.plans.first?.id, "subscription/codex")
     }
 
-    func testSharedPlanAppearsOnceAndCallsFollowTheirExactSources() {
+    func testSharedPlanAppearsOnceAndIgnoresOldCalls() {
         let state = IslandState()
         let channel: [String: Any] = ["id":"codex", "name":"Codex","mode":"subscription",
             "channelId":8, "provider":"Demo", "plan":"Team"]
         let cursor = channel.merging(["id":"cursor","name":"Cursor"]) { _, new in new }
         let call: [String: Any] = ["id":"cursor","channelId":8,"name":"Cursor","calling":true]
-        state.applyData(["quota":["checked":Date().timeIntervalSince1970, "plan":"ChatGPT Pro", "windows":[quota]],
+        state.applyData(["localAllowed":true, "quotaAllowed":true, "quota":["checked":Date().timeIntervalSince1970, "plan":"ChatGPT Pro", "windows":[quota]],
             "agentPlans":[channel,cursor], "localCalls":["codex","codex"], "recentLocalIds":["codex","minimax"],
             "gatewayCalls":[call,call,["id":"codex","name":"Codex Desktop","calling":true]]])
         XCTAssertEqual(state.selection.plans.map(\.title), ["ChatGPT Pro","Demo · Team"])
-        XCTAssertEqual(state.selection.plans.map { $0.callers.map(\.name) }, [["Codex"], ["Cursor"]])
-        XCTAssertEqual(state.selection.unmatched.map(\.name), ["Codex Desktop"])
+        XCTAssertEqual(state.selection.plans.map { $0.callers.map(\.name) }, [["Codex"], []])
+        XCTAssertTrue(state.selection.unmatched.isEmpty)
         XCTAssertEqual(state.selection.recent, ["MiniMax Code"])
-        state.applyData(["localCalls":[], "recentLocalIds":[], "gatewayCalls":[call.merging(["calling":false]) { _,new in new }]])
+        state.applyData(["localAllowed":true, "quotaAllowed":true, "localCalls":[], "recentLocalIds":["cursor","cursor"]])
         XCTAssertTrue(state.selection.plans.allSatisfy { $0.callers.isEmpty })
         XCTAssertTrue(state.selection.unmatched.isEmpty)
         XCTAssertEqual(state.selection.recent, ["Cursor"])
@@ -127,7 +159,7 @@ final class IslandQuotaTests: XCTestCase {
         let state = IslandState()
         state.apps = OpenAgents(foreground: "workbuddy", running: ["workbuddy"])
         state.tab = .usage
-        state.applyData(["activeAgentIds": ["codex"], "quota": ["checked": 1800000000, "installed": []]])
+        state.applyData(["localAllowed":true, "quotaAllowed":true, "activeAgentIds": ["codex"], "quota": ["checked": 1800000000, "installed": []]])
         XCTAssertTrue(state.selection.plans.isEmpty)
         XCTAssertEqual(state.selection.guides.map(\.id), ["workbuddy", "codex"])
         XCTAssertEqual(state.tab, .usage)
@@ -142,7 +174,7 @@ final class IslandQuotaTests: XCTestCase {
         let source: [String: Any] = ["id": "codex", "name": "Codex CLI", "mode": "api",
             "provider": "OpenAI", "target": "local/codex/openai", "manual": true,
             "balance": ["name": "OpenAI", "unit": "USD", "remaining": 0.0, "limit": 20.0]]
-        state.applyData(["quota": ["checked": Date().timeIntervalSince1970, "windows": [quota], "plan": "ChatGPT Pro"],
+        state.applyData(["localAllowed":true, "quotaAllowed":true, "quota": ["checked": Date().timeIntervalSince1970, "windows": [quota], "plan": "ChatGPT Pro"],
                          "agentPlans": [source]])
         let tool = try XCTUnwrap(state.quota.tools.first)
         XCTAssertTrue(tool.hasDetails)
@@ -158,7 +190,7 @@ final class IslandQuotaTests: XCTestCase {
         let state = IslandState()
         let api = ["id": "codex", "name": "Codex", "mode": "api", "provider": "Demo", "target": "channel/1"]
         let second = api.merging(["target": "channel/2"]) { _, new in new }
-        state.applyData(["quota": ["checked": Date().timeIntervalSince1970, "windows": [quota]],
+        state.applyData(["localAllowed":true, "quotaAllowed":true, "quota": ["checked": Date().timeIntervalSince1970, "windows": [quota]],
                          "activeAgentIds": ["codex"], "agentPlans": [api, second, api],
                          "agents": [["name": "Demo", "agentType": "codex", "status": "Running"]]])
         let tool = try XCTUnwrap(state.quota.tools.first)
@@ -202,35 +234,21 @@ final class IslandQuotaTests: XCTestCase {
         XCTAssertNil(ChannelPlan(["mode":"api", "target":"channel/2", "channelId":1], tool:"codex"))
     }
 
-    func testLiveLocalAPIIsSeparateFromTheGatewayAndAnUnverifiedTier() {
+    func testLiveLocalAPIIsSeparateFromConfiguredAccountAndAnUnverifiedTier() {
         let state = IslandState()
         let routes: [[String: Any]] = [
             ["id":"codex", "name":"Codex", "mode":"api", "provider":"OpenAI", "target":"local/codex/openai"],
             ["id":"codex", "name":"Codex", "mode":"api", "provider":"Shared", "target":"channel/9", "channelId":9]]
-        state.applyData(["quota":["checked":Date().timeIntervalSince1970, "plan":"ChatGPT Pro", "windows":[quota]],
-            "agentPlans":routes, "localCalls":["codex"], "gatewayCalls":[
-                ["id":"codex", "name":"Codex Desktop", "calling":true, "channelId":9],
-                ["id":"codex", "name":"Codex CLI", "calling":true, "channelId":3]]])
+        state.applyData(["localAllowed":true, "quotaAllowed":true, "quota":["checked":Date().timeIntervalSince1970, "plan":"ChatGPT Pro", "windows":[quota]],
+            "agentPlans":routes, "localCalls":["codex"]])
         XCTAssertEqual(state.selection.plans.first { $0.id == "local/codex/openai" }?.callers.map(\.name), ["Codex"])
-        XCTAssertEqual(state.selection.plans.first { $0.id == "channel/9" }?.callers.map(\.name), ["Codex Desktop"])
-        XCTAssertEqual(state.selection.unmatched.map(\.name), ["Codex CLI"])
+        XCTAssertEqual(state.selection.plans.first { $0.id == "channel/9" }?.callers.map(\.name), [])
+        XCTAssertTrue(state.selection.unmatched.isEmpty)
         XCTAssertEqual(state.selection.plans.count, 2)
         XCTAssertTrue(state.selection.plans.allSatisfy { !$0.hasReading })
     }
 
-    func testLiveGatewayWinsOverTheSameLocalAgentDuringARequest() {
-        let state = IslandState()
-        let route: [String: Any] = ["id":"codex", "name":"Codex", "mode":"api", "provider":"Shared",
-                                    "target":"channel/9", "channelId":9]
-        state.applyData(["quota":["checked":Date().timeIntervalSince1970, "plan":"ChatGPT Pro", "windows":[quota]],
-            "agentPlans":[route], "localCalls":["codex"],
-            "gatewayCalls":[["id":"codex", "name":"Codex", "calling":true, "channelId":9]]])
-        XCTAssertEqual(state.selection.plans.map { $0.callers.map(\.name) }, [["Codex"], []])
-        XCTAssertEqual(state.selection.plans.first?.callers.first?.local, false)
-        XCTAssertTrue(state.selection.unmatched.isEmpty)
-    }
-
-    func testConfiguredApiBalancesLeadAndCurrentRequestSelectsItsOwnQuota() {
+    func testConfiguredApiBalancesLeadButOnlyLocalTasksAreAttributed() {
         let state = IslandState()
         let api: [String: Any] = ["id":"channel/4", "name":"Team", "mode":"api", "provider":"Team",
             "target":"channel/4", "channelId":4, "manual":true,
@@ -238,17 +256,17 @@ final class IslandQuotaTests: XCTestCase {
         let second: [String: Any] = ["id":"cursor", "name":"Cursor", "mode":"api", "provider":"Other",
             "target":"channel/7", "channelId":7,
             "balance":["name":"Other", "unit":"tokens", "remaining":125.0, "limit":500.0]]
-        state.applyData(["quota":["checked":Date().timeIntervalSince1970, "plan":"ChatGPT Pro", "windows":[quota]],
+        state.applyData(["localAllowed":true, "quotaAllowed":true, "quota":["checked":Date().timeIntervalSince1970, "plan":"ChatGPT Pro", "windows":[quota]],
                          "agentPlans":[api,second]])
         XCTAssertEqual(state.selection.plans.map(\.title), ["API · Team","API · Other","ChatGPT Pro"])
         XCTAssertEqual(state.selection.plans.first?.balance?.remaining, 0)
         XCTAssertTrue(state.selection.plans.allSatisfy { $0.callers.isEmpty })
         XCTAssertTrue(state.selection.unmatched.isEmpty)
         XCTAssertTrue(state.selection.guides.isEmpty)
-        state.applyData(["gatewayCalls":[["id":"cursor", "name":"Cursor", "calling":true, "channelId":7]]])
-        XCTAssertEqual(state.selection.plans.first?.balance?.remaining, 125)
-        XCTAssertEqual(state.selection.plans.first?.apiTarget, "channel/7")
-        XCTAssertEqual(state.selection.plans.first?.callers.map(\.name), ["Cursor"])
+        state.applyData(["localAllowed":true, "quotaAllowed":true, "localCalls":["cursor","codex"]])
+        XCTAssertEqual(state.selection.plans.first?.apiTarget, "channel/4")
+        XCTAssertEqual(state.selection.plans.last?.callers.map(\.name), ["Codex"])
+        XCTAssertEqual(state.selection.unmatched.map(\.name), ["Cursor"])
         XCTAssertEqual(state.selection.plans.last?.windows.first?.remaining, 59)
     }
 
@@ -266,61 +284,48 @@ final class IslandQuotaTests: XCTestCase {
             "target":"channel/4", "channelId":4]
         let old: [String: Any] = ["channelId":4, "agentType":"codex", "weeklyLimit":100, "weeklyUsed":5,
             "weeklyResetAt":ISO8601DateFormatter().string(from:Date().addingTimeInterval(3600))]
-        state.applyData(["quota":["checked":Date().timeIntervalSince1970, "plan":"ChatGPT Pro", "windows":[quota]],
-            "agentPlans":[api], "agents":[old],
-            "gatewayCalls":[["id":"codex", "name":"Codex", "calling":true, "channelId":4]]])
-        XCTAssertEqual(state.selection.plans.first?.apiTarget, "channel/4")
-        XCTAssertEqual(state.selection.plans.first?.hasReading, false)
-        XCTAssertEqual(state.selection.plans.first?.callers.map(\.name), ["Codex"])
+        state.applyData(["localAllowed":true, "quotaAllowed":true, "quota":["checked":Date().timeIntervalSince1970, "plan":"ChatGPT Pro", "windows":[quota]],
+            "agentPlans":[api], "agents":[old]])
+        XCTAssertEqual(state.selection.plans.first?.windows.first?.remaining, 59)
+        XCTAssertEqual(state.selection.plans.last?.apiTarget, "channel/4")
+        XCTAssertEqual(state.selection.plans.last?.hasReading, false)
+        XCTAssertTrue(state.selection.plans.allSatisfy { $0.callers.isEmpty })
     }
 
-    func testConcurrentAgentsStayUnderTheirExactChannelWhenTitlesMatch() {
+    func testSameTitleDoesNotConflateChannelsOrAttributeLocalTasks() {
         let state = IslandState()
         func source(_ channel: Int, _ id: String) -> [String: Any] {
             ["id":id, "name":id, "mode":"subscription", "provider":"Shared", "plan":"Pro", "channelId":channel]
         }
-        func call(_ channel: Int, _ id: String, _ name: String, live: Bool = true) -> [String: Any] {
-            ["id":id, "channelId":channel, "name":name, "calling":live]
-        }
-        let cursor = call(8, "cursor", "Cursor")
-        let claude = call(8, "claude", "Claude Code")
-        let other = call(9, "cursor", "Cursor")
-        state.applyData(["quota":["checked":Date().timeIntervalSince1970, "installed":[]],
+        state.applyData(["localAllowed":true, "quotaAllowed":true, "quota":["checked":Date().timeIntervalSince1970, "installed":[]],
             "agentPlans":[source(8, "cursor"), source(8, "claude"), source(9, "cursor")],
-            "gatewayCalls":[cursor, cursor, claude, other]])
+            "localCalls":["cursor"], "recentLocalIds":["cursor","claude"]])
         XCTAssertEqual(state.selection.plans.map(\.title), ["Shared · Pro", "Shared · Pro"])
-        XCTAssertEqual(state.selection.plans.map { $0.callers.map(\.name) }, [["Cursor", "Claude Code"], ["Cursor"]])
-        XCTAssertTrue(state.selection.unmatched.isEmpty)
-
-        state.applyData(["gatewayCalls":[call(8, "cursor", "Cursor", live:false), other]])
-        XCTAssertEqual(state.selection.plans.map { $0.callers.map(\.name) }, [[], ["Cursor"]])
-        XCTAssertTrue(state.selection.recent.isEmpty)
-        state.applyData(["gatewayCalls":[call(9, "cursor", "Cursor", live:false)]])
         XCTAssertTrue(state.selection.plans.allSatisfy { $0.callers.isEmpty })
-        XCTAssertEqual(state.selection.recent, ["Cursor"])
+        XCTAssertEqual(state.selection.unmatched.map(\.name), ["Cursor"])
+        XCTAssertEqual(state.selection.recent, ["Claude"])
     }
 
     func testLocalTaskBelongsToThePlanOnceAcrossMultipleWindows() {
         let state = IslandState()
         let mini: [String:Any] = ["id":"minimax", "name":"MiniMax Code", "plan":"M Plan · Build",
                                  "windows":[quota, ["minutes":10080,"remaining":90]]]
-        state.applyData(["quota":["checked":Date().timeIntervalSince1970, "installed":[mini]],
+        state.applyData(["localAllowed":true, "quotaAllowed":true, "quota":["checked":Date().timeIntervalSince1970, "installed":[mini]],
                          "localCalls":["minimax", "minimax", "workbuddy"]])
         XCTAssertEqual(state.selection.plans.first?.windows.count, 2)
         XCTAssertEqual(state.selection.plans.first?.callers.map(\.name), ["MiniMax Code"])
-        XCTAssertEqual(state.selection.plans.first?.callers.first?.local, true)
         XCTAssertEqual(state.selection.unmatched.map(\.name), ["WorkBuddy"])
     }
 
-    func testActiveGatewayQuotaAndOldSnapshots() {
+    func testOldAgentLimitsDoNotSupplySubscriptionReadings() {
         let state = IslandState()
         state.quota = sample
         let route: [String: Any] = ["name": "Test", "agentType": "claudecode_desktop",
             "status": "Running", "weeklyUsed": 33, "weeklyLimit": 100,
             "weeklyResetAt": ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))]
-        state.applyData(["agents": [route], "activeAgentIds": ["claude"]])
-        XCTAssertEqual(state.selection.plans.last?.windows.first?.remaining, 67)
-        XCTAssertFalse(state.selection.guides.contains { $0.id == "claude" })
+        state.applyData(["localAllowed":true, "quotaAllowed":true, "agents": [route], "activeAgentIds": ["claude"]])
+        XCTAssertFalse(state.selection.plans.contains { $0.windows.first?.remaining == 67 })
+        XCTAssertTrue(state.selection.guides.contains { $0.id == "claude" })
         XCTAssertTrue(state.selection.plans.allSatisfy { $0.callers.isEmpty })
         XCTAssertTrue(state.selection.unmatched.isEmpty)
         XCTAssertEqual(DeviceQuota(["checked": now.timeIntervalSince1970, "windows": [quota]], now: now).tools.first?.id, "codex")

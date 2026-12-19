@@ -3,8 +3,9 @@ import { useTranslation } from 'react-i18next'
 
 const NAV_ITEMS: { id: NavPage; icon: string; labelKey: string }[] = [
   { id: 'workbench', icon: 'home', labelKey: 'workbench.title' },
+  { id: 'sources', icon: 'database', labelKey: 'nav.sources' },
   { id: 'agents', icon: 'smart_toy', labelKey: 'nav.agents' },
-  { id: 'gateway', icon: 'account_tree', labelKey: 'nav.gateway' },
+  { id: 'providers', icon: 'storefront', labelKey: 'nav.providers' },
   { id: 'stats', icon: 'bar_chart', labelKey: 'nav.stats' },
   { id: 'logs', icon: 'receipt_long', labelKey: 'logs.title' },
 ]

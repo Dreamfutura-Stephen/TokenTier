@@ -1,11 +1,15 @@
 //! The island shows executing turns separately from completed usage events.
 //! Keep only a short-lived set of built-in IDs. No transcript data leaves the reader.
+use crate::local_usage::sources;
 use std::{
     collections::HashMap,
     fs::{self, File},
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    sync::{Mutex, OnceLock},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex, OnceLock,
+    },
     time::{Duration, Instant, SystemTime},
 };
 
@@ -51,15 +55,47 @@ struct Sample {
     probe: Option<Probe>,
     ids: Vec<&'static str>,
 }
+impl Default for Sample {
+    fn default() -> Self {
+        Self {
+            checked: None,
+            ids: Vec::new(),
+            probe: Some(Probe::default()),
+        }
+    }
+}
+
+static EPOCH: AtomicU64 = AtomicU64::new(0);
 static LAST: OnceLock<Mutex<Sample>> = OnceLock::new();
 static ROLLOUTS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+// Invalidate outstanding blocking work, even across a quick revoke/re-enable.
+pub(crate) fn reset() {
+    EPOCH.fetch_add(1, Ordering::SeqCst);
+    if let Some(state) = LAST.get() {
+        if let Ok(mut last) = state.lock() {
+            *last = Sample::default();
+        }
+    }
+    if let Ok(mut files) = ROLLOUTS.lock() {
+        files.clear();
+    }
+    CHANGED.notify_one();
+}
 
 // Reuse the usage scanner's file index, including resumed conversations from
 // previous days. Never recursively scan the session tree on the island timer.
 pub(super) fn watch_codex<'a>(paths: impl Iterator<Item = (SystemTime, &'a PathBuf)>) {
+    let epoch = EPOCH.load(Ordering::SeqCst);
+    if !sources::local_allowed() {
+        return;
+    }
     let mut latest: Vec<_> = paths.collect();
     latest.sort_unstable_by_key(|(time, _)| std::cmp::Reverse(*time));
     if let Ok(mut files) = ROLLOUTS.lock() {
+        if EPOCH.load(Ordering::SeqCst) != epoch {
+            return;
+        }
         *files = latest
             .into_iter()
             .take(64)
@@ -69,16 +105,18 @@ pub(super) fn watch_codex<'a>(paths: impl Iterator<Item = (SystemTime, &'a PathB
 }
 
 pub(super) fn current() -> Vec<&'static str> {
-    let state = LAST.get_or_init(|| {
-        Mutex::new(Sample {
-            checked: None,
-            ids: Vec::new(),
-            probe: Some(Probe::default()),
-        })
-    });
+    let epoch = EPOCH.load(Ordering::SeqCst);
+    let valid = move || epoch == EPOCH.load(Ordering::SeqCst);
+    if !sources::local_allowed() {
+        return vec![];
+    }
+    let state = LAST.get_or_init(|| Mutex::new(Sample::default()));
     let Ok(mut last) = state.lock() else {
         return vec![];
     };
+    if !valid() {
+        return vec![];
+    }
     let age = last.checked.map_or(Duration::MAX, |time| time.elapsed());
     if age > Duration::from_secs(8) {
         last.ids.clear();
@@ -88,8 +126,14 @@ pub(super) fn current() -> Vec<&'static str> {
             tokio::task::spawn_blocking(move || {
                 let now = crate::unix_timestamp();
                 let mut ids = vec![];
-                if probe.codex_busy(now) {
+                if !valid() {
+                    return;
+                }
+                if probe.codex_busy(now, valid) {
                     ids.push("codex");
+                }
+                if !valid() {
+                    return;
                 }
                 #[cfg(target_os = "macos")]
                 if let Ok(home) = crate::home_dir_path() {
@@ -100,6 +144,9 @@ pub(super) fn current() -> Vec<&'static str> {
                     }
                 }
                 if let Ok(mut last) = state.lock() {
+                    if !valid() || !sources::local_allowed() {
+                        return;
+                    }
                     let changed = last.ids != ids;
                     *last = Sample {
                         checked: Some(Instant::now()),
@@ -121,27 +168,38 @@ fn active(start: u64, now: u64) -> bool {
 }
 
 impl Probe {
-    fn codex_busy(&mut self, now: u64) -> bool {
+    fn codex_busy(&mut self, now: u64, valid: impl Fn() -> bool) -> bool {
         let Ok(files) = ROLLOUTS.lock().map(|files| files.clone()) else {
             return false;
         };
         self.files.retain(|_, entry| entry.stamp.recent());
-        if files.iter().any(|file| self.check_file(file, now)) {
+        if files
+            .iter()
+            .take_while(|_| valid())
+            .any(|file| self.check_file(file, now))
+        {
             return true;
         }
         // A new rollout may appear between full history scans.
+        if !valid() {
+            return false;
+        }
         let Some(dir) = files.first().and_then(|p| p.parent()) else {
             return false;
         };
         let Ok(entries) = fs::read_dir(dir) else {
             return false;
         };
-        entries.flatten().take(512).any(|entry| {
-            let path = entry.path();
-            path.extension().is_some_and(|e| e == "jsonl")
-                && !files.contains(&path)
-                && self.check_file(&path, now)
-        })
+        entries
+            .flatten()
+            .take(512)
+            .take_while(|_| valid())
+            .any(|entry| {
+                let path = entry.path();
+                path.extension().is_some_and(|e| e == "jsonl")
+                    && !files.contains(&path)
+                    && self.check_file(&path, now)
+            })
     }
 
     fn check_file(&mut self, path: &Path, now: u64) -> bool {
@@ -285,6 +343,23 @@ fn minimax_start(path: &Path) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn revocation_invalidates_pending_probes_and_forgets_recent_paths() {
+        let initial = EPOCH.load(Ordering::SeqCst);
+        let state = LAST.get_or_init(|| Mutex::new(Sample::default()));
+        *state.lock().unwrap() = Sample {
+            checked: Some(Instant::now()),
+            ids: vec!["codex"],
+            probe: None,
+        };
+        ROLLOUTS.lock().unwrap().push(PathBuf::from("test.jsonl"));
+        reset();
+        assert_ne!(EPOCH.load(Ordering::SeqCst), initial);
+        let sample = state.lock().unwrap();
+        assert!(sample.ids.is_empty() && sample.checked.is_none() && sample.probe.is_some());
+        assert!(ROLLOUTS.lock().unwrap().is_empty());
+    }
+
     fn codex_open(data: &[u8], now: u64) -> bool {
         active(marker_time(data, 0), now)
     }

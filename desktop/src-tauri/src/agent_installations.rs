@@ -98,6 +98,10 @@ pub(crate) fn bundle_names(id: &str) -> Option<&'static [&'static str]> {
 }
 
 pub fn statuses() -> Vec<AgentInstallationStatus> {
+    let changes = crate::local_usage::sources::subscribe();
+    if !crate::local_usage::sources::local_allowed() {
+        return vec![];
+    }
     let home = crate::home_dir_path().ok();
     let mut bins = crate::island_quota::command_paths();
     let mut apps = Vec::new();
@@ -124,7 +128,11 @@ pub fn statuses() -> Vec<AgentInstallationStatus> {
     bins.retain(|p| p.is_absolute());
     bins.sort();
     bins.dedup();
-    scan(&apps, &bins, home.as_deref())
+    let result = scan(&apps, &bins, home.as_deref());
+    if changes.has_changed().unwrap_or(true) || !crate::local_usage::sources::local_allowed() {
+        return vec![];
+    }
+    result
 }
 
 fn scan(apps: &[PathBuf], bins: &[PathBuf], home: Option<&Path>) -> Vec<AgentInstallationStatus> {
