@@ -28,6 +28,7 @@ export type MediaUsage = {
 
 export type RequestLog = {
   sources?: ('local' | 'magpie' | 'cc_switch')[]
+  routed?: boolean
   routeAccount?: string
   requestedModel?: string
   firstTokenMs?: number
@@ -35,6 +36,7 @@ export type RequestLog = {
   media?: MediaUsage
   eventId?: string
   sessionId?: string | null
+  sessionAccount?: string // Native Codex account fingerprint, never a display label.
   projectId?: string | null
   projectName?: string | null
   billingAccountId?: string

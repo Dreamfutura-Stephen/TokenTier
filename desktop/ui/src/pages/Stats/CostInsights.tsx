@@ -54,17 +54,36 @@ function RateHistory({ range }: { range: Range }) {
   </details>
 }
 
-export function CostOverview({ data }: { data: Data }) {
+export function CostOverview({ data, rate, onRateChange }: {
+  data: Data; rate: number; onRateChange: (rate: number) => void
+}) {
   const { i18n } = useTranslation()
   const zh = i18n.language.startsWith('zh')
-  const { readings, headings, rows } = costView(data, i18n.language)
+  const { readings, headings, rows, inferenceNote } = costView(data, i18n.language, rate)
+  const [draft, setDraft] = useState<string | null>(null)
   const { bill } = data
   return <section className="cost-overview">
     <dl>{readings.map(([label, value, note]) => <div key={label}>
       <dt>{label}</dt><dd>{value.split(' · ').map(line => <div key={line}>{line}</div>)}<small>{note}</small></dd>
     </div>)}</dl>
+    <div className="cost-comparison-head">
+      {!!rows.length && <h2>{zh ? '套餐与按量调用对比' : 'Subscriptions vs. pay as you go'}</h2>}
+      <label>
+        {zh ? '估算汇率（非实时）' : 'Estimated rate (not live)'} · 1 USD =
+        <input type="number" inputMode="decimal" step="any" min="0" value={draft ?? rate}
+          aria-label={zh ? '每美元折合人民币' : 'CNY per USD'}
+          aria-invalid={draft !== null && !(Number(draft) > 0)}
+          onChange={event => {
+            const { value, valueAsNumber } = event.currentTarget
+            setDraft(value)
+            if (Number.isFinite(valueAsNumber) && valueAsNumber > 0) onRateChange(valueAsNumber)
+          }}
+          onBlur={() => setDraft(null)}
+          onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }} />
+        CNY
+      </label>
+    </div>
     {!!rows.length && <>
-      <h2>{zh ? '套餐与按量调用对比' : 'Subscriptions vs. pay as you go'}</h2>
       <div className="report-scroll"><table>
         <thead><tr>{headings.map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
         <tbody>{rows.map(({ id, cells, source, periods }) => <tr key={id} title={[...periods].sort().join(' / ')}>
@@ -73,15 +92,19 @@ export function CostOverview({ data }: { data: Data }) {
           {cells.slice(2).map((cell, i) => <td key={i}>{cell}</td>)}
         </tr>)}</tbody>
       </table></div>
+      {inferenceNote && <p className="cost-inference">{inferenceNote}</p>}
     </>}
     <details>
       <summary>{zh ? '成本计算与定价依据' : 'Cost calculation and sources'}</summary>
       <p>{zh
-        ? '每个有订阅调用的自然月，按月费 × 所选天数 ÷ 当月天数折算。同一账号跨模型仅计一次，筛选模型不分摊月费。月内换档从新档位首次出现日估算，同日档位冲突则该月暂不计费。价值倍数为同量 API 官价除以区间折算成本，仅在同币种、报价完整时计算。'
-        : 'For each month with subscription calls, we multiply the monthly rate by selected days / calendar days. Each plan counts once across models. Changes use the first observed day of the new tier. Conflicting tiers on the same day leave that month unpriced. The multiple divides equivalent API cost by the prorated fee when prices are complete and currencies match.'}</p>
+        ? '区间折算成本 = 月费 × 所选天数 ÷ 当月天数，按自然月计算。同一账号跨模型仅计一次，筛选模型不分摊月费。月内换档从新档位首次出现日估算，同日档位冲突则该月暂不计费。'
+        : 'Each month’s prorated cost is the monthly fee × selected days ÷ days in that month. Each account counts once across models. A tier change starts on its first observed day. Conflicting tiers on the same day leave that month unpriced.'}</p>
       <p>{zh
-        ? '个人套餐采用 2026-12-17 核对的标准月付价，未计年付优惠、税费或历史调价。缺少官价时可使用已配置的月费。仅参考的当前套餐、未归属及未计价调用不计入总成本。不同币种分开统计。'
-        : 'Standard personal monthly prices checked on 2026-12-17 exclude annual discounts, taxes and historical changes. Configured fees can fill gaps. Reference rows, unassigned calls and unpriced usage are excluded. Currencies are kept separate.'}</p>
+        ? '默认汇率取自欧洲央行 2026-12-18 的参考汇率（1 USD = 6.7038 CNY）。月费保留原币种，人民币金额除以上方汇率换算为美元。价值倍数 = 同量 API 官价 ÷ 区间折算成本。报价不完整时，仅按有报价的调用估算倍数。推定的历史调用仅用于对比，不计入账单或额度。'
+        : 'The default of 6.7038 CNY per USD uses ECB reference rates for 2026-12-18. Monthly fees retain their original currency. Divide CNY by the rate above to get USD. The value multiple is equivalent API cost divided by prorated cost. Partial estimates use priced calls only. Inferred past calls are for comparison only and do not affect billing or quotas.'}</p>
+      <p>{zh
+        ? '个人套餐采用 2026-12-17 核对的标准月付价，未计年付优惠、税费或历史调价。缺少官价时可使用已配置的月费。参考行、未归属及未计价调用不计入总成本。'
+        : 'Standard personal monthly prices checked on 2026-12-17 exclude annual discounts, taxes and historical changes. Configured fees can fill gaps. Reference rows, unassigned calls and unpriced usage are excluded.'}</p>
       <p>{zh
         ? `API 依次采用账单或扣点折算（${bill.actualCount} 次）、账号规则（${bill.estimated} 次）、模型官价（${bill.apiFallbackCount} 次）。全量 API 等效价仅用于对比，不计入总成本。`
         : `API priority is billed or converted debits (${bill.actualCount}), account estimates (${bill.estimated}), then public rates (${bill.apiFallbackCount}). Equivalent API prices are excluded from the total.`}</p>
@@ -89,11 +112,11 @@ export function CostOverview({ data }: { data: Data }) {
   </section>
 }
 
-export default function CostInsights({ data, range }: { data: Data; range: Range }) {
+export default function CostInsights({ data, range, rate }: { data: Data; range: Range; rate: number }) {
   const { t, i18n } = useTranslation()
   const zh = i18n.language.startsWith('zh')
   const { perMillion, perSession, forecast, savings } = data
-  const { money, amounts } = costFormat(i18n.language)
+  const { money, amounts } = costFormat(i18n.language, rate)
 
   return <section className="cost-insights">
     {(!!data.bill.actualCount || !!savings.calls) && <>
@@ -101,9 +124,9 @@ export default function CostInsights({ data, range }: { data: Data; range: Range
         {!!data.bill.actualCount && <>
           <div>{zh ? '其中 API 实付' : 'Billed API cost'}<b>{amounts(data.bill.actualAmounts)}</b></div>
           <div>{zh ? 'API 实付 / 百万 Token' : 'API spend / 1M tokens'}
-            <b>{perMillion ? money(perMillion.currency, perMillion.value) : '—'}</b></div>
+            <b>{perMillion ? amounts({ [perMillion.currency]: perMillion.value }) : '—'}</b></div>
           <div>{zh ? 'API 实付 / 会话' : 'API spend / session'}
-            <b>{perSession ? money(perSession.currency, perSession.value) : '—'}</b></div>
+            <b>{perSession ? amounts({ [perSession.currency]: perSession.value }) : '—'}</b></div>
           <div>{zh ? '预计本月 API 消费' : 'Projected API spend this month'}
             <b>{forecast ? amounts(forecast) : '—'}</b></div>
         </>}

@@ -1,3 +1,4 @@
+import { comparison, converted, savedRate } from './costView.ts'
 import { localUsageAgents, tokenBreakdown, type RequestLog } from '../../lib/usageMetrics.ts'
 import { costInsights } from './costMetrics.ts'
 import { bundled } from '../../lib/pricing/bundled.ts'
@@ -35,6 +36,7 @@ function breakdown(logs:RequestLog[], key:(r:RequestLog)=>string, label:(key:str
 // Deliberately construct the entire outbound schema. Never serialize a log, account or channel.
 export function reportData(logs:RequestLog[], previous:RequestLog[], config:BillingConfig, range:Range, fields:Fields, snapshot?:LocalChannels, now = new Date()) {
   const {streak,peak,hours} = behavior(logs)
+  const rate = savedRate()
   const costs = fields.prices ? costInsights(logs,range,config,now,snapshot) : null
   return {
     range:{start:range.start,end:range.end}, calendarDays:daysIn(range), current:aggregate(logs,config,fields.prices),
@@ -44,13 +46,13 @@ export function reportData(logs:RequestLog[], previous:RequestLog[], config:Bill
     costAnalysis:costs ? {
       perMillionTextTokens:costs.perMillion, perLinkedSession:costs.perSession,
       projectedMonthlyAPI:costs.forecast, estimatedCacheReadSavings:costs.savings,
-      estimatedCost:costs.total, excludedCalls:costs.excluded, proratedPlans:costs.planAmounts,
-      apiCost:costs.bill.apiCostAmounts, apiCalls:costs.apiCount, apiBilledCalls:costs.bill.actualCount,
+      cnyPerUsd:rate, estimatedCost:converted(costs.total,rate), excludedCalls:costs.excluded, proratedPlans:converted(costs.planAmounts,rate),
+      apiCost:converted(costs.bill.apiCostAmounts,rate), apiCalls:costs.apiCount, apiBilledCalls:costs.bill.actualCount,
       apiEstimatedCalls:costs.bill.apiCostCount-costs.bill.actualCount,
-      allCallsAtListPrice:costs.bill.officialAmounts, listPriceCoverage:costs.bill.officialCount,
+      allCallsAtListPrice:converted(costs.bill.officialAmounts,rate), listPriceCoverage:costs.bill.officialCount,
       subscriptions:costs.subscriptions.slice(0,10).map(row=>({
         monthly:row.monthly, currency:row.currency, basis:row.basis, referenceOnly:row.reference,
-        proratedFee:row.period, multiple:row.multiple, equivalentCount:row.equivalentCount,
+        proratedFee:row.period, multiple:comparison(row,rate).multiple, inferredCalls:row.inferredCalls, equivalentCount:row.equivalentCount,
         calls:row.calls, equivalentAmounts:row.equivalentAmounts,
       })),
     }:undefined,

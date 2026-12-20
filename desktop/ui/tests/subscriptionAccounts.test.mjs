@@ -148,3 +148,70 @@ test('only visible distinct subscription accounts of the same provider reveal a 
     assert.ok(rows.every(row => row.accountNumber === undefined))
   }
 })
+
+test('one local Pro fee covers numbered and merged subscription records in either order', () => {
+  const data = structuredClone(snapshot)
+  data.quota.accounts = [{...two, multiple:false}]
+  data.quota.accountPeriods = data.quota.accountPeriods.slice(1)
+  const rows = applyLocalConfig([log, {...log, sources:['local','magpie'], routeAccount:'gateway'}], data)
+  for (const logs of [rows, [...rows].reverse()]) {
+    const costs = planCosts(logs, {start:'2027-01-01',end:'2027-01-31'}, config, new Date(now*1000), data)
+    assert.deepEqual(costs.subscriptions.map(s => [s.calls,s.period]), [[2,200]])
+  }
+})
+
+test('live regional MiniMax fee counts once without claiming prior unobserved calls', () => {
+  const account = {...two, id:'minimax', multiple:false, region:'cn', plan:'M Plan · Build'}
+  const data = {channels:[], quota:{checked:now,windows:[],accounts:[account],
+    accountPeriods:[{id:'minimax', number:2, start:now-60,end:now}]}}
+  const mm = {eventId:'minimax:1',model:'MiniMax-M4',agentType:'minimax',provider:'minimax',timestampSecs:now-7200,totalTokens:10}
+  const compute = (rows, date = now) => planCosts(applyLocalConfig(rows,data), {start:'2026-12-01',end:'2027-01-20'}, config, new Date(date*1000), data)
+  const costs = compute([mm])
+  assert.equal(costs.total.CNY,469*(20/31))
+  assert.equal(costs.excluded,1)
+  assert.equal(costs.subscriptions[0].calls,0)
+  assert.deepEqual(compute([mm,{...mm,timestampSecs:now}]).subscriptions.map(s => s.calls),[1])
+  assert.equal(compute([mm],now+241).subscriptions.length,0)
+  assert.equal(compute([{...mm,planType:'api'}]).subscriptions.length,0)
+  assert.equal(compute([{...mm,timestampSecs:now-31*86400}]).subscriptions.length,0)
+})
+
+const astra = { ...log, model:'gpt-6.3-astra', sessionAccount:'1111111111111111' }
+const otherAstra = { ...astra, sessionAccount:'2222222222222222' }
+const single = { ...snapshot, quota:{...snapshot.quota,accounts:[{...two,multiple:false}],accountPeriods:snapshot.quota.accountPeriods.slice(1)} }
+const groupCosts = (rows, data) => planCosts(rows, {start:'2027-01-01',end:'2027-01-31'}, config, new Date(now*1000), data)
+
+test('Astra history follows the same session account across polling gaps and session imports', () => {
+  const rows = applyLocalConfig([astra, {...astra,timestampSecs:now-400}, {...astra,timestampSecs:now-1200,
+    sources:['local','cc_switch'], routed:false}, {...log,timestampSecs:now-500}], single)
+  assert.deepEqual(rows.map(r=>r.subscriptionNumber), [2,2,2,null])
+  const plans = rows.map(createUsagePlanResolver(config,true))
+  assert.equal(new Set(plans.slice(0,3).map(p=>p.id)).size,1)
+  assert.ok(plans.slice(0,3).every(p=>p.name===plan))
+  assert.ok(!JSON.stringify(plans).includes(astra.sessionAccount))
+  assert.deepEqual(groupCosts(rows,single).subscriptions.map(s=>[s.calls,s.period]),[[3,200]])
+  assert.equal(quotaRows(single,[],rows,config,now).find(r=>r.windows)?.tokens,30)
+})
+
+test('different session IDs sharing a polling period never share fees or borrow that quota', () => {
+  for (const data of [undefined,single]) {
+    const rows = applyLocalConfig([astra,otherAstra,{...astra,timestampSecs:now-800}],data)
+    const plans = rows.map(createUsagePlanResolver(config,true))
+    assert.equal(plans[0].id,plans[2].id)
+    assert.notEqual(plans[0].id,plans[1].id)
+    assert.notEqual(plans[0].name,plans[1].name)
+    assert.equal(groupCosts(rows,data).total.USD,400)
+    if (data) assert.ok(rows.every(r=>r.subscriptionNumber!==two.number))
+  }
+})
+
+test('session identity preserves historical tiers, rejects route overrides and survives login switches', () => {
+  const exceptions = [{planType:'api'}, {billingAccountId:'manual'}, {routeAccount:'gateway'}, {channelId:2},
+    {provider:'other'}, {sources:['local','cc_switch'],routed:true}].map(fields=>({...astra,...fields}))
+  assert.deepEqual(applyLocalConfig(exceptions,snapshot),exceptions)
+  const rows = applyLocalConfig([astra,{...astra,timestampSecs:now-700},{...astra,planLabel:'ChatGPT Plus'}],snapshot)
+  const plans = rows.map(createUsagePlanResolver(config))
+  assert.equal(plans[0].id,plans[1].id)
+  assert.notEqual(plans[0].id,plans[2].id)
+  assert.ok(rows.every(r=>r.subscriptionNumber>2))
+})

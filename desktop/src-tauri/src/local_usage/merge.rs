@@ -30,7 +30,7 @@ pub(super) struct Provenance {
     first_token_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     excluded_reason: Option<&'static str>,
-    #[serde(skip)]
+    // A session importer adds provenance without changing the billing route.
     pub(super) routed: bool,
 }
 
@@ -48,6 +48,7 @@ impl External {
         };
         let mut row = LocalLog {
             event_id: format!("{source}:{:016x}", self.id),
+            session_account: None,
             session_id: self.session.map(|s| format!("{}:{s:016x}", self.agent)),
             project_id: None,
             project_name: None,
@@ -298,6 +299,18 @@ mod tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn exported_origin_distinguishes_session_copies_from_proxy_calls() {
+        let mut session = call(1, 102);
+        let mut local = session.log("local");
+        local.origin = None;
+        session.from_session = true;
+        session.enrich(&mut local, "cc_switch");
+        assert_eq!(serde_json::to_value(&local).unwrap()["routed"], false);
+        call(2, 102).enrich(&mut local, "magpie");
+        assert_eq!(serde_json::to_value(&local).unwrap()["routed"], true);
+    }
+
     #[test]
     fn joins_once_without_replacing_the_transcript() {
         let m = call(1, 102);

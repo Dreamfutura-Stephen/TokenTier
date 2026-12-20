@@ -120,19 +120,67 @@ function currentMPlan(snapshot: LocalChannels, now: number) {
   }
 }
 
+type Timeline = { account: SubscriptionAccount; periods: AccountPeriod[] }
+
+function codexOwner(log: RequestLog) {
+  if (!log.sessionAccount || log.agentType !== 'codex' || log.routeAccount || log.routed
+    || log.channelId != null || log.billingAccountId || log.excludedReason
+    || (log.sources && (!log.sources.includes('local') || (log.sources.length > 1 && log.routed !== false)))
+    || (log.planType !== 'subscription' && log.planType !== 'codingplan')) return
+  const provider = providerOf(log)
+  if (!provider || provider === 'openai') return log.sessionAccount
+}
+
+// Session IDs identify subscriptions even before polling starts. Reuse an
+// observed quota number only for an unambiguous one-to-one correspondence.
+function codexNumbers(logs: RequestLog[], timelines: Timeline[]) {
+  const candidates = new Map<string, Set<number>>()
+  const owners = new Map<number, Set<string>>()
+  for (const log of logs) {
+    const id = codexOwner(log)
+    if (!id) continue
+    let numbers = candidates.get(id)
+    if (!numbers) candidates.set(id, numbers = new Set())
+    for (const { account, periods } of timelines) {
+      if (!includesTimestamp(periods, log.timestampSecs)) continue
+      numbers.add(account.number)
+      let ids = owners.get(account.number)
+      if (!ids) owners.set(account.number, ids = new Set())
+      ids.add(id)
+    }
+  }
+  const result = new Map<string, number>()
+  let last = Math.max(0, ...timelines.map(t => t.account.number))
+  for (const id of [...candidates.keys()].sort()) {
+    const numbers = candidates.get(id)!
+    const [number] = numbers
+    result.set(id, numbers.size === 1 && owners.get(number)?.size === 1 ? number : ++last)
+  }
+  return result
+}
+
 export function applyLocalConfig(logs: RequestLog[], snapshot?: LocalChannels, now = snapshot?.quota.checked ?? 0) {
-  if (!snapshot) return logs
-  const suggest = currentMPlan(snapshot, now)
-  if (!suggest && !snapshot.channels.length && !snapshot.quota.accounts?.length) return logs
-  const timelines = new Map<string, { account: SubscriptionAccount; periods: AccountPeriod[] }[]>()
-  for (const account of snapshot.quota.accounts ?? []) {
+  const suggest = snapshot && currentMPlan(snapshot, now)
+  const timelines = new Map<string, Timeline[]>()
+  for (const account of snapshot?.quota.accounts ?? []) {
     const group = timelines.get(account.id) ?? []
-    const periods = snapshot.quota.accountPeriods?.filter(p => p.id === account.id && p.number === account.number) ?? []
+    const periods = snapshot?.quota.accountPeriods?.filter(p => p.id === account.id && p.number === account.number) ?? []
     group.push({ account, periods })
     timelines.set(account.id, group)
   }
+  const codex = timelines.get('codex') ?? []
+  const numbers = codexNumbers(logs, codex)
+  if (!numbers.size && !suggest && !snapshot?.channels.length && !timelines.size) return logs
+  const multiple = numbers.size > 1 || codex.some(t => t.account.multiple)
   return logs.map(log => {
-    if (log.routeAccount || log.sources?.some(s => s !== 'local') || log.sources?.length === 0 || log.billingAccountId || log.channelId != null) return log
+    const id = codexOwner(log)
+    if (id) {
+      const number = numbers.get(id)!
+      const plan = codex.find(t => t.account.number === number)?.account.plan
+      return { ...log, subscriptionNumber: number, subscriptionMultiple: multiple,
+        planLabel: log.planLabel ?? plan ?? undefined }
+    }
+    if (!snapshot || log.routeAccount || log.sources?.some(s => s !== 'local') || log.sources?.length === 0 || log.billingAccountId || log.channelId != null) return log
     const channel = snapshot.channels.find(c => c.agentType === log.agentType)
     const provider = providerOf(log)
     const configured = !log.planType && channel?.since && log.timestampSecs >= channel.since

@@ -224,3 +224,34 @@ test('a confirmed tier change starts on its first observed local date, without o
   assert.equal(data.subscriptions.find(x=>x.monthly===200).period, 100)
   assert.equal(data.excluded, 0)
 })
+
+test('native M Plan history contributes only to comparison, with editable CNY per USD', async () => {
+  const { costView, costExport } = await import('../src/pages/Stats/costView.ts')
+  const checked = +now / 1000
+  const account = { id:'minimax', number:1, plan:'M Plan · Build', region:'cn', current:true, checked, windows:[] }
+  const snapshot = { channels:[], quota:{checked, windows:[], accounts:[account]} }
+  const native = {...log, billingAccountId:undefined, agentType:'minimax', provider:'minimax', eventId:'minimax:a', model:'MiniMax-M4'}
+  const confirmed = {...native, eventId:'minimax:b', planType:'subscription', planLabel:account.plan, subscriptionNumber:1}
+  const price = rows => costInsights(rows, range, config, now, snapshot)
+  const data = price([native, confirmed, auto, {...native,routeAccount:'relay'}, {...native,model:'other'}, {...native,debit:'1'}])
+  const row = data.subscriptions[0]
+  assert.equal(row.calls,1)
+  assert.equal(row.inferredCalls,1)
+  assert.equal(row.equivalentCount,2)
+  assert.equal(data.excluded,4)
+  const view = costView(data,'zh',7)
+  assert.equal(view.readings[0][1],'USD 14.50')
+  assert.equal(view.rows[0].cells[3],'USD 11.17')
+  assert.equal(view.rows[0].multiple,Number(row.equivalentAmounts.USD)/(row.period/7))
+  assert.match(view.rows[0].cells[5],/≈/)
+  assert.match(view.inferenceNote,/推定/)
+  assert.equal(costExport(data,'zh',7)[0][1],view.readings[0][1])
+  assert.notEqual(costView(data,'zh',6).readings[0][1],view.readings[0][1])
+  assert.equal(price([native]).subscriptions[0].equivalentCount,1)
+  const synced = {...native,sources:['local','cc_switch'],routed:false}
+  assert.equal(price([synced]).subscriptions[0]?.inferredCalls,1)
+  assert.equal(price([{...synced,routed:true}]).subscriptions.length,0)
+  assert.equal(price([{...synced,routed:undefined}]).subscriptions.length,0)
+  snapshot.quota.accounts.push({...account,number:2})
+  assert.equal(price([native]).subscriptions.length,0)
+})

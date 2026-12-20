@@ -33,8 +33,8 @@ export default function ReportGuide({ sourceLogs,range,config,snapshot,filtered,
   const [agent,setAgent] = useState('')
   const [fields,setFields] = useState({prices:true,groups:true,projects:false,quota:false})
   const [prompt,setPrompt] = useState(zh
-    ? '请根据所附的 TokenTier 汇总数据，用中文生成一份简洁的 Markdown 使用报告。先总结本期变化，再分析模型与智能体的消耗、成本和使用高峰，最后给出两条可验证的优化建议。仅依据提供的数字，无需读取其他文件或联网。区分 API 实付与等效估价，按币种分别列示。数据缺失或覆盖不足时注明，切勿推测账单或节省金额。'
-    : 'Write a concise Markdown usage report from the attached TokenTier aggregates only. Compare periods, explain leading models, agents, costs and peak activity, then give two measurable suggestions. No file or web access. Separate API spend from equivalent estimates and keep currencies separate. Flag gaps and never infer bills or savings.')
+    ? '请根据所附的 TokenTier 汇总数据，用中文生成一份简洁的 Markdown 使用报告。先总结本期变化，再分析模型与智能体的消耗、成本和使用高峰，最后给出两条可验证的优化建议。仅依据提供的数字，无需读取其他文件或联网。区分 API 实付与等效估价，按成本数据中的汇率统一展示。数据缺失或覆盖不足时注明，切勿推测账单或节省金额。'
+    : 'Write a concise Markdown usage report from the attached TokenTier aggregates only. Compare periods, explain leading models, agents, costs and peak activity, then give two measurable suggestions. No file or web access. Separate API spend from equivalent estimates and use the supplied exchange rate for comparisons. Flag gaps and never infer bills or savings.')
   const [status,setStatus] = useState('')
   const [busy,setBusy] = useState(false)
   useEffect(()=>{
@@ -58,8 +58,8 @@ export default function ReportGuide({ sourceLogs,range,config,snapshot,filtered,
     ? '以下为统计数据。previous 为等长上期，当天按相同时刻截取。分组只列前十，计价覆盖量见 pricedCalls 和 actualCalls。'
     : 'Statistics only. previous covers an equal prior period with the same time cutoff today. Top ten per group. See pricedCalls and actualCalls for coverage.')+
     (fields.prices ? (zh
-      ? ' 成本按币种列示，estimatedCost 为区间套餐折算加 API 调用费用。请区分账单与估算，注明未覆盖调用，不要把等效价、缓存节约或仅参考套餐计入支出。'
-      : ' Show costs by currency. estimatedCost includes prorated plans and API calls. Separate bills from estimates and note missing coverage. Never add equivalents, cache savings or reference-only plans to spend.') : '')+
+      ? ' 人民币按 cnyPerUsd 换算为美元，其他币种单列。inferredCalls 仅用于估算对比。estimatedCost 为区间套餐折算加 API 调用费用。请区分账单与估算，注明未覆盖调用，不要把等效价、缓存节约或仅参考套餐计入支出。'
+      : ' Convert CNY to USD using cnyPerUsd. Keep other currencies separate. Use inferredCalls for estimated comparisons only. estimatedCost includes prorated plans and API calls. Separate bills from estimates and note missing coverage. Never add equivalents, cache savings or reference-only plans to spend.') : '')+
     '\n\n'+JSON.stringify(payload,null,2)
   useEffect(()=>{
     if (step===1) preview.current?.focus()

@@ -80,6 +80,10 @@ struct History {
     projects: HashMap<String, Project>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     codex_clients: HashMap<u64, island::Client>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    codex_accounts: HashMap<u64, u64>,
+    #[serde(default)]
+    codex_accounts_indexed: bool,
     #[serde(default)]
     projects_indexed: bool,
     #[serde(default)]
@@ -98,6 +102,8 @@ struct History {
 struct LocalLog {
     event_id: String,
     session_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session_account: Option<String>,
     project_id: Option<String>,
     project_name: Option<String>,
     timestamp_secs: u64,
@@ -271,6 +277,21 @@ fn anchor(file: &mut File, offset: u64) -> io::Result<u64> {
     Ok(fingerprint(sample))
 }
 
+// Never retain a raw creator ID or use the session owner to infer the billing mode.
+fn codex_account(payload: &serde_json::Value) -> Option<u64> {
+    let id = crate::usage_parser::label(&payload["creator_account_id"])?;
+    Some(fingerprint(("codex-account", id)))
+}
+
+fn indexed_codex_account(meta: &str, session: u64) -> Option<u64> {
+    let row: serde_json::Value = serde_json::from_str(meta).ok()?;
+    let payload = &row["payload"];
+    if row["type"] != "session_meta" || fingerprint(payload["id"].as_str()?) != session {
+        return None;
+    }
+    codex_account(payload)
+}
+
 impl History {
     fn import(
         &mut self,
@@ -353,6 +374,9 @@ impl History {
                         cursor.session_start = cursor.offset;
                         cursor.session = row["payload"]["id"].as_str().map(fingerprint);
                         if let Some(session) = cursor.session {
+                            if let Some(account) = codex_account(&row["payload"]) {
+                                self.codex_accounts.insert(session, account);
+                            }
                             if let Some(client) = island::Client::from_header(&row["payload"]) {
                                 self.codex_clients.insert(session, client);
                             } else {
@@ -545,8 +569,8 @@ impl History {
 
     // Existing cursors may cover gigabytes of conversations. Seek only to indexed
     // accounting rows and the corresponding Codex session header, once per session.
-    fn backfill_plan_labels(&mut self) {
-        let mut files = BTreeMap::<(&str, &str), Vec<(&Location, &mut Event)>>::new();
+    fn backfill_session_metadata(&mut self) {
+        let mut files = BTreeMap::<(&str, &str), Vec<(&Location, Option<&mut Event>)>>::new();
         for (id, event) in &mut self.events {
             let Some(loc) = self.locations.get(id) else {
                 continue;
@@ -556,17 +580,18 @@ impl History {
                 Some(("claude", _)) if id.starts_with("claude:") => ("claude", "anthropic"),
                 _ => continue,
             };
-            if event.plan_label.is_none()
+            let needs_plan = !self.plan_labels_indexed
+                && event.plan_label.is_none()
                 && matches!(event.plan_type.as_deref(), None | Some("subscription"))
                 && event
                     .provider
                     .as_ref()
-                    .is_none_or(|p| p.eq_ignore_ascii_case(official))
-            {
+                    .is_none_or(|p| p.eq_ignore_ascii_case(official));
+            if needs_plan || (source == "codex" && !self.codex_accounts_indexed) {
                 files
                     .entry((&loc.file, source))
                     .or_default()
-                    .push((loc, event));
+                    .push((loc, needs_plan.then_some(event)));
             }
         }
         for ((key, source), mut entries) in files {
@@ -591,10 +616,18 @@ impl History {
                 let mut state = ParseState::default();
                 if source == "codex" && first.session_start < first.offset {
                     if let Some(meta) = read(first.session_start) {
-                        state = cursor.state.indexed_session(&meta, first.session);
+                        if !self.codex_accounts_indexed {
+                            if let Some(account) = indexed_codex_account(&meta, first.session) {
+                                self.codex_accounts.insert(first.session, account);
+                            }
+                        }
+                        if !self.plan_labels_indexed {
+                            state = cursor.state.indexed_session(&meta, first.session);
+                        }
                     }
                 }
                 for (loc, event) in group {
+                    let Some(event) = event else { continue };
                     let Some(text) = read(loc.offset) else {
                         continue;
                     };
@@ -655,6 +688,10 @@ impl History {
                 agent_name: agent_name.into(),
                 event_id: key.clone(),
                 session_id,
+                session_account: location
+                    .filter(|_| source == "codex")
+                    .and_then(|loc| self.codex_accounts.get(&loc.session))
+                    .map(|account| format!("{account:016x}")),
                 project_id: project.map(|p| p.id.clone()),
                 project_name: project.map(|p| p.name.clone()),
                 provider: e.provider.clone().unwrap_or_else(|| "Unknown".into()),
@@ -737,17 +774,18 @@ impl Cache {
             warnings.insert("cache_error");
             History::default()
         });
-        let backfill = !history.plan_labels_indexed
+        let backfill = (!history.plan_labels_indexed || !history.codex_accounts_indexed)
             && !history.files.is_empty()
             && !history.locations.is_empty();
         self.dirty |= history.scan(roots, &mut warnings);
         if backfill {
-            history.backfill_plan_labels();
+            history.backfill_session_metadata();
             self.dirty = true;
         }
         history.projects_indexed = true;
         history.plans_indexed = true;
         history.plan_labels_indexed = true;
+        history.codex_accounts_indexed = true;
         history.media_indexed = true;
         if warnings.contains("cache_error") {
             // Keep an unreadable cache intact. It may contain history no longer present on disk.
@@ -1664,6 +1702,47 @@ mod tests {
         assert_eq!(result["messages"][1]["focused"], true);
         fs::write(&file, "x".repeat(800)).unwrap();
         assert!(transcript::read(&file, &cache.history.as_ref().unwrap().locations[id]).is_err());
+    }
+
+    #[test]
+    fn codex_session_accounts_survive_header_only_upgrade_without_exposing_ids() {
+        let dir = Fixture::new();
+        let path = dir.0.join("cache.json");
+        let roots = [("codex", dir.0.clone())];
+        let file = dir.0.join("rollout.jsonl");
+        let mut lines = String::new();
+        for (index, account) in ["private-A", "private-B", "private-A", ""]
+            .iter()
+            .enumerate()
+        {
+            lines.push_str(&format!(r#"{{"type":"session_meta","payload":{{"id":"s{index}","model_provider":"openai","plan_type":"plus","creator_account_id":"{account}"}}}}"#));
+            lines.push('\n');
+            lines.push_str(&format!(r#"{{"type":"event_msg","timestamp":{},"payload":{{"type":"token_count","info":{{"last_token_usage":{{"total_tokens":10}}}}}}}}"#, index + 1));
+            lines.push('\n');
+        }
+        fs::write(&file, lines).unwrap();
+        let read = || serde_json::to_value(Cache::default().refresh(&path, &roots).logs).unwrap();
+        let initial = read();
+        let key = initial[1]["sessionAccount"].as_str().unwrap();
+        assert_eq!(key.len(), 16);
+        assert_eq!(initial[3]["sessionAccount"], key);
+        assert_ne!(initial[2]["sessionAccount"], key);
+        assert!(initial[0].get("sessionAccount").is_none());
+        assert!(!initial.to_string().contains("private-"));
+        let raw = fs::read_to_string(&path).unwrap();
+        assert!(!raw.contains("private-"));
+        let mut old: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        old.as_object_mut().unwrap().remove("codex_accounts");
+        old.as_object_mut()
+            .unwrap()
+            .remove("codex_accounts_indexed");
+        old["locations"][initial[2]["eventId"].as_str().unwrap()]["session_start"] = 0.into();
+        fs::write(&path, old.to_string()).unwrap();
+        let upgraded = read();
+        assert_eq!(upgraded[1]["sessionAccount"], key);
+        assert_eq!(upgraded[3]["sessionAccount"], key);
+        assert!(upgraded[2].get("sessionAccount").is_none());
+        assert_eq!(upgraded, read());
     }
 
     #[test]

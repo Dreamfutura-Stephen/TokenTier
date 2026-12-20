@@ -23,7 +23,7 @@ import { agentOf, comparisonLogs, daysIn, localDay } from './insights'
 import InsightOverview from './InsightOverview'
 import UsageDetails from './UsageDetails'
 import CostInsights, { CostOverview } from './CostInsights'
-import { costExport, costFormat } from './costView'
+import { costExport, costFormat, savedRate, saveRate } from './costView'
 import { costInsights } from './costMetrics'
 import QuotaInsights from './QuotaInsights'
 import Behavior from './Behavior'
@@ -385,6 +385,7 @@ function activityTotals(logs: RequestLog[]) {
 export default function Stats() {
   const { t, i18n } = useTranslation()
   const copy = useMemo(() => reportCopy(i18n.language), [i18n.language])
+  const [rate, setRate] = useState(savedRate)
   const [agent, setAgent] = useState('')
   const [plan, setPlan] = useState('')
   const config = usePricingConfig()
@@ -456,7 +457,7 @@ export default function Stats() {
     ]
   }, [filteredLogs, tab, calls, totals, t, copy, dateRange])
   const zh = i18n.language.startsWith('zh')
-  const { amounts } = useMemo(() => costFormat(i18n.language), [i18n.language])
+  const { amounts } = useMemo(() => costFormat(i18n.language, rate), [i18n.language, rate])
   const columns = tab === 'usage' || tab === 'overview'
     ? [t('usage.uncached'), t('workbench.outputToken'), t('usage.cacheRead'), t('usage.cacheWrite'), t('stats.totalToken')]
     : tab === 'cost' ? [zh ? 'API 等效官价' : 'API list value',
@@ -475,7 +476,7 @@ export default function Stats() {
     if (withMedia) values.unshift(mediaText(mediaTotals(items), t) || '—')
     return { id, label: name || t(groupBy === 'project' ? 'logs.unknownProject' : 'fees.unknown'), calls: items.length, values }
   }), [groups, calls, config, groupBy, tab, t, withMedia, amounts])
-  const exportRows = () => downloadReport([...(costs ? costExport(costs, i18n.language) : []), headings, ...rows.map(row => [
+  const exportRows = () => downloadReport([...(costs ? costExport(costs, i18n.language, rate) : []), headings, ...rows.map(row => [
     row.label, String(row.calls), ...row.values.map(value => String(value ?? '')),
   ])], dateRange)
   const [limit, setLimit] = useState(50)
@@ -520,11 +521,11 @@ export default function Stats() {
     {!(tab==='quota' ? usage.quotaAllowed : usage.usageAllowed) ? <SourceAccess quota={tab==='quota'} /> : tab==='quota' ? <QuotaInsights allLogs={usage.logs} range={dateRange} config={config} snapshot={usage.localChannels}
       observedAt={Math.max(usage.observedAt, usage.receivedAt ?? 0)} failed={usage.quotaFailed} refresh={usage.refreshQuota} /> : <>
     {(usage.scanning || usage.warnings.length > 0 || !calls) && <UsageStatus {...usage} />}
-    {!calls && costs && <><PriceInfo /><CostInsights data={costs} range={dateRange} /></>}
+    {!calls && costs && <><PriceInfo /><CostInsights rate={rate} data={costs} range={dateRange} /></>}
     {!calls ? <p className="report-empty">{t(usage.scanning ? 'usage.scanning' : 'workbench.emptyUsageDesc')}</p> : tab==='overview'
       ? <InsightOverview series={series} logs={filteredLogs} previous={previous} config={config} context={{...logContext,...dateRange}} range={dateRange} />
       : <>
-      {costs ? <CostOverview data={costs} /> : <dl>{summary.map(([label,value,hint]) => <div key={label} title={hint}><dt>{label}</dt><dd>{(value ?? '—').split(' · ').map(line => <div key={line}>{line}</div>)}</dd></div>)}</dl>}
+      {costs ? <CostOverview data={costs} rate={rate} onRateChange={value => { setRate(value); saveRate(value) }} /> : <dl>{summary.map(([label,value,hint]) => <div key={label} title={hint}><dt>{label}</dt><dd>{(value ?? '—').split(' · ').map(line => <div key={line}>{line}</div>)}</dd></div>)}</dl>}
       <div className={'report-charts is-' + tab}>
         {tab === 'activity' ? <Activity logs={filteredLogs} range={dateRange} context={logContext} />
           : tab === 'cost' ? <OverviewTrend breakdown={series} logs={filteredLogs} range={dateRange} costsOnly logContext={logContext} />
@@ -543,7 +544,7 @@ export default function Stats() {
           </section>}
       </div>
       {tab==='usage' && <UsageDetails series={series} logs={filteredLogs} context={{...logContext,...dateRange}}/>}
-      {costs && <><PriceInfo /><CostInsights data={costs} range={dateRange}/></>}
+      {costs && <><PriceInfo /><CostInsights rate={rate} data={costs} range={dateRange}/></>}
       {tab==='activity' && <Behavior key={JSON.stringify([dateRange,logContext])} logs={filteredLogs} range={dateRange} local/>}
       <div className="report-line">
         <h2>{copy('details')}</h2>
