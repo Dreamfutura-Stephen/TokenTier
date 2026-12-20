@@ -2,7 +2,7 @@
 
 TokenTier 根据你授权的数据源，在本机汇总 AI 智能体的 Token 用量、订阅额度和可核算的 API 费用。你可以从用量高峰追溯到具体项目、会话和调用记录。
 
-[下载 v1.3.2](https://github.com/Dreamfutura-Stephen/TokenTier/releases/tag/v1.3.2) · [核心功能图解](docs/features.md) · [从源码运行](#从源码运行) · [更新说明](VERSION_1.3.2.md) · [MIT 许可证](LICENSE)
+[官网](https://tokentier.app/) · [下载 v1.3.2](https://github.com/Dreamfutura-Stephen/TokenTier/releases/tag/v1.3.2) · [核心功能图解](docs/features.md) · [从源码运行](#从源码运行) · [更新说明](VERSION_1.3.2.md) · [MIT 许可证](LICENSE)
 
 > **升级提醒**　v1.3.0 已移除内置网关，曾将智能体指向 `127.0.0.1:18080` 的用户请先[手动迁移连接](docs/features.md#从旧版网关迁移)。
 
