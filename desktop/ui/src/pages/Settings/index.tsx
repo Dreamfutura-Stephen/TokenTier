@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { isMacPlatform, useAppStore, ACCENT_PRESETS, type SettingsSection } from '../../stores/appStore'
 import { isWindowsPlatform } from '../../lib/tauri'
 import { loadNotificationConfig, useNotificationStore, type NotificationConfig } from '../../stores/notificationStore'
+import Sources from '../Sources'
 import ShortcutsPanel from './ShortcutsPanel'
 import { useAgentDetection, quotaGuide, quotaPath } from '../../lib/detectedAgents'
 import { directory, hiddenAgentsKey, loadHiddenAgents, searchAgents } from '../../lib/agentDirectory'
@@ -13,6 +14,7 @@ type Sect = SettingsSection
 
 const NAV: { id: Sect; labelKey: string }[] = [
   { id: 'general',       labelKey: 'settings.general' },
+  { id: 'sources',       labelKey: 'nav.sources' },
   { id: 'appearance',    labelKey: 'settings.appearance' },
   { id: 'shortcuts',     labelKey: 'settings.shortcuts' },
   { id: 'agents-config', labelKey: 'nav.agents' },
@@ -366,7 +368,9 @@ export default function Settings() {
       </nav>
 
       {/* Content */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '28px 32px', background: 'var(--color-bg)', color: 'var(--color-text)' }}>
+      <div key={sect} style={{ flex: 1, overflowY: 'auto', padding: '28px 32px', background: 'var(--color-bg)', color: 'var(--color-text)' }}>
+
+        {sect === 'sources' && <Sources />}
 
         {sect === 'general' && (
           <>

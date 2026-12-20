@@ -25,6 +25,7 @@ type Row = {
   expires?: number
   checked?: number
   subscription: boolean
+  unlimited?: boolean
   status: 'live' | 'last' | 'expired' | 'missing' | 'channel' | 'manual'
   issue?: QuotaIssue
   forecast?: ReturnType<typeof quotaForecast>
@@ -32,7 +33,7 @@ type Row = {
 
 export function quotaData(snapshot: LocalChannels | undefined, history: History, now: number,
   channels: Channel[], config: BillingConfig, prefixes: Map<Channel, string | null>, deductions?: ApiDeductions) {
-  const readings = subscriptionReadings(snapshot, now)
+  const readings = subscriptionReadings(snapshot, now, true)
   const merged = appendReadings(history, readings, now)
   const live = new Map(readings.map(item => [item.id, item.point]))
   const installed = snapshot?.quota.installed ?? []
@@ -68,14 +69,18 @@ export function quotaData(snapshot: LocalChannels | undefined, history: History,
     for (const id of [...keys].sort((a,b) => Number(a.split(':')[1]) - Number(b.split(':')[1]))) {
       const points = merged[id]
       const last = points.at(-1)!
-      const fresh = live.get(id)?.[0] === last[0] && last[0] <= now
-      const expired = (last[2] != null && last[2] <= now) || last[0] > now
-      const current = expired ? undefined : last[1]
+      const cached = agent === 'codex' ? snapshot?.quota.cached : device?.cached
+      const fresh = !cached && live.get(id)?.[0] === last[0] && last[0] <= now
+      const minutes = Number(id.split(':')[1])
+      const expired = (last[2] != null && last[2] <= now) || last[0] > now || now - last[0] >= minutes * 60
+      const inactive = agent === 'codex' ? snapshot?.quota.signedOut :
+        !cached && (device?.issue === 'login' || (device?.issue === 'noLimit' && !device.plan))
+      const current = expired || inactive ? undefined : last[1]
       rows.push({
-        ...base, id, minutes: Number(id.split(':')[1]), points, current, percent: current,
+        ...base, id, minutes, points, current, percent: current,
         checked: last[0], reset: last[2] ?? undefined,
-        status: expired ? 'expired' : fresh ? 'live' : 'last',
-        forecast: fresh && !expired ? quotaForecast(points, now) : undefined,
+        status: inactive ? 'missing' : expired ? 'expired' : fresh ? 'live' : 'last',
+        forecast: fresh && !expired && !inactive ? quotaForecast(points, now) : undefined,
       })
     }
   }
@@ -87,6 +92,14 @@ export function quotaData(snapshot: LocalChannels | undefined, history: History,
   const others: Row[] = []
   for (const item of quotaRows(undefined, channels, [], config, now, deductions)) {
     const { channel, quota, name } = item
+    if (item.relay) {
+      const { historyId: id, unit, checked, expiresAt, unlimited, platform } = item.relay
+      const points = merged[id] ?? []
+      others.push({ id, name, unit, checked, points, subscription: false, expires: expiresAt ?? undefined,
+        plan: platform === 'new-api' ? 'New API' : 'One API', unlimited: !quota?.expired && unlimited,
+        current: quota?.remaining, percent: quota?.percent, status: quota?.expired ? 'expired' : 'manual' })
+      continue
+    }
     const subscription = item.mode === 'subscription'
     const prefix = channel && prefixes.get(channel)
     const balances = prefix && !item.manualUnit ? Object.keys(merged).filter(id => id.startsWith(prefix)) : []

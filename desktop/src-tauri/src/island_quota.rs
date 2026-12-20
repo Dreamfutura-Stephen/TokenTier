@@ -1,4 +1,5 @@
 // Only normalized plan labels and quota measurements leave the local readers.
+mod cache;
 mod local;
 mod mcode;
 mod minimax;
@@ -18,7 +19,7 @@ use tokio::{
 // Keep the full cycle (180s between polls + this deadline) within the 240s freshness limit.
 const MCODE_TIMEOUT: Duration = Duration::from_secs(60);
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, serde::Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Window {
     minutes: u64,
@@ -39,6 +40,10 @@ pub struct Quota {
     // Keep checked at zero until all readers finish so early results never end a refresh.
     #[serde(rename = "codexChecked", skip_serializing_if = "Option::is_none")]
     codex_checked: Option<u64>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    cached: bool,
+    #[serde(rename = "signedOut", skip_serializing_if = "std::ops::Not::not")]
+    signed_out: bool,
     windows: Vec<Window>,
     #[serde(skip_serializing_if = "Option::is_none")]
     installed: Option<Vec<local::Agent>>,
@@ -80,6 +85,8 @@ fn parse(result: &Value, now: u64) -> Quota {
         plan: plan_type.and_then(crate::usage_parser::codex_plan),
         checked: now,
         codex_checked: None,
+        cached: false,
+        signed_out: false,
         windows,
         installed: None,
     }
@@ -123,8 +130,19 @@ async fn read_limits() -> Option<Quota> {
     let account = tokio::time::timeout(Duration::from_secs(2), rpc_result(&mut lines, 2))
         .await
         .ok()
-        .flatten()
-        .and_then(|v| account_plan(&v));
+        .flatten();
+    if account
+        .as_ref()
+        .and_then(|v| v.get("account"))
+        .is_some_and(Value::is_null)
+    {
+        return Some(Quota {
+            signed_out: true,
+            checked: now(),
+            ..Quota::default()
+        });
+    }
+    let account = account.as_ref().and_then(account_plan);
     if account == Some("OpenAI API") {
         return Some(Quota {
             mode: Some("api"),
@@ -173,17 +191,28 @@ pub fn initial() -> Quota {
     if !sources::quota_allowed() {
         return Quota::default();
     }
-    Quota {
-        installed: sources::local_allowed().then(|| local::discover(true).agents),
+    let mut quota = Quota {
+        installed: Some(local::discover(sources::local_allowed()).agents),
         routes: crate::local_channels::detect(),
         ..Quota::default()
-    }
+    };
+    cache::reconcile(&mut quota);
+    quota
+}
+
+pub(crate) fn clear_cache() {
+    cache::clear();
 }
 
 fn preview_codex(current: &mut Quota, codex: &Quota) -> bool {
-    if current.checked != 0 || (codex.windows.is_empty() && codex.mode != Some("api")) {
+    let changed = codex.signed_out
+        || codex.mode == Some("api")
+        || (current.cached && codex.plan.is_some() && codex.plan != current.plan);
+    if current.checked != 0 || (codex.windows.is_empty() && !changed) {
         return false;
     }
+    current.cached = false;
+    current.signed_out = codex.signed_out;
     current.mode = codex.mode;
     current.plan = codex.plan;
     current.windows.clone_from(&codex.windows);
@@ -250,6 +279,7 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
     quota.routes = crate::local_channels::detect();
     quota.checked = now();
     quota.installed = Some(detected.agents);
+    cache::reconcile(&mut quota);
     quota
 }
 

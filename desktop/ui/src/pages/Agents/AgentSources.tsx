@@ -20,6 +20,7 @@ export function SubscriptionQuota({ subscription }: { subscription: AgentSubscri
       <strong>{provider}{subscription.plan && ' · ' + subscription.plan}</strong>
       <span>{heading}</span>
     </header>
+    {subscription.cachedAt && <p>{locale.startsWith('zh') ? '上次读取' : 'Last seen'} {new Date(subscription.cachedAt * 1000).toLocaleString(locale)}</p>}
     {shared && <p>{t('agents.sharedQuotaSource', { source })}</p>}
     {windows.length ? <div className="agent-quota-windows">
       {windows.map(({ minutes, remaining, reset }, index) => {

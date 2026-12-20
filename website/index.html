@@ -54,8 +54,8 @@
     <section class="hero" id="overview" aria-labelledby="headline">
       <div class="intro">
         <canvas aria-hidden="true"></canvas>
-        <a class="release" href="https://github.com/Dreamfutura-Stephen/TokenTier/releases/tag/v1.3.0" target="_blank" rel="noopener">
-          <span>v1.3.0</span> 现已发布 <svg><use href="#arrow"/></svg>
+        <a class="release" href="https://github.com/Dreamfutura-Stephen/TokenTier/releases/tag/v1.3.1" target="_blank" rel="noopener">
+          <span>v1.3.1</span> 现已发布 <svg><use href="#arrow"/></svg>
         </a>
         <h1 id="headline">看清每一个 <em>Token</em> 的去向</h1>
         <p>按需授权，在本机查看用量<b>、</b><span>订阅额度与 API 费用</span></p>
@@ -139,10 +139,10 @@
       </div>
       <div>
         <details><summary>如何下载和安装 TokenTier？</summary>
-          <p>点击下载按钮进入 <a href="https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest" target="_blank" rel="noopener">GitHub 最新发行页</a>，在 Assets 中选择对应安装包。macOS 13 及以上版本使用通用 DMG，支持 Apple 芯片和 Intel。Windows x64 使用 EXE。v1.3.0 的 Windows 安装包尚未签名，系统可能提示发布者未知，请核对下载来源。</p>
+          <p>点击下载按钮进入 <a href="https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest" target="_blank" rel="noopener">GitHub 最新发行页</a>，在 Assets 中选择对应安装包。macOS 13 及以上版本使用通用 DMG，支持 Apple 芯片和 Intel。Windows x64 使用 EXE。v1.3.1 的 Windows 安装包尚未签名，系统可能提示发布者未知，请核对下载来源。</p>
         </details>
         <details><summary>第一次打开，要允许读取哪些数据？</summary>
-          <p>首次引导预选前两项，确认授权后才开始采集。可以先跳过，之后在「数据源管理」中分别开启。本机用量与会话用于检测智能体、统计调用和查看已保存的对话。订阅与额度用于获取套餐和剩余读数，刷新时可能联网。Magpie、CC Switch 各有独立开关，只读导入本机的调用记录。</p>
+          <p>首次引导预选前两项，确认授权后才开始采集。可以先跳过，之后在「设置 → 数据源管理」中分别开启。本机用量与会话用于检测智能体、统计调用和查看已保存的对话。订阅与额度用于获取套餐和剩余读数，刷新时可能联网。Magpie、CC Switch 各有独立开关，只读导入本机的调用记录。</p>
         </details>
         <details><summary>同时开启 Magpie 和 CC Switch 会重复统计吗？</summary>
           <p>TokenTier 结合响应标识、会话、模型、时间和 Token 明细匹配调用。匹配成功只计一次，来源筛选结果请勿相加。第三方记录中失败、缺少有效用量或疑似重复且无法确认的条目不进入汇总，可在日志中核对。未保存或无权读取的记录可能无法列出。</p>
@@ -151,7 +151,7 @@
           <p>新版桌面端已移除内置网关，不会自动改写智能体配置。请在原智能体中恢复官方登录，或按供应商、第三方代理的说明设置服务地址和凭据。重启智能体，确认连接正常后再开启需要的数据源。<a href="https://github.com/Dreamfutura-Stephen/TokenTier/blob/main/docs/features.md#从旧版网关迁移" target="_blank" rel="noopener">查看迁移步骤</a></p>
         </details>
         <details><summary>为什么部分智能体没有显示剩余额度？</summary>
-          <p>用量记录不一定包含剩余额度。请先在「数据源管理」开启订阅与额度，再打开对应应用并登录，部分应用需要保持运行才能获取最新读数。在「供应商列表」填写 API 余额、费率并关联本机用量后，余额会随成功调用自动扣减。浮岛和托盘里单独填写的快捷记录仍需手动更新。</p>
+          <p>用量记录不一定包含剩余额度。请先在「设置 → 数据源管理」开启订阅与额度，再打开对应应用并登录，部分应用需要保持运行才能获取最新读数。智能体退出后，支持的套餐会保留当前周期内上次读取的额度。在「供应商列表」可查询 New API 或 One API 额度。填写 API 余额、费率并关联本机用量后，余额会随成功调用自动扣减。浮岛和托盘里单独填写的快捷记录仍需手动更新。</p>
         </details>
         <details><summary>费用估算和实际账单有什么区别？</summary>
           <p>API 等效官价用于比较同等用量的成本。Magpie 和 CC Switch 的估计费用不会当作实付。可主动查询阿里云百炼预付订单，也可导入 CSV。购买记录与调用费用分开统计，实际消费需要记录提供明确金额或可折算的扣点。缺少金额不代表免费，结算请以供应商账单为准。</p>

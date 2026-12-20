@@ -11,6 +11,7 @@ mod agent_installations;
 mod billing_config;
 mod official_purchases;
 mod channel_balance;
+mod relay_quota;
 mod island_plans;
 mod island_quota;
 mod local_calls;
@@ -1192,6 +1193,9 @@ async fn main() {
             #[cfg(windows)]
             windows_tray::setup(&app_handle);
 
+            if let Ok(config) = billing_config::load_billing_config(app_handle.clone()) {
+                app.state::<island_plans::ApiQuotas>().update_relays(&config);
+            }
             // One quota poller shared by the desktop dashboard and the island.
             let (quota_tx, mut quota_rx) = tokio::sync::watch::channel(island_quota::initial());
             app.manage(quota_rx.clone());
@@ -1206,7 +1210,7 @@ async fn main() {
                     let latest = *changes.borrow_and_update();
                     if latest != revision {
                         revision = latest;
-                        quota_tx.send_replace(Default::default());
+                        quota_tx.send_replace(island_quota::initial());
                     }
                     if !sources::quota_allowed() {
                         if changes.changed().await.is_err() { break; }
@@ -1321,6 +1325,7 @@ async fn main() {
             provider_models::fetch_provider_models,
             billing_config::save_billing_config,
             channel_balance::get_deepseek_balance,
+            relay_quota::query_relay_quota,
             get_channels,
             get_agent_installation_statuses,
             report_agent::report_apps,

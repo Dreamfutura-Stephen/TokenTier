@@ -9,16 +9,17 @@ const year = 366 * 86400
 const maxPoints = 6000
 
 // Persist only application identifiers, timestamps, window durations and measured values.
-export function subscriptionReadings(snapshot: LocalChannels | undefined, now: number): Reading[] {
+export function subscriptionReadings(snapshot: LocalChannels | undefined, now: number, includeCached = false): Reading[] {
   if (!snapshot || !Number.isSafeInteger(snapshot.quota.checked)) return []
   const sources = [
-    { id: 'codex', windows: snapshot.codexMode === 'api' ? [] : snapshot.quota.windows },
+    { id: 'codex', cached: snapshot.quota.cached, checked: snapshot.quota.codexChecked, windows: snapshot.codexMode === 'api' ? [] : snapshot.quota.windows },
     ...(snapshot.quota.installed ?? []).filter(agent => agent.id !== 'codex' && /^[a-z0-9_-]{1,32}$/.test(agent.id)),
   ]
   return sources.flatMap(source => {
-    const checked = source.id === 'codex' ? snapshot.quota.codexChecked ?? snapshot.quota.checked : snapshot.quota.checked
+    if (source.cached && (!includeCached || !source.checked)) return []
+    const checked = source.checked ?? snapshot.quota.checked
     if (!Number.isSafeInteger(checked)) return []
-    return currentWindows(snapshot, now, source.windows ?? [], checked)
+    return currentWindows(snapshot, now, source.windows ?? [], checked, source.cached)
       .filter(w => Number.isSafeInteger(w.minutes) && Number.isFinite(w.remaining) && (w.reset == null || Number.isSafeInteger(w.reset)))
       .map((w): Reading => ({
         id: source.id + ':' + w.minutes,
@@ -40,10 +41,14 @@ export async function balancePrefix(channel: Channel) {
   if (!Number.isSafeInteger(channel.id) || !channel.apiKey?.trim()) return null
   try {
     const identity = JSON.stringify([channel.id, channel.billingAccountId, channel.apiKey.trim()])
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity))
-    const id = Array.from(new Uint8Array(digest, 0, 16), n => n.toString(16).padStart(2, '0')).join('')
-    return 'balance:' + id + ':'
+    return await balanceHistoryPrefix(identity)
   } catch { return null }
+}
+
+export async function balanceHistoryPrefix(identity: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity))
+  const id = Array.from(new Uint8Array(digest, 0, 16), n => n.toString(16).padStart(2, '0')).join('')
+  return 'balance:' + id + ':'
 }
 
 export async function balanceReadings(channel: Channel, values: { currency: string; total: string }[], now: number): Promise<Reading[]> {
@@ -58,7 +63,7 @@ export function decodeHistory(data: string | null): History {
   try {
     const raw = JSON.parse(data ?? '{}')
     for (const [id, series] of Object.entries(raw)) {
-      if (!Array.isArray(series) || !/^(?:[a-z0-9_-]{1,32}:\d+|balance:[a-f0-9]{32}:(?:USD|CNY))$/.test(id)) continue
+      if (!Array.isArray(series) || !/^(?:[a-z0-9_-]{1,32}:\d+|balance:[a-f0-9]{32}:(?:USD|CNY|credits))$/.test(id)) continue
       const points = series.filter(p => Array.isArray(p) && p.length === 3 && Number.isSafeInteger(p[0])
         && p[0] > 0 && Number.isFinite(p[1]) && (p[2] == null || Number.isSafeInteger(p[2]))
         && (id.startsWith('balance:') || (p[1] >= 0 && p[1] <= 100 && (p[2] == null || p[2] > p[0]))))

@@ -121,7 +121,7 @@ test('active MiniMax tier survives missing windows without exposing membership d
 
 test('no fabricated quota after logout or an incompatible MiniMax Code update', t => {
   const { run, write } = client(t)
-  assert.deepEqual(run({ EXPIRED: '1' }), [2, ''])
+  assert.deepEqual(run({ EXPIRED: '1' }), [6, ''])
   write('chunks/chunk-plan.js', 'export class Account {}')
   assert.deepEqual(run(), [3, ''])
 })

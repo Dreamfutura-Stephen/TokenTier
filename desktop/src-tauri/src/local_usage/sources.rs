@@ -186,6 +186,9 @@ pub(crate) async fn set_usage_sources(
         let mut state = cache.lock().map_err(|_| "busy")?;
         let previous = current();
         persist(&preference_path(), preferences, &mut state)?;
+        if !preferences.quota {
+            crate::island_quota::clear_cache();
+        }
         if previous.local != preferences.local {
             crate::local_calls::reset();
         }

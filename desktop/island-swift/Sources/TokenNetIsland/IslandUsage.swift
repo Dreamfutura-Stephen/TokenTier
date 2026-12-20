@@ -123,6 +123,7 @@ struct IslandUsage {
 }
 
 struct IslandBalance {
+    let checked: Date?
     let name: String
     let unit: String
     let remaining: Double
@@ -133,6 +134,7 @@ struct IslandBalance {
               let remaining = item["remaining"] as? Double, remaining.isFinite else { return nil }
         self.name = name
         self.remaining = remaining
+        checked = (item["checked"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
         unit = item["unit"] as? String ?? ""
         limit = (item["limit"] as? Double).flatMap { $0 > 0 && $0.isFinite ? $0 : nil }
     }

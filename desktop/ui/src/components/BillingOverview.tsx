@@ -141,17 +141,20 @@ function QuotaEntry({ row, now }: { row: QuotaRow; now: number }) {
       const remaining = w?.remaining ?? quota?.remaining
       const percent = w?.remaining ?? quota?.percent
       const ratio = w || quota?.unit === 'percent'
-      const expiry = quota?.expired ? expired : channel?.expiresAt || channel?.countdown
+      const expiry = quota?.expired ? expired : row.relay?.expiresAt ? when(row.relay.expiresAt * 1000) : channel?.expiresAt || channel?.countdown
       return <tr key={i}>
         {!i && <th scope="rowgroup" rowSpan={periods.length}>
           {row.name}{row.detail && <small>{row.detail}</small>}
+          {row.cachedAt && <small>{locale.startsWith('zh') ? '上次读取' : 'Last seen'} {when(row.cachedAt * 1000)}</small>}
+          {row.relay && <small>{row.relay.platform === 'new-api' ? 'New API' : 'One API'} · {when(row.relay.checked * 1000)}</small>}
         </th>}
         <td>{w ? duration(w.minutes) : check?.values || row.query ? t('channelCard.balanceUnit') : unit || (credit ? t('channelCard.creditUnit') : '—')}</td>
         <td aria-live="polite">
           {check?.values ? check.values.map(value => <div className="quota-balance" key={value.currency}>
             <strong>{value.currency} {value.total}</strong>
             <small>{grant} {value.granted} · {topUp} {value.topUp}</small>
-          </div>) : credit ? <CreditBalance now={now} /> : remaining == null ? <span className="quota-muted">
+          </div>) : row.relay?.unlimited && !quota?.expired ? (locale.startsWith('zh') ? '令牌不限额' : 'Unlimited key')
+            : credit ? <CreditBalance now={now} /> : remaining == null ? <span className="quota-muted">
             {row.issue === 'loading' ? t('common.loading') : row.issue ? source[row.issue] : t('fees.noQuota')}
           </span> :
             <div className="quota-value">

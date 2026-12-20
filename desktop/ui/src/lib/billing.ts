@@ -336,7 +336,7 @@ export function apiDeductions(logs: RequestLog[], config: BillingConfig, now: nu
   const sums = new Map<string, Fraction>()
   let earliest = Infinity
   for (const account of config.accounts) {
-    if (account.mode !== 'api' || !account.apiQuota || account.apiQuotaFrom == null) continue
+    if (account.mode !== 'api' || account.relay || !account.apiQuota || account.apiQuotaFrom == null) continue
     balances.set(account.id, { remaining: account.apiQuota.remaining, spent: 0, counted: 0, skipped: 0 })
     earliest = Math.min(earliest, account.apiQuotaFrom)
   }

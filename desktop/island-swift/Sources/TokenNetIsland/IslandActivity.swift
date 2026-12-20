@@ -52,6 +52,7 @@ struct QuotaPlan: Identifiable {
     let title: String
     var windows: [SubscriptionQuota.Window] = []
     var checked: Date?
+    var cached = false
     var balance: IslandBalance?
     var manual = false
     var apiTarget: String?
@@ -88,7 +89,8 @@ struct QuotaSelection {
         for tool in tools {
             if tool.hasSubscription {
                 plans.append(QuotaPlan(id: "subscription/" + tool.id, title: tool.title, windows: tool.plan.windows,
-                                       checked: tool.plan.checked, guide: tool.plan.windows.isEmpty ? tool : nil))
+                                       checked: tool.plan.checked, cached: tool.plan.cached,
+                                       guide: tool.plan.windows.isEmpty ? tool : nil))
             } else if tool.sources.isEmpty {
                 guides.append(tool)
             }
@@ -102,7 +104,7 @@ struct QuotaSelection {
             }
         }
         for (i, balance) in balances.enumerated() {
-            plans.append(QuotaPlan(id: "balance/\(i)", title: balance.name, balance: balance))
+            plans.append(QuotaPlan(id: "balance/\(i)", title: balance.name, checked: balance.checked, cached: balance.checked != nil, balance: balance))
         }
         // The compact island uses the first card. Only an active local task can promote
         // an API without a reading ahead of known balances.

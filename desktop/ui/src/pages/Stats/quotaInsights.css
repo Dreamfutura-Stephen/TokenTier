@@ -51,3 +51,4 @@
 .qi-plot svg { width: 100%; height: 100%; overflow: visible; }
 .qi-plot path { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .qi-plot i { position: absolute; width: 8px; height: 8px; border-radius: 50%; transform: translate(-50%,-50%); }
+.qi-plot .qi-bridge { stroke-dasharray: 5 5; opacity: .8; }

@@ -1,12 +1,12 @@
 .sources-page {
   --source-hover: color-mix(in srgb, var(--color-text) 4%, transparent);
   container: sources / inline-size;
-  max-width: 1080px; margin-inline: auto; padding: 14px clamp(20px, 2.3vw, 36px) 36px;
   font: 14px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
   color: var(--color-text);
 }
-.sources-page.onboarding { max-width: 920px; padding-top: clamp(20px, 4vh, 52px) }
-.sources-page h1 { font-size: 22px; font-weight: 600 }
+.sources-page.onboarding { max-width: 920px; margin-inline: auto; padding: clamp(20px, 4vh, 52px) clamp(20px, 2.3vw, 36px) 36px }
+.sources-page.onboarding h1 { font-size: 22px; font-weight: 600 }
+.sources-page h1 { font-family: var(--font-headline); font-size: 20px; font-weight: 700 }
 .sources-page h2 { font-size: 16px; font-weight: 600 }
 .sources-page :is(h1,h2) + p { margin-top: 5px }
 .sources-page :is(p,label > span > span,.source-links a > span) { font-size: 13px; line-height: 1.6; color: var(--color-text-dim) }

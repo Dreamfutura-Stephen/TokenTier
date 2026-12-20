@@ -425,13 +425,13 @@ const updated = seconds => seconds ? "更新于 " + clock(new Date(seconds * 100
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 2 });
 const escapeText = text => String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-function freshQuota(now, checked = quota.checked) {
-  return checked > 0 && now >= checked && now - checked <= 240;
+function freshQuota(now, checked = quota.checked, cached = false) {
+  return checked > 0 && now >= checked && (cached || now - checked <= 240);
 }
 
-function freshWindows(now, rows, checked) {
-  if (!freshQuota(now, checked)) return [];
-  return (rows ?? []).filter(w => Number.isSafeInteger(w.minutes) && w.minutes > 0 &&
+function freshWindows(now, rows, checked, cached) {
+  if (!freshQuota(now, checked, cached)) return [];
+  return (rows ?? []).filter(w => Number.isSafeInteger(w.minutes) && w.minutes > 0 && (!cached || now - checked < w.minutes * 60) &&
     Number.isFinite(w.remaining) && w.remaining >= 0 && w.remaining <= 100 &&
     (w.reset == null || (Number.isSafeInteger(w.reset) && w.reset > now && w.reset <= 8640000000000)));
 }
@@ -517,20 +517,21 @@ function quotaRows(now) {
     }
   }
   const fresh = freshQuota(now);
-  const codexChecked = quota.checked || quota.codexChecked;
-  const codexWindows = freshWindows(now, quota.windows, codexChecked);
-  const codexPlan = freshQuota(now, codexChecked) ? quota.plan : undefined;
+  const codexChecked = quota.codexChecked ?? quota.checked;
+  const codexWindows = freshWindows(now, quota.windows, codexChecked, quota.cached);
+  const codexPlan = freshQuota(now, codexChecked, quota.cached) ? quota.plan : undefined;
   if ((codexPlan || codexWindows.length) && !installed.has('codex')) installed.set('codex', { name: 'Codex' });
   for (const [id, tool] of installed) {
     // A local API login supersedes cached windows. Configured balances remain separate.
     if (localApi.has(id)) continue;
     const sub = subscriptions.get(id);
     // The top-level windows are exclusively Codex, even if other tools have no readings.
-    const local = freshWindows(now, tool.windows ?? []);
+    const local = freshWindows(now, tool.windows ?? [], tool.checked, tool.cached);
+    const cachedAt = id === 'codex' && !local.length ? (quota.cached && codexChecked) : tool.cached && tool.checked;
     const windows = id === 'codex' && !local.length ? codexWindows : local;
     const plan = (id === 'codex' && codexPlan) || (fresh && tool.plan) || sub?.plan;
     if (!sub && !plan && !windows.length && agentPlans.some(r => r.id === id && r.channelId != null)) continue;
-    rows.push({ id, name: sub?.name || tool.name, mode: sub?.mode, plan, issue: fresh ? tool.issue : undefined, limits: windows.map(w => ({
+    rows.push({ id, cachedAt, name: sub?.name || tool.name, mode: sub?.mode, plan, issue: fresh ? tool.issue : undefined, limits: windows.map(w => ({
       label: duration(w.minutes), remaining: w.remaining, limit: 100, unit: '%', reset: w.reset,
     })) });
   }
@@ -570,11 +571,18 @@ function guideFor(id, issue) {
   }
 }
 
+function lastReading(at) {
+  if (!at) return '';
+  const stamp = new Date(at * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return '<p class="guide">上次读取 ' + stamp + '</p>';
+}
+
 function quotaCard(row) {
   const { id, limits } = row;
   const action = row.target && window.__TAURI_IPC__
     ? '<button data-api-quota="' + row.target + '">配置额度或金额 ↗</button>' : '';
   let html = '<div class="row plan-line"><strong>' + escapeText(planTitle(row)) + '</strong>' + action + '</div>';
+  if (limits.length) html += lastReading(row.cachedAt);
   html += limits.map(w => meter(w.label, w.remaining, w.limit, w.unit, w.reset, row.mode === 'api')).join('');
   if (limits.length || row.mode === 'api') return html;
   if (row.channelId != null) return html + '<p class="guide">暂未获取额度</p>';
@@ -621,7 +629,7 @@ function renderQuota() {
   const loading = refresh.disabled || (!quota.checked && !quotaFailed);
   panel.setAttribute('aria-busy', String(loading));
   refresh.textContent = loading ? '检测中' : quotaFailed ? '重试' : '重新检测';
-  stamp.textContent = quotaFailed ? '更新失败' : rows.some(row => row.channelId == null && row.mode !== 'api' && row.limits.length) ? updated(quota.checked || quota.codexChecked) : '';
+  stamp.textContent = quotaFailed ? '更新失败' : rows.some(row => !row.cachedAt && row.channelId == null && row.mode !== 'api' && row.limits.length) ? updated(quota.checked || quota.codexChecked) : '';
   const cards = [], others = [];
   const plans = [];
   for (const row of rows) {
@@ -633,7 +641,7 @@ function renderQuota() {
   const { byPlan, recent } = groupCalls(plans);
   for (const row of plans) cards.push(quotaCard(row) + callers(byPlan.get(row), '正在调用'));
   for (const row of balances) {
-    cards.push(meter(row.name, row.remaining, row.limit, units[row.unit] ?? row.unit));
+    cards.push(meter(row.name, row.remaining, row.limit, units[row.unit] ?? row.unit) + lastReading(row.checked));
   }
   refresh.hidden = !window.__TAURI_IPC__ || (loading && (!cards.length || !refresh.disabled));
   if (loading && (!cards.length || !refresh.disabled)) {

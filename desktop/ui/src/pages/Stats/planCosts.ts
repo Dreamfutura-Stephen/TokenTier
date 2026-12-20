@@ -53,14 +53,14 @@ function devicePlan(log: RequestLog, snapshot: LocalChannels | undefined, now: n
   if (!checked || now < checked || now - checked > 240) return
   const id = log.provider?.toLowerCase()
   const provider = id === 'unknown' ? '' : id
-  if (log.agentType === 'codex' && snapshot.codexMode === 'subscription' && (!provider || provider === 'openai')) {
+  if (log.agentType === 'codex' && !quota.cached && snapshot.codexMode === 'subscription' && (!provider || provider === 'openai')) {
     return { plan: quota.plan }
   }
   if (log.agentType === 'claude' && (!provider || provider === 'anthropic')) {
     return { plan: channels.find(c => c.agentType === 'claude' && c.planType === 'subscription')?.planLabel }
   }
   if (log.agentType === 'minimax' && provider === 'minimax' && log.eventId?.startsWith('minimax:')) {
-    return quota.installed?.find(a => a.id === 'minimax')
+    return quota.installed?.find(a => a.id === 'minimax' && !a.cached)
   }
 }
 

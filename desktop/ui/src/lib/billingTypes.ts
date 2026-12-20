@@ -11,7 +11,17 @@ export type Rule = {
   packSize: string // tokens per unit
   prices: Price[]
 }
+export type RelayQuota = {
+  platform: 'new-api' | 'one-api'
+  unit: 'USD' | 'CNY' | 'credits'
+  remaining: number | null
+  limit: number | null
+  expiresAt: number | null
+  unlimited: boolean
+  accountRemaining?: number
+}
 export type Account = {
+  relay?: RelayQuota & { checked: number; historyId: string }
   id: string
   name: string
   mode: Exclude<BillingMode, 'unknown'>

@@ -11,12 +11,12 @@ type LocalChannel = {
 }
 type QuotaWindow = { minutes: number; remaining: number; reset?: number | null }
 export type QuotaIssue = 'client' | 'login' | 'incompatible' | 'failed' | 'network' | 'noLimit'
-type DetectedAgent = { id: string; name: string; plan?: string; region?: 'cn' | 'en'; windows?: QuotaWindow[]; issue?: QuotaIssue }
+type DetectedAgent = { cached?: boolean; checked?: number; id: string; name: string; plan?: string; region?: 'cn' | 'en'; windows?: QuotaWindow[]; issue?: QuotaIssue }
 
 export type LocalChannels = {
   channels: LocalChannel[]
   codexMode?: BillingMode | null
-  quota: { checked: number; codexChecked?: number; plan?: string; windows: QuotaWindow[]; installed?: DetectedAgent[] }
+  quota: { checked: number; codexChecked?: number; signedOut?: boolean; cached?: boolean; plan?: string; windows: QuotaWindow[]; installed?: DetectedAgent[] }
 }
 
 function providerOf(log: RequestLog) {
@@ -52,8 +52,8 @@ export function channelUsage(logs: RequestLog[], config: BillingConfig) {
   return Array.from(rows, ([key, row]) => ({ key, ...row })).sort((a,b) => b.tokens - a.tokens)
 }
 
-export function currentWindows(snapshot: LocalChannels | undefined, now: number, windows = snapshot?.quota.windows, checked = snapshot?.quota.checked) {
-  if (!snapshot || !checked || now < checked || now - checked > 240) return []
-  return (windows ?? []).filter(w => w.minutes > 0 && w.remaining >= 0 && w.remaining <= 100
+export function currentWindows(snapshot: LocalChannels | undefined, now: number, windows = snapshot?.quota.windows, checked = snapshot?.quota.checked, cached = false) {
+  if (!snapshot || !checked || now < checked || (!cached && now - checked > 240)) return []
+  return (windows ?? []).filter(w => w.minutes > 0 && (!cached || now - checked < w.minutes * 60) && w.remaining >= 0 && w.remaining <= 100
     && (w.reset == null || w.reset > now))
 }

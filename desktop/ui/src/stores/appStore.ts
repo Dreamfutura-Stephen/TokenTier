@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
 export type NavPage = 'workbench' | 'sources' | 'agents' | 'providers' | 'stats' | 'logs' | 'settings' | 'terminal'
-export type SettingsSection = 'general' | 'appearance' | 'shortcuts' | 'agents-config' | 'notifications' | 'about'
+export type SettingsSection = 'general' | 'sources' | 'appearance' | 'shortcuts' | 'agents-config' | 'notifications' | 'about'
 export type Theme = 'dark' | 'light' | 'system'
 export type Lang = 'zh' | 'en' | 'zh-tw' | 'ja' | 'ko' | 'es' | 'fr'
 
@@ -38,7 +38,7 @@ export type LogScope = {
 interface AppState {
   logScope?: LogScope
   openLogs: (scope: LogScope) => void
-  currentPage: NavPage
+  currentPage: Exclude<NavPage, 'sources'>
   setPage: (page: NavPage) => void
 
   settingsSection: SettingsSection
@@ -68,7 +68,10 @@ export const useAppStore = create<AppState>()(
   persist(
     (set) => ({
       currentPage: 'workbench',
-      setPage: (page) => set({ currentPage: page, logScope: undefined }),
+      // Keep existing shortcuts and native show-page events pointing to the sources tab.
+      setPage: (page) => set(page === 'sources'
+        ? { currentPage: 'settings', settingsSection: 'sources', logScope: undefined }
+        : { currentPage: page, logScope: undefined }),
       openLogs: (logScope) => set({ currentPage: 'logs', logScope }),
 
       settingsSection: 'general',

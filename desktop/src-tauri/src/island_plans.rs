@@ -64,6 +64,7 @@ type Records = BTreeMap<String, ManualQuota>;
 pub struct ApiQuotas {
     path: PathBuf,
     records: Mutex<Option<Records>>,
+    relays: Mutex<Vec<(IslandBalance, Option<u64>)>>,
     pub changed: Notify,
 }
 
@@ -80,7 +81,44 @@ impl ApiQuotas {
         Self {
             path,
             records: Mutex::new(records),
+            relays: Mutex::default(),
             changed: Notify::new(),
+        }
+    }
+
+    // Keep only display fields in the island. Never send the billing configuration
+    // (which includes account associations and endpoint URLs) to the tray.
+    pub fn update_relays(&self, config: &serde_json::Value) {
+        let readings = config["accounts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|account| {
+                let relay = &account["relay"];
+                let unit = relay["unit"].as_str()?;
+                if account["mode"] != "api" || !matches!(unit, "USD" | "CNY" | "credits") {
+                    return None;
+                }
+                let remaining = if relay["unlimited"] == true {
+                    relay["accountRemaining"].as_f64()?
+                } else {
+                    relay["remaining"].as_f64()?
+                };
+                Some((
+                    IslandBalance {
+                        name: account["name"].as_str()?.to_owned(),
+                        checked: Some(relay["checked"].as_u64()?),
+                        remaining,
+                        limit: relay["limit"].as_f64().filter(|n| *n > 0.),
+                        unit: unit.to_owned(),
+                    },
+                    relay["expiresAt"].as_u64(),
+                ))
+            })
+            .collect();
+        if let Ok(mut relays) = self.relays.lock() {
+            *relays = readings;
+            self.changed.notify_one();
         }
     }
 
@@ -223,12 +261,22 @@ impl ApiQuotas {
             for plan in plans.iter_mut().filter(|p| p.target.is_some()) {
                 if let Some(value) = records.as_ref().and_then(|r| r.get(&plan.key)) {
                     plan.balance = Some(IslandBalance {
+                        checked: None,
                         name: plan.provider.clone(),
                         unit: value.unit.clone(),
                         remaining: value.remaining,
                         limit: value.limit,
                     });
                     plan.manual = true;
+                }
+            }
+        }
+        if let Ok(relays) = self.relays.lock() {
+            for (reading, expires) in relays.iter() {
+                if reading.checked.is_some_and(|t| t > 0 && t <= now)
+                    && expires.is_none_or(|t| t > now)
+                {
+                    balances.push(reading.clone());
                 }
             }
         }
@@ -241,7 +289,9 @@ impl ApiQuotas {
         state: &AppState,
         current: &watch::Receiver<Quota>,
     ) -> Result<Plan, &'static str> {
-        if !crate::local_usage::sources::quota_allowed() { return Err("permission"); }
+        if !crate::local_usage::sources::quota_allowed() {
+            return Err("permission");
+        }
         let mut quota = current.borrow().clone();
         if target.starts_with("local/") {
             quota.routes = crate::local_channels::detect();
@@ -301,6 +351,23 @@ mod tests {
             remaining,
             limit,
         }
+    }
+
+    #[test]
+    fn relay_snapshot_is_display_only_and_expires() {
+        let store = ApiQuotas::load(temporary("relay"));
+        store.update_relays(
+            &json!({"accounts":[{"name":"Relay","mode":"api","apiUrl":"private",
+            "relay":{"unit":"credits","remaining":0,"checked":10,"expiresAt":50}}]}),
+        );
+        let read = |now| store.rows(&[], &[], &Quota::default(), now).1;
+        assert_eq!(
+            json!(read(20)),
+            json!([{"name":"Relay","unit":"credits","remaining":0.0,"checked":10}])
+        );
+        assert!(read(50).is_empty());
+        store.update_relays(&json!({"accounts":[]}));
+        assert!(read(20).is_empty());
     }
 
     #[test]

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import BillingEditor from '../../components/BillingEditor'
 import { ProviderIcon } from '../../components/icons/ProviderIcons'
 import { apiDeductions, effectiveRule, effectiveUnitPrice } from '../../lib/billing'
-import type { Rule } from '../../lib/billingTypes'
+import type { Account, Rule } from '../../lib/billingTypes'
 import { localUsageAgents } from '../../lib/usageMetrics'
 import { PROVIDERS } from '../../lib/providerCatalog'
 import { cleanApiAddress, unlinkedApis } from '../../lib/providerDetails'
@@ -15,6 +15,7 @@ import { useBillingStore } from '../../stores/billingStore'
 import { useGatewayStore } from '../../stores/gatewayStore'
 import { useSources } from '../../stores/sourceStore'
 import { cycle, groupSubscriptions, quotaData } from '../Stats/quotaData'
+import RelayDialog from './RelayDialog'
 import Purchases from './Purchases'
 import './providers.css'
 
@@ -51,6 +52,7 @@ export default function Providers() {
   const allowed = useSources(s => !!s.data?.quota.enabled)
   const { ready, config, error, load } = useBillingStore()
   const channels = useGatewayStore(s => s.channels)
+  const [relay, setRelay] = useState<{ account?: Account }>()
   const [edit, setEdit] = useState<Edit>()
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState(false)
@@ -125,6 +127,7 @@ export default function Providers() {
                   {w.percent != null && <progress value={w.percent} max={100} aria-label={[row.name, period && cycle(period, zh)].filter(Boolean).join(' ')} />}
                   {w.current == null ? (zh ? '未获取' : 'Unavailable') : number(w.current) + (w.unit === '%' ? '%' : ' ' + unit(w.unit))}
                 </div>
+                {w.status === 'last' && w.checked && <small>{zh ? '上次读取' : 'Last seen'} {stamp(w.checked, i18n.language)}</small>}
                 {reset && <small>{w.reset ? (zh ? '重置' : 'Resets') : (zh ? '到期' : 'Expires')} {stamp(reset, i18n.language)}</small>}
               </td>
             })}
@@ -132,8 +135,12 @@ export default function Providers() {
         })}</tbody></table></div>}
     </section>
     <section>
-      <div className="pv-heading"><h2>{zh ? 'API 额度与费率' : 'API quotas and rates'}</h2></div>
-      <p>{zh ? '余额按已关联的本机调用估算。单价按每百万 Token 展示，展开查看缓存与折算单价。' : 'Balances use linked local calls. Expand for cache and effective prices per 1M tokens.'}</p>
+      <div className="pv-heading"><h2>{zh ? 'API 额度与费率' : 'API quotas and rates'}</h2>
+        {isTauri && <button className="pv-link" onClick={() => setRelay({})}>
+          <span className="material-symbols-outlined" aria-hidden="true">sync</span>{zh ? '查询中转站额度' : 'Check relay quota'}
+        </button>}
+      </div>
+      <p>{zh ? '中转站显示最近一次查询结果，手动额度按关联调用估算。单价按每百万 Token 展示，展开查看缓存与折算单价。' : 'Relay balances show the last check. Manual balances use linked calls. Expand for cache and effective prices per 1M tokens.'}</p>
       {deductions.size > 0 && usage.warnings.length > 0 && <p role="alert">{zh ? '部分调用记录未能读取，余额估算可能不完整。' : 'Missing usage records may affect balance estimates.'}</p>}
       {!apis.length && !detected.length ? <div className="pv-empty">{zh ? '还没有 API 供应商，可手动填写地址、额度和单价。' : 'Add an API provider to record its address, quota and rates.'}</div>
         : <div className="pv-table"><table><thead><tr>
@@ -150,15 +157,20 @@ export default function Providers() {
               <th scope="row">{account?.name ?? row.name}{url && <small>{url}</small>}
                 {account && !deduction?.counted && !row.channel && !config.assignments.some(a => a.accountId === account.id) &&
                   <small>{zh ? '未关联本机用量' : 'No usage linked'}</small>}</th>
-              <td>{quota?.remaining == null ? '—' : <>{number(quota.remaining)}
+              <td>{row.relay && !allowed ? (zh ? '未授权' : 'Access disabled') : quota?.expired ? (zh ? '已到期' : 'Expired')
+                : row.relay?.unlimited ? (zh ? '令牌不限额' : 'Unlimited key') : quota?.remaining == null ? '—' : <>{number(quota.remaining)}
                 {quota.limit != null && ' / ' + number(quota.limit)} {unit(code)}</>}
+                {allowed && !quota?.expired && row.relay?.accountRemaining != null &&
+                  <small>{zh ? '账户余额' : 'Account balance'} {number(row.relay.accountRemaining)} {unit(code)}</small>}
+                {allowed && row.relay && <small>{row.relay.platform === 'new-api' ? 'New API' : 'One API'} · {stamp(row.relay.checked, i18n.language)}</small>}
                 {deduction && <small title={account?.apiQuotaFrom ? stamp(account.apiQuotaFrom - 1, i18n.language) : undefined}>
                   {!usage.usageAllowed ? (zh ? '未授权用量' : 'Usage disabled') : usage.scanning ? t('common.loading')
                     : (zh ? '已扣 ' : 'Used ') + number(deduction.spent) + (deduction.skipped ? (zh ? ' · 未计价 ' : ' · Unpriced ') + deduction.skipped : '')}
                 </small>}</td>
               <td>{rule && rule.kind !== 'debit' ? (rule.multiplier ?? '1') + '×' : '—'}</td>
               <td><Prices rule={rule}/></td>
-              <td><button className="pv-link" onClick={() => setEdit({ accountId: account?.id,
+              <td>{isTauri && account && <button className="pv-link" onClick={() => setRelay({ account })}>{zh ? '查询额度' : 'Check quota'}</button>}
+                <button className="pv-link" onClick={() => setEdit({ accountId: account?.id,
                 provider: { name: row.name, url, channelId: row.channel?.id } })}>{zh ? '编辑' : 'Edit'}</button></td>
             </tr>
           })}
@@ -172,6 +184,7 @@ export default function Providers() {
         </tbody></table></div>}
     </section>
     <Purchases />
+    {relay && <RelayDialog account={relay.account} close={() => { setRelay(undefined); setSavedAt(Date.now() / 1000) }} />}
     {edit && <BillingEditor {...edit} initialMode="api" onSaved={() => setSavedAt(Date.now() / 1000)} onClose={() => setEdit(undefined)} />}
   </div>
 }

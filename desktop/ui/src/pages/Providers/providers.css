@@ -38,3 +38,6 @@
 .provider-prices span { color: var(--color-text-dim) }
 .pv-table.pv-plans :is(td,th) { text-align: left }
 .pv-plans small { margin-top: 3px }
+.billing-editor.relay-dialog { width: min(490px, 94vw) }
+.relay-dialog footer .be-inline { margin-right: auto }
+.pv-table .pv-link + .pv-link { margin-left: 14px }

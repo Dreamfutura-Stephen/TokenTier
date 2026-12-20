@@ -16,6 +16,25 @@ pub struct Agent {
     pub(super) windows: Vec<Window>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) issue: Option<super::mcode::Issue>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(super) cached: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) checked: Option<u64>,
+}
+
+impl Agent {
+    pub(super) fn new(id: &'static str, name: &'static str) -> Self {
+        Self {
+            id,
+            name,
+            plan: None,
+            region: None,
+            windows: vec![],
+            issue: None,
+            cached: false,
+            checked: None,
+        }
+    }
 }
 
 pub(super) struct Discovery {
@@ -75,14 +94,7 @@ fn scan(apps: &[PathBuf], bins: &[PathBuf], home: Option<&Path>, include_apps: b
             || (!cli.is_empty() && binary(cli).is_some())
             || (!config.is_empty() && home.is_some_and(|p| p.join(config).is_file()))
         {
-            agents.push(Agent {
-                id,
-                name,
-                plan: None,
-                region: None,
-                windows: vec![],
-                issue: None,
-            });
+            agents.push(Agent::new(id, name));
         }
     };
     add(
@@ -162,14 +174,7 @@ fn scan(apps: &[PathBuf], bins: &[PathBuf], home: Option<&Path>, include_apps: b
     let mmx = binary("mmx");
     if mmx.is_some() {
         // mmx may use a different account from the desktop app. Do not merge them.
-        agents.push(Agent {
-            id: "mmx",
-            name: "MiniMax Token Plan · mmx",
-            plan: None,
-            region: None,
-            windows: vec![],
-            issue: None,
-        });
+        agents.push(Agent::new("mmx", "MiniMax Token Plan · mmx"));
     }
     Discovery {
         agents,

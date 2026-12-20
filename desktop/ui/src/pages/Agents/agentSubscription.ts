@@ -8,6 +8,7 @@ export type AgentSubscription = {
   shared: boolean
   evidence: 'quota' | 'account' | 'config'
   planKnown: boolean
+  cachedAt?: number
   plan?: string
   windows: ReturnType<typeof currentWindows>
 }
@@ -25,16 +26,17 @@ export function agentSubscription(key: string, snapshot: LocalChannels | undefin
   if (excludesSubscription(channel?.planType)) return
 
   const { quota } = snapshot
-  const checked = id === 'codex' ? quota.codexChecked ?? quota.checked : quota.checked
+  const device = quota.installed?.find(item => item.id === id)
+  const cached = id === 'codex' ? quota.cached : device?.cached
+  const checked = (id === 'codex' ? quota.codexChecked : device?.checked) ?? quota.checked
   // The plan flag comes from the same read as the windows. Expire them together.
-  const fresh = Number.isSafeInteger(checked) && checked > 0 && now >= checked && now - checked <= 240
+  const fresh = Number.isSafeInteger(checked) && checked > 0 && now >= checked && (cached || now - checked <= 240)
   const mode = fresh && id === 'codex' ? snapshot.codexMode : null
   if (excludesSubscription(mode)) return
 
-  const device = quota.installed?.find(item => item.id === id)
   // Omitting the third argument of currentWindows defaults to Codex. Never fall back for other tools.
   const readings = id === 'codex' ? quota.windows : device?.windows ?? []
-  const windows = fresh ? currentWindows(snapshot, now, readings, checked).filter(w =>
+  const windows = fresh ? currentWindows(snapshot, now, readings, checked, cached).filter(w =>
     Number.isSafeInteger(w.minutes) && Number.isFinite(w.remaining)
     && (w.reset == null || (Number.isSafeInteger(w.reset) && w.reset <= 8_640_000_000_000)),
   ) : []
@@ -53,6 +55,7 @@ export function agentSubscription(key: string, snapshot: LocalChannels | undefin
     shared,
     evidence: windows.length ? 'quota' : mode === 'subscription' || observedPlan ? 'account' : 'config',
     ...(plan && { plan }),
+    ...(cached && windows.length && { cachedAt: checked }),
     planKnown: id !== 'codex' || mode === 'subscription' || configured || !!observedPlan,
     windows,
   }

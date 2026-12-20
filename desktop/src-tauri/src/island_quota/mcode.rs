@@ -9,6 +9,8 @@ use tokio::process::Command;
 pub(super) enum Issue {
     Client,
     Login,
+    #[serde(rename = "login")]
+    LeaseUnavailable,
     Incompatible,
     NoLimit,
     Network,
@@ -48,6 +50,7 @@ pub(super) async fn read(entry: &Path) -> Result<Reading, Issue> {
         Some(3) => return Err(Issue::Incompatible),
         Some(4) => return Err(Issue::NoLimit),
         Some(5) => return Err(Issue::Network),
+        Some(6) => return Err(Issue::LeaseUnavailable),
         _ => return Err(Issue::Failed),
     }
     let data = serde_json::from_slice(&output.stdout).map_err(|_| Issue::Failed)?;

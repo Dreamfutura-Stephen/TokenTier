@@ -46,6 +46,27 @@ final class IslandQuotaTests: XCTestCase {
         XCTAssertEqual(state.usage.checked, 0)
     }
 
+    func testCachedReadingsStayVisibleDuringStartupAndFailedPollsWithoutActiveAgents() {
+        let stamp = now.timeIntervalSince1970 - 3600
+        for poll in [0, now.timeIntervalSince1970] {
+            let data: [String: Any] = ["checked": poll, "cached": true, "codexChecked": stamp,
+                "plan": "ChatGPT Pro", "windows": [quota], "installed": [
+                    ["id": "minimax", "name": "MiniMax Code", "cached": true,
+                     "checked": stamp - 60, "plan": "M Plan · Build", "windows": [
+                        ["minutes": 300, "remaining": 40, "reset": 1799999999],
+                        ["minutes": 10080, "remaining": 0, "reset": 1800000500]]]]]
+            let device = DeviceQuota(data, now: now)
+            XCTAssertEqual(device.loading, poll == 0)
+            let selected = QuotaSelection(quota: device, apps: OpenAgents(), activity: IslandActivity(), balances: [])
+            XCTAssertEqual(selected.plans.map(\.title), ["ChatGPT Pro", "MiniMax Build"])
+            XCTAssertEqual(selected.plans.map { $0.checked?.timeIntervalSince1970 }, [stamp, stamp - 60])
+            XCTAssertTrue(selected.plans.allSatisfy { $0.cached && $0.callers.isEmpty })
+            XCTAssertEqual(selected.plans.map { $0.windows.map(\.remaining) }, [[59], [0]])
+            let expired = DeviceQuota(data, now: now.addingTimeInterval(18000))
+            XCTAssertTrue(expired.tools.allSatisfy { $0.plan.windows.isEmpty })
+        }
+    }
+
     func testPlanLabelsStayWithTheirOwnWindows() throws {
         let data: [String: Any] = ["checked": now.timeIntervalSince1970,
             "plan": "ChatGPT Pro", "windows": [["minutes": 10080, "remaining": 25]],

@@ -54,7 +54,10 @@ pub fn load_billing_config(app: tauri::AppHandle) -> Result<Value, String> {
 
 #[tauri::command]
 pub fn save_billing_config(app: tauri::AppHandle, config: Value) -> Result<(), String> {
-    save(&path(&app)?, &config)
+    use tauri::Manager;
+    save(&path(&app)?, &config)?;
+    app.state::<crate::island_plans::ApiQuotas>().update_relays(&config);
+    Ok(())
 }
 
 // Resolve against the exact configuration in use when dispatching. Refuse ambiguous matches.

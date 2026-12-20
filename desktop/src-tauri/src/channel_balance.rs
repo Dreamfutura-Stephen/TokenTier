@@ -31,6 +31,8 @@ pub struct Quota {
 
 #[derive(Clone, Serialize)]
 pub struct IslandBalance {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) checked: Option<u64>,
     pub(super) name: String,
     pub(super) remaining: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -100,6 +102,7 @@ pub fn island_balance(ch: &Channel, now: u64) -> Option<IslandBalance> {
         _ => kind,
     };
     Some(IslandBalance {
+        checked: None,
         name: ch.name.clone(),
         remaining,
         limit,

@@ -244,20 +244,21 @@ function EditorForm({ account, logs, initialMode, onSaved, onClose, eventId, pro
       <div className="be-fields">
         <label>{preset ? (zh ? '供应商名称' : 'Provider name') : c('name')}<input value={name} onChange={e => setName(e.target.value)} required maxLength={80} /></label>
         {preset ? <label>{zh ? 'API 地址（选填）' : 'API URL (optional)'}
-          <input type="url" list="provider-addresses" placeholder="https://api.example.com/v1" value={address} maxLength={500} onChange={e => setAddress(e.target.value)} />
+          <input type="url" readOnly={!!account?.relay} list="provider-addresses" placeholder="https://api.example.com/v1" value={address} maxLength={500} onChange={e => setAddress(e.target.value)} />
           <datalist id="provider-addresses">{PROVIDERS.filter(p => !p.baseUrl.includes('{')).map(p => <option key={p.id} value={p.baseUrl}>{p.name}</option>)}</datalist>
         </label> : <label>{c('mode')}<select value={mode} disabled={!!account} onChange={e => setMode(e.target.value as Account['mode'])}>
           {(['subscription', 'api', 'trial', 'local'] as const).map(k => <option key={k} value={k}>{k === 'api' ? 'API' : c(k)}</option>)}
         </select></label>}
       </div>
-      {preset && <div className="be-fields">
+      {preset && account?.relay && <p>{zh ? '余额来自中转站。可在「查询额度」中切回手动估算后更改地址或额度。' : 'Balance supplied by the relay. Switch to manual in Check quota to edit the URL or balance.'}</p>}
+      {preset && !account?.relay && <div className="be-fields">
         <label>{zh ? '额度单位' : 'Quota unit'}<select value={quota.unit} onChange={e => setQuota({ ...quota, unit: e.target.value })}>
           {apiQuotaUnits.map(u => <option key={u} value={u}>{units[u] ?? u}</option>)}
         </select></label>
         <label>{account?.apiQuota ? (zh ? '校准时剩余额度' : 'Opening balance') : (zh ? '剩余额度' : 'Remaining')}<input inputMode="decimal" placeholder="—" value={quota.remaining} onChange={e => setQuota({ ...quota, remaining: e.target.value })} /></label>
         <label>{zh ? '总额度（选填）' : 'Total (optional)'}<input inputMode="decimal" placeholder="—" value={quota.limit} onChange={e => setQuota({ ...quota, limit: e.target.value })} /></label>
       </div>}
-      {preset && account?.apiQuotaFrom && <label className="be-check">
+      {preset && !account?.relay && account?.apiQuotaFrom && <label className="be-check">
         <input type="checkbox" checked={recalibrate} onChange={e => setRecalibrate(e.target.checked)} />
         {zh ? '按填写的余额重新起算' : 'Restart from the entered balance'} · {zh ? '上次校准' : 'Last set'} {displayTime(account.apiQuotaFrom - 1)}
       </label>}

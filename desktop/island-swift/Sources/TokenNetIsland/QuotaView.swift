@@ -63,7 +63,7 @@ struct DeviceQuota {
         loading = checked <= 0
         // The top-level windows belong to Codex only, including legacy frames.
         var codexSource = data
-        if loading { codexSource["checked"] = data["codexChecked"] }
+        if loading || data["cached"] as? Bool == true { codexSource["checked"] = data["codexChecked"] }
         let codex = SubscriptionQuota(codexSource, name: "Codex CLI", now: now)
         var seen = Set<String>()
         if !codex.windows.isEmpty || codex.label != nil || (installed == nil && !loading) {
@@ -74,7 +74,7 @@ struct DeviceQuota {
             guard let id = item["id"] as? String, !id.isEmpty, let name = item["name"] as? String,
                   !name.isEmpty, seen.insert(id).inserted else { continue }
             var source = item
-            source["checked"] = checked
+            if item["cached"] as? Bool != true { source["checked"] = checked }
             tools.append(Tool(id: id, plan: SubscriptionQuota(source, name: name, now: now)))
         }
         for item in plans {
@@ -136,13 +136,17 @@ struct SubscriptionQuota {
     var label: String?
     let issue: String?
     let checked: Date?
+    let cached: Bool
     let windows: [Window]
 
     init(_ data: [String: Any]?, name: String = "Codex", now: Date = Date()) {
         self.name = name
         let stamp = (data?["checked"] as? NSNumber)?.doubleValue ?? 0
         checked = stamp > 0 ? Date(timeIntervalSince1970: stamp) : nil
-        let fresh = stamp > 0 && (0...240).contains(now.timeIntervalSince1970 - stamp)
+        let age = now.timeIntervalSince1970 - stamp
+        let historical = data?["cached"] as? Bool == true
+        cached = historical
+        let fresh = stamp > 0 && age >= 0 && (historical || age <= 240)
         let plan = (data?["plan"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         label = fresh && plan?.isEmpty == false ? plan : nil
         issue = fresh ? data?["issue"] as? String : nil
@@ -150,6 +154,7 @@ struct SubscriptionQuota {
         windows = rows.compactMap { item in
             guard fresh,
                   let minutes = item["minutes"] as? Int, minutes > 0,
+                  !historical || age < Double(minutes) * 60,
                   let remaining = item["remaining"] as? Int, (0...100).contains(remaining) else { return nil }
             var reset: Date?
             if let raw = item["reset"], !(raw is NSNull) {
@@ -172,6 +177,7 @@ struct QuotaView: View {
         if compact {
             HStack(spacing: 9) {
                 Text(plan.title).foregroundColor(.white).truncationMode(.middle)
+                if plan.cached { Text(L.lastReading).foregroundStyle(.white.opacity(0.7)) }
                 if let balance = plan.balance {
                     Text(L.remaining + " " + balance.formatted(L)).foregroundStyle(balance.tint)
                 } else if plan.windows.isEmpty {
@@ -198,8 +204,9 @@ struct QuotaView: View {
                                 Image(systemName: "arrow.up.right")
                             }
                         }.buttonStyle(.plain).foregroundStyle(islandAccent).fixedSize()
-                    } else if let checked = plan.checked, !plan.windows.isEmpty {
-                        Text(L.updated + " " + checked.formatted(.dateTime.locale(Locale(identifier: L.lang)).hour().minute()))
+                    } else if let checked = plan.checked, !plan.windows.isEmpty || plan.balance != nil {
+                        let style = Date.FormatStyle.dateTime.locale(Locale(identifier: L.lang)).hour().minute()
+                        Text((plan.cached ? L.lastReading : L.updated) + " " + checked.formatted(plan.cached ? style.month().day() : style))
                             .foregroundColor(.white.opacity(0.6))
                     } else if !plan.hasReading {
                         Text(loading ? L.loadingQuota : L.noLocalQuota).foregroundStyle(.white.opacity(0.65))

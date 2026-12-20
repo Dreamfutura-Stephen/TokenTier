@@ -33,15 +33,16 @@ final class IslandStrings: ObservableObject {
     var dashboard:    String { s(zh: "打开看板", en: "Open dashboard", ja: "ダッシュボードを開く") }
     var settings:     String { s(zh: "设置",      en: "Settings",     ja: "設定") }
     var brandName:    String { "tokentier" }
+    var lastReading: String { s(zh: "上次读数", en: "Last reading", ja: "前回の値") }
     var updated: String { s(zh: "更新于", en: "Updated", ja: "更新") }
     var reset: String { s(zh: "重置", en: "Resets", ja: "リセット") }
     var loadingQuota: String { s(zh: "正在获取套餐和额度…", en: "Checking plans and quotas…", ja: "プランと利用枠を取得中…") }
     var quotaRefreshFailed: String { s(zh: "本次额度更新失败", en: "Couldn’t refresh quotas", ja: "利用枠の更新に失敗しました") }
     var noLocalQuota: String { s(zh: "暂未获取额度", en: "Quota unavailable", ja: "利用枠を取得できません") }
     var quotaSyncNote: String {
-        s(zh: "部分智能体仅在应用运行时自动获取额度。若未同步，请查看下方指引。",
-          en: "Some agents only sync quota while their app is running. If no quota appears, see the guides below.",
-          ja: "一部のエージェントはアプリの起動中のみ利用枠を自動取得します。表示されない場合は、以下の手順をご確認ください。")
+        s(zh: "部分智能体需运行才能刷新。刷新失败时保留上次读数，直至对应周期重置。",
+          en: "Some agents must be running to refresh. Last readings remain available until each limit resets.",
+          ja: "一部のエージェントは起動中のみ更新できます。前回の値は各利用枠のリセットまで表示されます。")
     }
     var viewGuide: String { s(zh: "查看额度指引", en: "How to check quota", ja: "利用枠の確認方法") }
     var calling: String { s(zh: "正在调用", en: "Active agents", ja: "呼び出し中") }

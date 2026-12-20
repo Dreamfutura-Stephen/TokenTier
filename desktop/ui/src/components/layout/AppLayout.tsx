@@ -37,7 +37,6 @@ function CurrentPage() {
     <Suspense fallback={<PageLoader />}>
       {page === 'workbench' && <Workbench />}
       {page === 'providers'  && <Providers />}
-      {page === 'sources' && <Sources />}
       {page === 'agents'   && <Agents />}
       {page === 'logs'     && <Logs />}
       {page === 'stats'    && <Stats />}

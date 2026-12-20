@@ -1,0 +1,406 @@
+//! Read-only relay balances. A balance is a snapshot, never a billable call:
+//! Magpie and CC Switch remain the only importers of relay request logs.
+use crate::local_usage::sources;
+use reqwest::{Client, Url};
+use serde::Serialize;
+use serde_json::Value;
+use std::time::Duration;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelayQuota {
+    platform: &'static str,
+    unit: &'static str,
+    remaining: Option<f64>,
+    limit: Option<f64>,
+    unlimited: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account_remaining: Option<f64>,
+    expires_at: Option<u64>,
+}
+
+#[tauri::command]
+pub async fn query_relay_quota(
+    address: String,
+    key: String,
+    platform: String,
+) -> Result<RelayQuota, &'static str> {
+    let mut changes = sources::subscribe();
+    if !sources::quota_allowed() {
+        return Err("permission_denied");
+    }
+    tokio::select! {
+        biased;
+        _ = changes.changed() => Err("permission_denied"),
+        result = query(address.trim(), key.trim(), &platform) => {
+            if sources::quota_allowed() { result } else { Err("permission_denied") }
+        }
+    }
+}
+
+fn root(address: &str) -> Result<String, &'static str> {
+    let url = Url::parse(address).map_err(|_| "invalid_address")?;
+    let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    if !(url.scheme() == "https" || (local && url.scheme() == "http"))
+        || address.len() > 2048
+        || address.contains('\\')
+        || address.chars().any(|c| c.is_control() || c.is_whitespace())
+        || !address.split_once("://").is_some_and(|(_, rest)| {
+            !rest.starts_with('/') && !rest.split('/').next().unwrap_or("").contains('@')
+        })
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("invalid_address");
+    }
+    let path = url.path().trim_end_matches('/');
+    let prefix = path
+        .strip_suffix("/v1")
+        .unwrap_or(path)
+        .trim_end_matches('/');
+    Ok(format!("{}{prefix}", url.origin().ascii_serialization()))
+}
+
+// Never follow a server-supplied address, forward a response body, or surface
+// an HTTP error carrying the caller's address/credentials in the UI.
+async fn get(client: &Client, url: String, key: Option<&str>) -> Result<Value, &'static str> {
+    let mut request = client.get(url);
+    if let Some(key) = key {
+        request = request.bearer_auth(key);
+    }
+    let mut res = request.send().await.map_err(|_| "unavailable")?;
+    match res.status().as_u16() {
+        200 => {}
+        401 | 403 => return Err("unauthorized"),
+        404 | 405 => return Err("unsupported"),
+        _ => return Err("unavailable"),
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(|_| "unavailable")? {
+        if bytes.len() + chunk.len() > 512 * 1024 {
+            return Err("invalid_response");
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&bytes).map_err(|_| "invalid_response")
+}
+
+fn detect(status: &Value) -> Result<&'static str, &'static str> {
+    // A site may be rebranded, so prefer metadata over a product name.
+    if status["quota_display_type"].is_string()
+        || status["linuxdo_oauth"].is_boolean()
+        || status["usd_exchange_rate"].is_number()
+        || matches!(status["system_name"].as_str(), Some("New API" | "NewAPI"))
+    {
+        Ok("new-api")
+    } else if (status["quota_per_unit"].is_number() && status["display_in_currency"].is_boolean())
+        || matches!(status["system_name"].as_str(), Some("One API" | "OneAPI"))
+    {
+        Ok("one-api")
+    } else {
+        Err("unsupported")
+    }
+}
+
+async fn query(address: &str, key: &str, platform: &str) -> Result<RelayQuota, &'static str> {
+    let base = root(address)?;
+    if key.is_empty() || key.len() > 4096 || !key.bytes().all(|c| c.is_ascii_graphic()) {
+        return Err("unauthorized");
+    }
+    let mut builder = Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(8));
+    if base.starts_with("http://") {
+        builder = builder.no_proxy(); // Loopback requests never leave the machine.
+    }
+    let client = builder.build().map_err(|_| "unavailable")?;
+    let status = match get(&client, format!("{base}/api/status"), None).await {
+        Ok(mut body) if body["success"] == true => body["data"].take(),
+        Err("unavailable") => return Err("unavailable"),
+        _ => Value::Null, // Manually selected deployments may hide site metadata.
+    };
+    let platform = if platform == "auto" {
+        detect(&status)?
+    } else {
+        platform
+    };
+    match platform {
+        "new-api" => {
+            let usage = get(&client, format!("{base}/api/usage/token/"), Some(key)).await?;
+            new_api(&status, &usage)
+        }
+        "one-api" => {
+            let billing = format!("{base}/v1/dashboard/billing");
+            let sub = get(&client, format!("{billing}/subscription"), Some(key)).await?;
+            if sub["object"] != "billing_subscription" {
+                return Err("invalid_response");
+            }
+            let usage = get(&client, format!("{billing}/usage"), Some(key)).await?;
+            one_api(&status, &sub, &usage)
+        }
+        _ => Err("unsupported"),
+    }
+}
+
+fn expiry(value: &Value) -> Result<Option<u64>, &'static str> {
+    match value.as_i64() {
+        Some(0 | -1) => Ok(None),
+        Some(seconds @ 1..=253_402_300_799) => Ok(Some(seconds as u64)),
+        None if value.is_null() => Ok(None),
+        _ => Err("invalid_response"),
+    }
+}
+
+fn new_api(status: &Value, body: &Value) -> Result<RelayQuota, &'static str> {
+    let data = &body["data"];
+    if body["success"] == false || body["code"] == false {
+        return Err("unauthorized");
+    }
+    if !(body["code"] == true || body["success"] == true) || data["object"] != "token_usage" {
+        return Err("invalid_response");
+    }
+    // /api/usage/token/ reports raw credits. Keep unrecognized site currencies
+    // in credits; never guess an exchange rate or combine user and token quotas.
+    let per_unit = status["quota_per_unit"].as_f64().filter(|n| *n > 0.);
+    let rate = status["usd_exchange_rate"].as_f64().filter(|n| *n > 0.);
+    let (unit, divisor, factor) = match (status["quota_display_type"].as_str(), per_unit, rate) {
+        (Some("USD"), Some(n), _) => ("USD", n, 1.),
+        (Some("CNY"), Some(n), Some(rate)) => ("CNY", n, rate),
+        (None, Some(n), _) if status["display_in_currency"] == true => ("USD", n, 1.),
+        _ => ("credits", 1., 1.),
+    };
+    let unlimited = data["unlimited_quota"]
+        .as_bool()
+        .ok_or("invalid_response")?;
+    let amount = |field: &str| {
+        data[field]
+            .as_f64()
+            .map(|v| v / divisor * factor)
+            .filter(|v| v.is_finite())
+            .ok_or("invalid_response")
+    };
+    let (remaining, limit) = if unlimited {
+        (None, None)
+    } else {
+        let limit = amount("total_granted")?;
+        if limit < 0. {
+            return Err("invalid_response");
+        }
+        (Some(amount("total_available")?), Some(limit))
+    };
+    Ok(RelayQuota {
+        platform: "new-api",
+        unit,
+        remaining,
+        limit,
+        unlimited,
+        account_remaining: data["user_quota"]["total_available"]
+            .as_f64()
+            .map(|v| v / divisor * factor)
+            .filter(|v| v.is_finite()),
+        expires_at: expiry(&data["expires_at"])?,
+    })
+}
+
+fn one_api(status: &Value, sub: &Value, usage: &Value) -> Result<RelayQuota, &'static str> {
+    if usage["object"] != "list" {
+        return Err("invalid_response");
+    }
+    // One API's OpenAI-compatible endpoint returns usage in hundredths,
+    // including when the instance displays raw quota instead of USD.
+    let limit = sub["hard_limit_usd"]
+        .as_f64()
+        .filter(|v| *v >= 0.)
+        .ok_or("invalid_response")?;
+    let used = usage["total_usage"]
+        .as_f64()
+        .filter(|v| *v >= 0.)
+        .ok_or("invalid_response")?
+        / 100.;
+    let unlimited = limit == 100_000_000.;
+    Ok(RelayQuota {
+        platform: "one-api",
+        unit: if status["display_in_currency"] == true {
+            "USD"
+        } else {
+            "credits"
+        },
+        remaining: (!unlimited).then_some(limit - used),
+        limit: (!unlimited).then_some(limit),
+        unlimited,
+        account_remaining: None,
+        expires_at: expiry(&sub["access_until"])?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::TcpListener;
+
+    #[test]
+    fn normalizes_deployment_path_and_restricts_cleartext_to_loopback() {
+        for (input, expected) in [
+            ("https://relay.test/v1/", "https://relay.test"),
+            ("https://v1/", "https://v1"),
+            ("https://relay.test/team/v1", "https://relay.test/team"),
+            ("http://localhost:3000", "http://localhost:3000"),
+            ("http://[::1]/", "http://[::1]"),
+        ] {
+            assert_eq!(root(input).unwrap(), expected);
+        }
+        for address in [
+            "http://relay.test",
+            "http://localhost.example",
+            "https://example.test@evil.test",
+            "https://user:pass@relay.test",
+            "https://relay.test?q=test",
+            "https://relay.test/#key",
+            "https:///relay.test",
+            "https://fake\\@relay.test",
+            "ftp://localhost",
+            "https://example.\ntest",
+        ] {
+            assert_eq!(root(address).unwrap_err(), "invalid_address");
+        }
+    }
+
+    #[test]
+    fn separates_account_from_token_and_requires_a_verifiable_conversion() {
+        let mut body = json!({"code":true,"data":{"object":"token_usage","total_granted":1000,
+            "total_available":0,"unlimited_quota":false,"expires_at":-1,"user_quota":{"total_available":300}}});
+        for status in [
+            Value::Null,
+            json!({"quota_display_type":"CNY","quota_per_unit":10}),
+            json!({"quota_display_type":"USD","quota_per_unit":0}),
+            json!({"quota_display_type":"CUSTOM","quota_per_unit":10,"display_in_currency":true}),
+        ] {
+            let snapshot = new_api(&status, &body).unwrap();
+            assert_eq!(snapshot.unit, "credits");
+            assert_eq!(snapshot.remaining, Some(0.));
+            assert_eq!(snapshot.limit, Some(1000.));
+            assert_eq!(snapshot.expires_at, None);
+        }
+        let usd = json!({"quota_display_type":"USD","quota_per_unit":100});
+        assert_eq!(new_api(&usd, &body).unwrap().limit, Some(10.));
+        body["data"]["total_available"] = Value::Null;
+        assert_eq!(new_api(&usd, &body).unwrap_err(), "invalid_response");
+        body["data"]["unlimited_quota"] = json!(true);
+        let snapshot = new_api(&usd, &body).unwrap();
+        assert_eq!(snapshot.account_remaining, Some(3.));
+        assert!(snapshot.unlimited && snapshot.remaining.is_none() && snapshot.limit.is_none());
+    }
+
+    #[test]
+    fn one_api_distinguishes_unlimited_from_zero_and_malformed_usage() {
+        let mut sub = json!({"hard_limit_usd":100000000,"access_until":0});
+        let usage = json!({"object":"list","total_usage":500});
+        let snapshot = one_api(&Value::Null, &sub, &usage).unwrap();
+        assert!(snapshot.unlimited && snapshot.remaining.is_none() && snapshot.limit.is_none());
+        sub["hard_limit_usd"] = json!(5);
+        let snapshot = one_api(&json!({"display_in_currency":false}), &sub, &usage).unwrap();
+        assert_eq!(snapshot.remaining, Some(0.));
+        assert_eq!(snapshot.unit, "credits");
+        assert_eq!(
+            one_api(&Value::Null, &sub, &json!({"object":"list"})).unwrap_err(),
+            "invalid_response"
+        );
+    }
+
+    // Verify the exact requests; usage logs must not be queried or imported.
+    async fn mock(responses: Vec<(&'static str, u16, Value)>) -> Result<RelayQuota, &'static str> {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/proxy/v1/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for (path, status, body) in responses {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut socket = BufReader::new(socket);
+                let mut request = String::new();
+                while !request.ends_with("\r\n\r\n") {
+                    assert!(socket.read_line(&mut request).await.unwrap() > 0);
+                }
+                assert!(request.starts_with(&format!("GET /proxy{path} HTTP/1.1\r\n")));
+                assert_eq!(
+                    request
+                        .to_lowercase()
+                        .contains("authorization: bearer sk-demo"),
+                    path != "/api/status"
+                );
+                let body = body.to_string();
+                let location = if status == 302 {
+                    "Location: /unsafe\r\n"
+                } else {
+                    ""
+                };
+                let response = format!("HTTP/1.1 {status} Status\r\n{location}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len());
+                socket.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        let result = query(&base, "sk-demo", "auto").await;
+        tokio::time::timeout(Duration::from_secs(2), server)
+            .await
+            .unwrap()
+            .unwrap();
+        result
+    }
+
+    #[tokio::test]
+    async fn recognizes_custom_named_new_api_and_converts_credits() {
+        let result = mock(vec![
+            ("/api/status",200,json!({"success":true,"data":{"system_name":"My server","quota_display_type":"CNY","usd_exchange_rate":7,"quota_per_unit":500000}})),
+            ("/api/usage/token/",200,json!({"code":true,"data":{"object":"token_usage","name":"private","total_granted":1000000,"total_available":250000,"unlimited_quota":false,"expires_at":1900000000}})),
+        ]).await.unwrap();
+        assert_eq!(
+            json!(result),
+            json!({"platform":"new-api","unit":"CNY","remaining":3.5,"limit":14.0,"unlimited":false,"expiresAt":1900000000})
+        );
+    }
+
+    #[tokio::test]
+    async fn recognizes_custom_named_one_api_and_converts_usage() {
+        let result = mock(vec![
+            ("/api/status",200,json!({"success":true,"data":{"system_name":"My server","display_in_currency":true,"quota_per_unit":500000}})),
+            ("/v1/dashboard/billing/subscription",200,json!({"object":"billing_subscription","hard_limit_usd":32,"access_until":0})),
+            ("/v1/dashboard/billing/usage",200,json!({"object":"list","total_usage":350})),
+        ]).await.unwrap();
+        assert_eq!(
+            json!(result),
+            json!({"platform":"one-api","unit":"USD","remaining":28.5,"limit":32.0,"unlimited":false,"expiresAt":null})
+        );
+    }
+
+    #[tokio::test]
+    async fn unknown_identity_and_http_errors_never_return_server_details() {
+        let unknown = mock(vec![(
+            "/api/status",
+            200,
+            json!({"success":true,"data":{"system_name":"Unknown"}}),
+        )])
+        .await
+        .unwrap_err();
+        assert_eq!(unknown, "unsupported");
+        for (code, expected) in [
+            (302, "unavailable"),
+            (401, "unauthorized"),
+            (403, "unauthorized"),
+            (404, "unsupported"),
+            (500, "unavailable"),
+        ] {
+            let result = mock(vec![
+                (
+                    "/api/status",
+                    200,
+                    json!({"success":true,"data":{"system_name":"New API"}}),
+                ),
+                ("/api/usage/token/", code, json!({"error":"private"})),
+            ])
+            .await
+            .unwrap_err();
+            assert_eq!(result, expected);
+        }
+    }
+}

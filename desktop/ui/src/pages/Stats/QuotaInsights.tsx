@@ -143,7 +143,7 @@ export default function QuotaInsights({ allLogs, range, config, snapshot, observ
             const end = row.reset || row.expires
             const [prediction, note] = forecastText(row, now, time, locale)
             const rate = row.forecast?.rate
-            const previous = row.status === 'last' || row.status === 'expired'
+            const previous = row.status === 'last' || row.status === 'expired' || row.status === 'missing'
             return <tr key={row.id} style={{'--qi-color':row.color} as CSSProperties}>
               <th scope="row">{row.points.length ? <button aria-pressed={active?.id === row.id}
                 onClick={() => setSelected(active?.id === row.id && hasSubscriptions ? '' : row.id)}>
@@ -151,7 +151,7 @@ export default function QuotaInsights({ allLogs, range, config, snapshot, observ
               </button> : row.label}
                 {!!row.plan && <small>{row.plan}</small>}
               </th>
-              <td className={previous ? 'qi-old' : ''}>{row.current != null ? <>
+              <td className={previous ? 'qi-old' : ''}>{row.unlimited ? (zh ? '令牌不限额' : 'Unlimited key') : row.current != null ? <>
                 <strong>{row.current.toLocaleString(locale, {maximumFractionDigits:8})} {row.unit}</strong>
                 {row.percent != null && <progress aria-label={row.label} max={100} value={row.percent}/>}
               </> : row.status === 'expired' ? (zh ? '已过期' : 'Expired') : (zh ? '暂未获取' : 'Unavailable')}
@@ -180,8 +180,8 @@ export default function QuotaInsights({ allLogs, range, config, snapshot, observ
         </div>
         <QuotaTrend key={(active?.id ?? '') + range.start + range.end} rows={plotted} locale={locale} time={time}/>
       </section>}
-      <p>{zh ? '日期范围仅影响趋势和耗尽次数。断线表示读数间隔超过 30 分钟、额度回升或周期已重置。API 余额沿用看板的手动查询结果。'
-        : 'Dates filter history and observed depletions only. Lines break after gaps over 30 minutes, increases or resets. API balances reflect manual checks on the dashboard.'}</p>
+      <p>{zh ? '日期范围仅影响趋势和耗尽次数。虚线连接间隔超过 30 分钟、额度回升或周期重置前后的读数，仅供参考。API 余额来自最近一次查询。'
+        : 'Dates filter history and observed depletions only. Dashed lines bridge gaps over 30 minutes, increases and resets. API balances reflect the latest check.'}</p>
     </> : !loading && !pending && <p className="qi-empty">{zh ? '暂无可读取的额度。可在看板的「额度」中查看支持的渠道或手动查询 API 余额。'
       : 'No quota readings yet. Visit Quota on the dashboard for available channels and manual balance checks.'}</p>}
     {!!unavailable.length && <details><summary>{t('fees.noQuota')} · {unavailable.length}</summary>

@@ -260,3 +260,17 @@ test('the pill keeps tiny API amounts and a nonzero balance never reads as 0%', 
   assert.match(view.show(frame), /0\.000001 USD.*共 25 · &lt;0\.01%/)
   assert.doesNotMatch(view.show(frame), /ChatGPT Plus/)
 })
+
+test('cached plans on cold start survive a closed client with no live activity', async () => {
+  const view = await tray()
+  const cached = { ...quota, checked:0, cached:true, codexChecked:now-3600, installed:[codex,
+    {id:'minimax',name:'MiniMax Code',plan:'Build',checked:now-4800,cached:true,
+      windows:[{minutes:300,remaining:68,reset:now+300},{minutes:10080,remaining:42,reset:now-1}]}] }
+  const html = view.show({quota:cached, balances:[{name:'Relay',remaining:0,unit:'USD',checked:now-600}]})
+  assert.equal((html.match(/上次读取/g) ?? []).length,3)
+  assert.match(html,/14%/)
+  assert.match(html,/68%/)
+  assert.doesNotMatch(html,/42%|正在调用/)
+  assert.match(html,/Relay.*0 USD/)
+  assert.doesNotMatch(view.show({quota:cached},{quotaAllowed:false}),/Relay|14%|68%/)
+})

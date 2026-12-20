@@ -48,7 +48,9 @@ async function query() {
   // Reuse an existing session only. Never start a login or rotate credentials.
   const session = client.createSession({ dataDir, region, buildEnv, oauthClient: {} })
   const lease = await session.readValidLease({ requiredScopes: ['agent.default'], minValidityMs: 60_000 })
-  if (!lease) return 2
+  // An idle client may not renew its lease. Only an explicit rejection
+  // from the provider invalidates a previously observed quota.
+  if (!lease) return 6
   const [agent, platform] = region === 'cn'
     ? ['https://agent.minimaxi.com', 'https://www.minimaxi.com']
     : ['https://agent.minimax.io', 'https://platform.minimax.io']

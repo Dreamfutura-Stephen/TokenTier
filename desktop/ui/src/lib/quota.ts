@@ -39,6 +39,8 @@ export type QuotaRow = {
   query?: boolean
   accountId?: string
   manualUnit?: string
+  relay?: BillingConfig['accounts'][number]['relay']
+  cachedAt?: number
   device?: string
   deviceTokens?: number
   issue?: QuotaIssue | 'loading' | 'expired'
@@ -50,6 +52,19 @@ export function quotaRows(snapshot: LocalChannels | undefined, channels: Channel
   function link(row: QuotaRow, account: BillingConfig['accounts'][number]) {
     row.accountId = account.id
     linked.set(account.id, row)
+    // A site balance already includes the debits seen in local proxy logs.
+    if (account.mode === 'api' && account.relay) {
+      const relay = account.relay
+      const expired = relay.expiresAt != null && relay.expiresAt <= now
+      const remaining = expired || relay.unlimited ? undefined : relay.remaining ?? undefined
+      const limit = relay.limit ?? undefined
+      row.relay = relay
+      row.query = false
+      row.manualUnit = relay.unit
+      row.quota = { unit: relay.unit === 'credits' ? 'credits' : 'balance', remaining, limit, expired,
+        percent: remaining != null && limit && limit > 0 ? Math.max(0, Math.min(100, 100 * remaining / limit)) : undefined }
+      return
+    }
     const manual = account.apiQuota
     if (account.mode !== 'api' || !manual) return
     const { limit, unit } = manual
@@ -100,11 +115,15 @@ export function quotaRows(snapshot: LocalChannels | undefined, channels: Channel
     }
     return row
   }
-  const windows = currentWindows(snapshot, now)
+  const cachedAt = snapshot?.quota.cached ? snapshot.quota.codexChecked : undefined
+  const windows = snapshot?.codexMode === 'api' ? [] : currentWindows(snapshot, now, snapshot?.quota.windows,
+    snapshot?.quota.codexChecked ?? snapshot?.quota.checked, !!cachedAt)
   const codex = snapshot?.channels.find(c => c.agentType === 'codex' && c.provider.toLowerCase() === 'openai')
   const mode = snapshot?.codexMode ?? codex?.planType
   if (windows.length || mode === 'subscription' || mode === 'api') {
-    local('codex', 'OpenAI', mode ?? 'unknown').windows = windows
+    const row = local('codex', 'OpenAI', mode ?? (windows.length ? 'subscription' : 'unknown'))
+    row.windows = windows
+    if (cachedAt && windows.length) row.cachedAt = cachedAt
   }
   for (const ch of snapshot?.channels ?? []) {
     if (ch !== codex && (ch.planType === 'subscription' || ch.planType === 'api')) {
@@ -133,7 +152,7 @@ export function quotaRows(snapshot: LocalChannels | undefined, channels: Channel
     const existing = byAgent.get(tool.id) ?? []
     const id = 'device-' + tool.id
     if (rows.get(id)?.windows?.length || existing.some(r => r.windows?.length)) continue
-    const limits = currentWindows(snapshot, now, tool.windows ?? [])
+    const limits = currentWindows(snapshot, now, tool.windows ?? [], tool.checked, tool.cached)
     const issue = tool.id !== 'minimax' || limits.length ? undefined
       : !snapshot?.quota.checked ? 'loading' : tool.windows?.length ? 'expired' : tool.issue ?? 'failed'
     if (!limits.length && existing.length) {
@@ -152,7 +171,10 @@ export function quotaRows(snapshot: LocalChannels | undefined, channels: Channel
     row.name = tool.name
     row.device = tool.id
     row.issue = issue
-    if (limits.length) row.windows = limits
+    if (limits.length) {
+      row.windows = limits
+      if (tool.cached) row.cachedAt = tool.checked
+    }
     // The desktop counter is not a subscription debit. Keep API or ambiguous sources separate.
     if (tool.id === 'minimax' && onlyMiniMaxDeviceUsage && limits.length && existing.length === 1
         && existing[0].mode === 'unknown' && existing[0].tokens != null) {

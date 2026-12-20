@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { sameQuotaCycle, type Point } from '../../lib/quotaHistory'
+import type { Point } from '../../lib/quotaHistory'
+import { quotaPaths } from './quotaPaths'
 
 type Series = { id: string; label: string; unit: string; color: string; period: { points: Point[] } }
 
@@ -20,15 +21,8 @@ function plotData(rows: Series[]) {
   const x = (time: number) => end === start ? 50 : (time - start) / (end - start) * 100
   const y = (value: number) => (high - value) / (high - low) * 100
   const lines = rows.map(row => {
-    const values = new Map<number,number>()
-    const path = row.period.points.map((point, i, series) => {
-      const [at, value] = point
-      values.set(at, value)
-      const gap = !i || (percent && !sameQuotaCycle(series[i - 1], point))
-      // A round, zero-length stroke makes isolated readings visible without bridging gaps.
-      return (gap ? 'M' : 'L') + x(at).toFixed(3) + ' ' + y(value).toFixed(3) + (gap ? 'h0' : '')
-    }).join('')
-    return { ...row, path, values }
+    const values = new Map(row.period.points.map(([at, value]) => [at, value]))
+    return { ...row, ...quotaPaths(row.period.points, percent, x, y), values }
   })
   return { lines, ticks, start, end, x, y, low, high }
 }
@@ -80,11 +74,18 @@ export default function QuotaTrend({ rows, locale, time }: {
         setCursor(Math.max(0, Math.min(ticks.length - 1, active + (e.key === 'ArrowRight' ? 1 : -1))))
       }}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        {lines.map(line => <path key={line.id} d={line.path} stroke={line.color} vectorEffect="non-scaling-stroke"/>)}
+        {lines.map(line => <g key={line.id} stroke={line.color}>
+          {line.bridge && <path className="qi-bridge" d={line.bridge} vectorEffect="non-scaling-stroke"/>}
+          {line.path && <path d={line.path} vectorEffect="non-scaling-stroke"/>}
+        </g>)}
       </svg>
       {cursor != null && <b style={{left: x(at) + '%'}} />}
-      {readout.map(line => line.value != null && <i key={line.id}
-        style={{left: x(line.observed) + '%', top: y(line.value) + '%', background:line.color}} />)}
+      {readout.map(line => {
+        const single = line.period.points.length === 1 ? line.period.points[0] : undefined
+        const value = line.value ?? single?.[1]
+        return value != null && <i key={line.id}
+          style={{left: x(single?.[0] ?? line.observed) + '%', top: y(value) + '%', background:line.color}} />
+      })}
     </div>
     <div className="qi-times">{start === end
       ? <span>{zh ? '已记录一次，后续读数将形成趋势。' : 'One reading recorded. The next will show the trend.'}</span>
