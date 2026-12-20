@@ -79,7 +79,8 @@ test('ambiguous periods, expired caches and a conflicting tier never borrow anot
   const expired = applyLocalConfig([{...log, timestampSecs: now - 900}], data)
   assert.equal(quotaRows(data,[],expired,config,now).find(r => r.tokens)?.accountNumber,1)
   const cached = quotaData(data,history,now,[],config,new Map()).rows
-  assert.ok(cached.every(r => r.accountNumber === 2 && r.status === 'last'))
+  assert.equal(cached.length, 2)
+  assert.ok(cached.every(r => r.id.startsWith('codex@2-') && r.accountNumber === undefined && r.status === 'last'))
 })
 
 test('single numbered login uses its own history without displaying an ordinal', () => {
@@ -97,7 +98,7 @@ test('MiniMax usage retains its own region and independent subscription price', 
   const tier = 'M Plan · Build'
   data.quota.accounts = [one, two].map(a => ({...a, id:'minimax', plan:tier, region:a.current ? 'cn' : 'en'}))
   data.quota.accountPeriods = data.quota.accountPeriods.map(p => ({...p,id:'minimax'}))
-  const minimax = {...log, eventId:'minimax:1', agentType:'minimax', provider:'minimax', planType:undefined, planLabel:undefined}
+  const minimax = {...log, eventId:'minimax:1', model:'MiniMax-M4', agentType:'minimax', provider:'minimax', planType:undefined, planLabel:undefined}
   const logs = applyLocalConfig([minimax, {...minimax,timestampSecs:now-600}], data)
   assert.deepEqual(logs.map(item => item.subscriptionNumber), [2,1])
   const costs = planCosts(logs, {start:'2027-01-01',end:'2027-01-31'}, config, new Date(now*1000), data)
@@ -120,4 +121,30 @@ test('quota labels use the safe prefix, keep numbers for collisions and never sh
   a.maskedName = 'private@example.com'
   delete b.maskedName
   assert.deepEqual(labels(), [plan + '（1号）', plan + '（2号）'])
+})
+
+test('only visible distinct subscription accounts of the same provider reveal a hint', () => {
+  const data = structuredClone(snapshot)
+  const [old, current] = data.quota.accounts
+  old.windows = [{ ...quota(20), reset: now }]
+  old.maskedName = current.maskedName = 'amy***'
+  data.quota.accounts.push({ ...current, id: 'minimax', number: 1, plan: 'M Plan · Build' })
+  const views = () => [
+    quotaRows(data, [], applyLocalConfig([log], data), config, now),
+    quotaData(data, {}, now, [], config, new Map()).rows,
+    [agentSubscription('codex', data, now)],
+  ]
+  for (const mask of ['amy***', undefined]) {
+    current.maskedName = mask
+    for (const rows of views()) {
+      assert.ok(rows.length)
+      assert.ok(rows.every(row => row.maskedName === undefined && row.accountNumber === undefined))
+    }
+  }
+  current.maskedName = 'amy***'
+  data.quota.accounts.push({ ...old, number: 3, windows: [quota(50)], maskedName: 'pat***' })
+  for (const rows of views()) {
+    assert.ok(rows.some(row => row.maskedName === 'amy***'))
+    assert.ok(rows.every(row => row.accountNumber === undefined))
+  }
 })

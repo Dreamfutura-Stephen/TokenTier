@@ -1,8 +1,8 @@
 import { relayName, type RelayScope } from '../../lib/relayPlatforms.ts'
 import type { ApiDeductions } from '../../lib/billing'
 import type { BillingConfig } from '../../lib/billingTypes'
-import { accountDisplay, subscriptionId, type LocalChannels, type QuotaIssue } from '../../lib/localChannels.ts'
-import { codexCredits, quotaRows, type CreditUsage } from '../../lib/quota.ts'
+import { labelAccountRows, subscriptionId, type SubscriptionAccount, type LocalChannels, type QuotaIssue } from '../../lib/localChannels.ts'
+import { subscriptionCredits, quotaRows, type CreditUsage } from '../../lib/quota.ts'
 import { appendReadings, codexProTier, quotaForecast, subscriptionReadings, type History, type Point } from '../../lib/quotaHistory.ts'
 import { localUsageAgents } from '../../lib/usageMetrics.ts'
 import type { Channel } from '../../stores/gatewayStore'
@@ -48,9 +48,9 @@ export function quotaData(snapshot: LocalChannels | undefined, history: History,
     if (ch.planType === 'subscription') subscriptions.set(ch.agentType, ch.planLabel)
   }
   if (snapshot?.codexMode === 'api') subscriptions.delete('codex')
-  else if (snapshot?.codexMode === 'subscription' || snapshot?.quota.plan || codexCredits(snapshot, now)) subscriptions.set('codex', snapshot?.quota.plan)
+  else if (snapshot?.codexMode === 'subscription' || snapshot?.quota.plan || subscriptionCredits(snapshot, now, 'codex')) subscriptions.set('codex', snapshot?.quota.plan)
   for (const agent of installed) {
-    if (agent.plan || (agent.id === 'minimax' && agent.issue === 'network')) subscriptions.set(agent.id, agent.plan)
+    if (agent.plan || (agent.id === 'minimax' && (agent.issue === 'network' || subscriptionCredits(snapshot, now, agent.id)))) subscriptions.set(agent.id, agent.plan)
   }
   const accounts = new Map((snapshot?.quota.accounts ?? []).map(a => [subscriptionId(a), a]))
   const identified = new Set([...accounts.values()].map(a => a.id))
@@ -59,6 +59,7 @@ export function quotaData(snapshot: LocalChannels | undefined, history: History,
     subscriptions.set(key, account.plan ?? undefined)
   }
   const rows: Row[] = []
+  const accountRows = new Map<Row, SubscriptionAccount>()
   const unavailable: string[] = []
   // During a partial refresh one cycle can disappear while another is already available.
   const windows = new Map<string, Set<string>>()
@@ -76,8 +77,8 @@ export function quotaData(snapshot: LocalChannels | undefined, history: History,
     const device = devices.get(agent)
     const name = device?.name ?? localUsageAgents[agent as keyof typeof localUsageAgents] ?? agent
     const base = { name, plan: subscriptions.get(key), subscription: true, unit: '%',
-      ...(account && accountDisplay(account, snapshot?.quota.accounts ?? [])), issue: account && !account.current ? undefined : device?.issue }
-    const creditUsage = agent === 'codex' ? codexCredits(snapshot, now, account) : undefined
+      issue: account && !account.current ? undefined : device?.issue }
+    const creditUsage = subscriptionCredits(snapshot, now, agent, account)
     const keys = windows.get(key)
 
     const first = rows.length
@@ -101,11 +102,15 @@ export function quotaData(snapshot: LocalChannels | undefined, history: History,
         forecast: fresh && !expired && !inactive ? quotaForecast(points, now) : undefined,
       })
     }
-    if (rows.length === first && (creditUsage || (!keys && (!account || account.current)))) {
-      rows.push({ ...base, id: key, creditUsage, points: [], checked: creditUsage && (account?.checked ?? snapshot?.quota.checked),
-        status: creditUsage && account?.cached ? 'last' : 'missing' })
+    const hiddenWallet = account?.creditUsage && !creditUsage && !account.plan
+    if (rows.length === first && (creditUsage || (!keys && !hiddenWallet && (!account || account.current)))) {
+      rows.push({ ...base, id: key, creditUsage, points: [], checked: creditUsage && (account?.checked ??
+        (agent === 'codex' ? snapshot?.quota.codexChecked : device?.checked) ?? snapshot?.quota.checked),
+        status: !creditUsage ? 'missing' : account?.cached ? 'last' : 'live' })
     }
+    if (account) for (const row of rows.slice(first)) accountRows.set(row, account)
   }
+  labelAccountRows(accountRows)
   for (const agent of installed) {
     if (!identified.has(agent.id) && !windows.has(agent.id) && !subscriptions.has(agent.id)) unavailable.push(agent.name)
   }

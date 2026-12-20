@@ -27,6 +27,7 @@ export type RelayQuota = {
   accountUsedCredits?: number
 }
 export type Account = {
+  relayPlatform?: RelayPlatform | 'auto' // Retain platform when the balance is entered manually.
   relay?: RelayQuota & { checked: number; historyId: string }
   id: string
   name: string

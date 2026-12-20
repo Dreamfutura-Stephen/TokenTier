@@ -9,6 +9,7 @@ const localStorage = {
 const delivery = []
 let islandResult = true
 let permissionRequests = 0
+let systemAttempts = 0
 let permission = 'granted'
 globalThis.localStorage = localStorage
 globalThis.window = {
@@ -19,6 +20,7 @@ globalThis.window = {
       return window['_' + callback](permission)
     }
     if (cmd === 'send_system_notification') {
+      systemAttempts++
       if (permission === 'granted') delivery.push({ channel: 'system', title, body })
       return window['_' + callback](permission === 'granted')
     }
@@ -36,6 +38,7 @@ test.beforeEach(() => {
   store.setState(store.getInitialState())
   storage.clear()
   delivery.length = 0
+  systemAttempts = 0
   permission = 'granted'
   islandResult = true
 })
@@ -49,6 +52,7 @@ test('new and legacy settings default to island alerts and 3 days at 09:00 local
     assert.equal(config.expiryDays, 3)
     assert.equal(config.expiryTime, '09:00')
     assert.equal(config.popupEnabled, legacy.popupEnabled ?? true)
+    assert.equal(config.systemEnabled, legacy.popupEnabled ?? true)
     assert.equal(config.quotaThreshold, legacy.quotaThreshold ?? 20)
   }
 })
@@ -66,7 +70,7 @@ test('valid local schedules and opt-outs survive reload, malformed values recove
 })
 
 test('island and system delivery are independent, and disabled events bypass every surface', async () => {
-  setConfig({ ...defaults, popupEnabled: false })
+  setConfig({ ...defaults, popupEnabled: false, systemEnabled: false })
   assert.deepEqual(await emit(expiry), [])
   assert.deepEqual(delivery, [{ channel:'island', title:expiry.title, body:expiry.body }])
   assert.equal(store.getState().toasts.length, 0)
@@ -94,7 +98,7 @@ test('delivery failures preserve the notification center and toast and never req
 })
 
 test('tests use the draft channels without saving them and still reach the notification center', async () => {
-  const preview = { ...defaults, popupEnabled: false, islandEnabled: false }
+  const preview = { ...defaults, popupEnabled: false, systemEnabled: false, islandEnabled: false }
   assert.deepEqual(await emit({ ...expiry, type: 'system' }, preview), [])
   assert.equal(store.getState().config, defaults)
   assert.equal(storage.has(NOTIF_KEY), false)
@@ -116,4 +120,42 @@ test('the store refuses invalid reminder times and day counts before persistence
     assert.equal(setConfig({ ...defaults, ...patch }), false)
     assert.equal(storage.has(NOTIF_KEY), false)
   }
+})
+
+test('in-app and system switches persist independently and neither controls the notification center', async () => {
+  for (const popupEnabled of [false, true]) {
+    for (const systemEnabled of [false, true]) {
+      store.getState().clear()
+      systemAttempts = 0
+      const config = { ...defaults, popupEnabled, systemEnabled, islandEnabled: false }
+      assert.equal(setConfig(config), true)
+      assert.deepEqual(loadNotificationConfig(), config)
+      assert.deepEqual(await emit(expiry), [])
+      assert.equal(store.getState().items.length, 1)
+      assert.equal(store.getState().toasts.length, Number(popupEnabled))
+      assert.equal(systemAttempts, Number(systemEnabled))
+    }
+  }
+})
+
+test('in-app alerts do not need OS permission and a disabled channel is never attempted', async () => {
+  permission = 'denied'
+  const draft = { ...defaults, popupEnabled: true, systemEnabled: false, islandEnabled: false }
+  assert.deepEqual(await emit({ ...expiry, type: 'system' }, draft), [])
+  assert.equal(systemAttempts, 0)
+  assert.equal(store.getState().toasts.length, 1)
+  assert.equal(permissionRequests, 0)
+})
+
+test('retired task results are ignored in preferences, inbox and delivery', async () => {
+  storage.set(NOTIF_KEY, JSON.stringify({ taskDone:true, taskFail:true, popupEnabled:false }))
+  const config = loadNotificationConfig()
+  assert.equal(config.systemEnabled, false)
+  assert.equal('taskDone' in config || 'taskFail' in config, false)
+  const old = ['taskDone','taskFail'].map(type => ({ ...expiry, type, title:'Codex' }))
+  storage.set('tokennet_notification_items', JSON.stringify([...old, expiry]))
+  const { useNotificationStore: reloaded } = await import('../src/stores/notificationStore.ts?legacy')
+  for (const item of old) await reloaded.getState().emit(item)
+  assert.deepEqual(reloaded.getState().items, [expiry])
+  assert.deepEqual(delivery, [])
 })

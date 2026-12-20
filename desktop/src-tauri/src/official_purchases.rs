@@ -1,4 +1,4 @@
-//! Explicit, read-only Alibaba Cloud Model Studio order import. Authentication
+//! Explicit, read-only Alibaba Cloud account and Model Studio order queries. Authentication
 //! stays inside the configured Alibaba Cloud CLI. Never forward its raw output.
 use crate::local_usage::sources;
 use serde_json::Value;
@@ -37,17 +37,10 @@ async fn page(
     product: &str,
     number: usize,
 ) -> Result<Value, &'static str> {
-    let mut command = Command::new(cli);
-    #[cfg(windows)]
-    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
-    let mut child = command
-        .args([
-            "bssopenapi",
-            "QueryBill",
-            "--region",
-            "cn-hangzhou",
-            "--endpoint",
-            "business.aliyuncs.com",
+    query(
+        cli,
+        "QueryBill",
+        &[
             "--BillingCycle",
             cycle,
             "--ProductCode",
@@ -60,7 +53,25 @@ async fn page(
             &PAGE.to_string(),
             "--PageNum",
             &number.to_string(),
+        ],
+    )
+    .await
+}
+
+async fn query(cli: &Path, action: &str, args: &[&str]) -> Result<Value, &'static str> {
+    let mut command = Command::new(cli);
+    #[cfg(windows)]
+    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    let mut child = command
+        .args([
+            "bssopenapi",
+            action,
+            "--region",
+            "cn-hangzhou",
+            "--endpoint",
+            "business.aliyuncs.com",
         ])
+        .args(args)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .stdout(Stdio::piped())
@@ -193,14 +204,18 @@ fn parse_page(
     Ok(total)
 }
 
-async fn collect(cycle: &str, product: &str) -> Result<Vec<Purchase>, &'static str> {
+fn cli_path() -> Result<std::path::PathBuf, &'static str> {
     let bin = format!("aliyun{}", std::env::consts::EXE_SUFFIX);
-    let cli = crate::island_quota::command_paths()
+    crate::island_quota::command_paths()
         .into_iter()
         .filter(|dir| dir.is_absolute())
         .map(|dir| dir.join(&bin))
         .find(|path| path.is_file())
-        .ok_or("missing_cli")?;
+        .ok_or("missing_cli")
+}
+
+async fn collect(cycle: &str, product: &str) -> Result<Vec<Purchase>, &'static str> {
+    let cli = cli_path()?;
     let mut orders = Vec::new();
     let first = page(&cli, cycle, product, 1).await?;
     let total = parse_page(&first, cycle, product, 1, &mut orders)?;
@@ -218,17 +233,60 @@ pub async fn fetch_aliyun_purchases(
     cycle: String,
     product: String,
 ) -> Result<Vec<Purchase>, String> {
+    if !valid_request(&cycle, &product) {
+        return Err("invalid".into());
+    }
+    authorized(collect(&cycle, &product)).await
+}
+
+#[derive(serde::Serialize)]
+pub struct AccountBalance {
+    currency: String,
+    total: String,
+}
+
+fn parse_balance(response: &Value) -> Result<AccountBalance, &'static str> {
+    // AvailableAmount is shared across the cloud account and can include credit.
+    let currency = response["Data"]["Currency"].as_str().ok_or(FAILED)?;
+    let total = response["Data"]["AvailableAmount"].as_str().ok_or(FAILED)?;
+    let unsigned = total.strip_prefix('-').unwrap_or(total);
+    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, "0"));
+    if response["Success"] != true
+        || response["Code"] != "200"
+        || !matches!(currency, "CNY" | "USD" | "JPY")
+        || total.len() > 48
+        || [whole, fraction]
+            .iter()
+            .any(|s| s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return Err(FAILED);
+    }
+    Ok(AccountBalance {
+        currency: currency.to_owned(),
+        total: total.to_owned(),
+    })
+}
+
+#[tauri::command]
+pub async fn query_aliyun_balance() -> Result<AccountBalance, String> {
+    authorized(async {
+        let response = query(&cli_path()?, "QueryAccountBalance", &[]).await?;
+        parse_balance(&response)
+    })
+    .await
+}
+
+async fn authorized<T>(
+    request: impl std::future::Future<Output = Result<T, &'static str>>,
+) -> Result<T, String> {
     let mut changes = sources::subscribe();
     if !sources::quota_allowed() {
         return Err("permission_denied".into());
     }
-    if !valid_request(&cycle, &product) {
-        return Err("invalid".into());
-    }
     tokio::select! {
         biased;
         _ = changes.changed() => Err("permission_denied".into()),
-        result = tokio::time::timeout(Duration::from_secs(40), collect(&cycle, &product)) => {
+        result = tokio::time::timeout(Duration::from_secs(40), request) => {
             if !sources::quota_allowed() || changes.has_changed().unwrap_or(true) {
                 return Err("permission_denied".into());
             }
@@ -241,6 +299,32 @@ pub async fn fetch_aliyun_purchases(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn account_balance_exposes_only_available_amount_and_currency() {
+        let mut body = json!({"Code":"200","Success":true,"RequestId":"private",
+            "Data":{"AvailableAmount":"-2.50","AvailableCashAmount":"3.00","Currency":"CNY"}});
+        assert_eq!(
+            json!(parse_balance(&body).unwrap()),
+            json!({"currency":"CNY","total":"-2.50"})
+        );
+        body["Success"] = json!(false);
+        assert!(parse_balance(&body).is_err());
+        body["Success"] = json!(true);
+        for bad in [
+            json!(null),
+            json!("12x"),
+            json!("1."),
+            json!("NaN"),
+            json!("--0"),
+        ] {
+            body["Data"]["AvailableAmount"] = bad;
+            assert!(parse_balance(&body).is_err());
+        }
+        body["Data"]["AvailableAmount"] = json!("0");
+        body["Data"]["Currency"] = json!("bad");
+        assert!(parse_balance(&body).is_err());
+    }
 
     fn row() -> Value {
         json!({

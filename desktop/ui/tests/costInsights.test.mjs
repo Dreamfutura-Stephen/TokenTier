@@ -113,7 +113,7 @@ test('one list fee per account and month, no double charge for model or API equi
 })
 
 test('no inferred private or cross-currency amounts and no duplicate charges on a mid-month upgrade', () => {
-  const changed = compute([auto, { ...auto, planLabel: 'ChatGPT Pro' }], month)
+  const changed = compute([auto, { ...auto, planLabel: 'ChatGPT Pro 200' }], month)
   assert.equal(changed.subscriptions[0].basis, 'conflict')
   assert.deepEqual(changed.total, {})
   assert.equal(changed.excluded, 2)
@@ -127,7 +127,7 @@ test('no inferred private or cross-currency amounts and no duplicate charges on 
 })
 
 test('current device pricing is reference only for unassigned usage and cannot override history or API billing', () => {
-  const snapshot = { channels: [], codexMode: 'subscription', quota: { checked: +now/1000, plan:'ChatGPT Pro',
+  const snapshot = { channels: [], codexMode: 'subscription', quota: { checked: +now/1000, plan:'ChatGPT Pro 200',
     windows: [], installed: [{ id: 'mmx', plan: 'M Plan · Go', region: 'en' },
       { id: 'minimax', plan: 'M Plan · Build', region: 'cn' }] } }
   const mm = { ...auto, eventId: 'minimax:1', provider: 'minimax', agentType: 'minimax', planType: undefined, planLabel: undefined }
@@ -215,7 +215,7 @@ test('cost report and CSV separate list values from prorated and API costs witho
 })
 
 test('a confirmed tier change starts on its first observed local date, without overlapping fees', () => {
-  const later = {...auto, timestampSecs: day(16), planLabel:'ChatGPT Pro'}
+  const later = {...auto, timestampSecs: day(16), planLabel:'ChatGPT Pro 200'}
   const earlier = {...auto, timestampSecs: day(12)}
   const data = compute([later, earlier, {...earlier, planLabel:undefined}], month)
   assert.equal(data.total.USD, 110)

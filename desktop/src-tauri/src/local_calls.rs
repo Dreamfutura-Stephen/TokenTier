@@ -42,12 +42,10 @@ struct Rollout {
     stamp: Stamp,
     anchor: u64,
     started: u64,
-    outcome: Option<(&'static str, u64)>,
 }
 #[derive(Default)]
 struct Probe {
     files: HashMap<PathBuf, Rollout>,
-    outcomes: Vec<&'static str>,
     #[cfg(target_os = "macos")]
     db: Option<(Stamp, Option<Stamp>, u64)>,
 }
@@ -106,7 +104,7 @@ pub(super) fn watch_codex<'a>(paths: impl Iterator<Item = (SystemTime, &'a PathB
     }
 }
 
-pub(super) fn current(app: &tauri::AppHandle) -> Vec<&'static str> {
+pub(super) fn current() -> Vec<&'static str> {
     let epoch = EPOCH.load(Ordering::SeqCst);
     let valid = move || epoch == EPOCH.load(Ordering::SeqCst);
     if !sources::local_allowed() {
@@ -125,7 +123,6 @@ pub(super) fn current(app: &tauri::AppHandle) -> Vec<&'static str> {
     }
     if age >= Duration::from_secs(2) {
         if let Some(mut probe) = last.probe.take() {
-            let app = app.clone();
             tokio::task::spawn_blocking(move || {
                 let now = crate::unix_timestamp();
                 let mut ids = vec![];
@@ -146,7 +143,6 @@ pub(super) fn current(app: &tauri::AppHandle) -> Vec<&'static str> {
                         ids.push("minimax");
                     }
                 }
-                let outcomes = std::mem::take(&mut probe.outcomes);
                 if let Ok(mut last) = state.lock() {
                     if !valid() || !sources::local_allowed() {
                         return;
@@ -158,15 +154,6 @@ pub(super) fn current(app: &tauri::AppHandle) -> Vec<&'static str> {
                         probe: Some(probe),
                     };
                     drop(last);
-                    for kind in outcomes {
-                        use tauri::Manager;
-                        if !valid() || !sources::local_allowed() {
-                            return;
-                        }
-                        if let Some(main) = app.get_window("main") {
-                            let _ = main.emit("codex-task-result", kind);
-                        }
-                    }
                     if changed {
                         CHANGED.notify_one();
                     }
@@ -228,11 +215,6 @@ impl Probe {
             return false;
         };
         let busy = active(entry.started, now);
-        if let Some((kind, ended)) = entry.outcome {
-            if ended <= now && now - ended <= 60 {
-                self.outcomes.push(kind);
-            }
-        }
         self.files.insert(path.to_owned(), entry);
         busy
     }
@@ -280,20 +262,14 @@ fn read_turn(path: &Path, stamp: Stamp, previous: Option<&Rollout>) -> Option<Ro
     } else {
         buf.splitn(2, |&b| b == b'\n').nth(1).unwrap_or_default()
     };
-    let (started, terminal) = marker_time(lines, previous.map_or(0, |r| r.started));
-    // Never replay history on startup, infer completion from silence or signal
-    // a replaced file. Only a previously observed turn can produce a notice.
-    let outcome =
-        terminal.filter(|(_, end)| previous.is_some_and(|r| r.started > 0 && r.started <= *end));
     Some(Rollout {
         stamp,
         anchor: anchor(&buf),
-        started,
-        outcome,
+        started: marker_time(lines, previous.map_or(0, |r| r.started)),
     })
 }
 
-fn marker_time(data: &[u8], mut started: u64) -> (u64, Option<(&'static str, u64)>) {
+fn marker_time(data: &[u8], mut started: u64) -> u64 {
     // One current turn per rollout. Match only the event envelope; don't
     // deserialize, log or retain message bodies or identifiers.
     static MARKER: OnceLock<regex::bytes::Regex> = OnceLock::new();
@@ -323,22 +299,16 @@ fn marker_time(data: &[u8], mut started: u64) -> (u64, Option<(&'static str, u64
                     progress = stamp();
                 }
             }
-            b"task_complete" | b"turn_completed" => return (0, Some(("taskDone", stamp()))),
-            b"task_failed" | b"turn_failed" | b"turn_aborted" => {
-                return (0, Some(("taskFail", stamp())))
-            }
-            _ => return (0, None),
+            // Terminal events only end the active turn on the island.
+            _ => return 0,
         }
     }
     // Only extend a known, uninterrupted turn. Usage alone never starts one.
-    (
-        if started > 0 {
-            started.max(progress)
-        } else {
-            0
-        },
-        None,
-    )
+    if started > 0 {
+        started.max(progress)
+    } else {
+        0
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -392,7 +362,7 @@ mod tests {
     }
 
     fn codex_open(data: &[u8], now: u64) -> bool {
-        active(marker_time(data, 0).0, now)
+        active(marker_time(data, 0), now)
     }
 
     const START: &[u8] = br#"{"timestamp":"2026-12-17T08:11:51.493Z","ordinal":1,"type":"event_msg","payload":{"type":"task_started","turn_id":"test-turn"}}"#;
@@ -424,7 +394,14 @@ mod tests {
     fn codex_completion_abort_and_error_clear_only_that_rollout() {
         let now =
             crate::usage_parser::timestamp(&serde_json::json!("2026-12-17T08:11:51Z")).unwrap();
-        for event in ["task_complete", "turn_aborted", "error", "task_failed"] {
+        for event in [
+            "task_complete",
+            "turn_completed",
+            "turn_aborted",
+            "error",
+            "task_failed",
+            "turn_failed",
+        ] {
             let end = format!(
                 r#"{{"timestamp":{now},"type":"event_msg","payload":{{"type":"{event}","turn_id":"test-turn"}}}}"#
             );
@@ -458,17 +435,13 @@ mod tests {
         );
         fs::write(&file, format!("{data}{end}\n")).unwrap();
         assert!(!probe.check_file(&file, stamp));
-        assert_eq!(probe.outcomes, ["taskDone"]);
         assert!(!probe.check_file(&file, stamp));
-        assert_eq!(probe.outcomes, ["taskDone"]);
         let mut restarted = Probe::default();
         assert!(!restarted.check_file(&file, stamp));
-        assert!(restarted.outcomes.is_empty());
         fs::write(&file, format!("{begin}\n")).unwrap();
         assert!(probe.check_file(&file, stamp));
         fs::write(&file, " ".repeat(4096)).unwrap();
         assert!(!probe.check_file(&file, stamp));
-        assert_eq!(probe.outcomes, ["taskDone"]);
         fs::write(&file, format!("{begin}\n")).unwrap();
         assert!(probe.check_file(&file, stamp));
         fs::write(
@@ -480,7 +453,6 @@ mod tests {
         )
         .unwrap();
         assert!(!probe.check_file(&file, stamp));
-        assert_eq!(probe.outcomes, ["taskDone", "taskFail"]);
         fs::remove_file(file).unwrap();
     }
 

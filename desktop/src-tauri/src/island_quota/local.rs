@@ -16,6 +16,8 @@ pub struct Agent {
     pub(super) region: Option<&'static str>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(super) windows: Vec<Window>,
+    #[serde(rename = "creditUsage", skip_serializing_if = "Option::is_none")]
+    pub(super) credit_usage: Option<super::CreditUsage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) issue: Option<super::mcode::Issue>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -33,6 +35,7 @@ impl Agent {
             expires_at: None,
             region: None,
             windows: vec![],
+            credit_usage: None,
             issue: None,
             cached: false,
             checked: None,

@@ -65,7 +65,7 @@ function tooltipPosition(index: number, count: number) {
   const distance = left ? count - index - 1 : index
   const inset = `calc(${(distance + .5) * 100 / count}% + min(22px, ${50 / count}%))`
   const available = `calc(100% - ${inset} + ${left ? 56 : 12}px)`
-  return { [left ? 'right' : 'left']: inset, width: `clamp(238px, ${available}, 354px)` }
+  return { [left ? 'right' : 'left']: inset, width: `clamp(238px, ${available}, 438px)` }
 }
 
 function scaleTop(max: number, money: boolean) {
@@ -177,7 +177,9 @@ export default function OverviewTrend({ breakdown, logs: sourceLogs, range: { st
                 <span>{t('dashboard.share')}</span>
               </div>
               {detail.rows.map(row => <div key={row.id} className="trend-row">
-                <span><i style={{ background: seriesColor(row.index) }} />{breakdown.label(row.id)}</span>
+                <span><i style={{ background: seriesColor(row.index) }} />{breakdown.models.get(row.id)!.model}
+                  <small>{breakdown.detail(row.id, true)}</small>
+                </span>
                 {metric !== 'calls' && <span>{row.calls.toLocaleString()}</span>}
                 <b>{row.value == null ? '—' : money ? compact.format(row.value) : row.value.toLocaleString()}</b>
                 <span>{percent(row.share)}</span>
@@ -193,7 +195,7 @@ export default function OverviewTrend({ breakdown, logs: sourceLogs, range: { st
       </div>
       {legend.length > 0 && <div className="trend-legend">
         {legend.map(row => <span key={row.id} title={breakdown.label(row.id)}>
-          <i style={{ background: seriesColor(modelOrder.get(row.id) ?? 5) }} />{breakdown.label(row.id)}
+          <i style={{ background: seriesColor(modelOrder.get(row.id) ?? 5) }} />{breakdown.caption(row.id)}
         </span>)}
       </div>}
     </>}

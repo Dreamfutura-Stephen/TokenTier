@@ -1,3 +1,4 @@
+import { mPlanTitle, quotaCycle, type QuotaCycle } from './subscriptionRules.ts'
 import { accountLabel } from './localChannels.ts'
 import { resolveBilling } from './billing.ts'
 import type { Account, BillingConfig } from './billingTypes'
@@ -8,7 +9,7 @@ import { officialRelay, relayPlatforms } from './relayPlatforms.ts'
 import type { RequestLog } from './usageMetrics'
 
 export type UsageKind = 'subscription' | 'official' | 'relay' | 'api' | 'trial' | 'local' | 'unknown'
-export type UsagePlan = { id: string; kind: UsageKind; name: string }
+export type UsagePlan = { id: string; kind: UsageKind; name: string; inferred?: boolean; cycle?: QuotaCycle }
 
 const key = (name: string) => name.toLowerCase().replace(/[\s_-]/g, '')
 const vendors = new Map(PROVIDERS.flatMap(p => [[p.id, p.name], [p.name.toLowerCase(), p.name]] as const))
@@ -62,7 +63,8 @@ export function createUsagePlanResolver(config: BillingConfig, zh = false): (log
     // Collector provenance alone never identifies a relay. In particular, CC
     // Switch's provider_type can be just the compatible API protocol.
     const origin = account && originsByAccount.get(account.id)
-    let kind: UsageKind = mode
+    const inferred = mode === 'unknown' && !conflict && !relay && log.inferredPlan
+    let kind: UsageKind = inferred ? 'subscription' : mode
     if (!conflict && (mode === 'api' || mode === 'unknown')) {
       if (origin) kind = origin
       else if (relay) kind = 'relay'
@@ -70,19 +72,23 @@ export function createUsagePlanResolver(config: BillingConfig, zh = false): (log
     }
 
     const order = account && linkedOrder(orders.get(account.id), log.timestampSecs)
-    const tier = kind === 'subscription' ? label(log.planLabel) || label(account?.plan) : ''
+    const rawTier = kind === 'subscription' ? label(inferred || log.planLabel) || label(account?.plan) : ''
+    const monthly = account?.currency === 'USD' && Number(account.monthly)
+    const tier = /^chatgpt pro$/i.test(rawTier) && monthly && [100, 200, 500].includes(monthly)
+      ? 'ChatGPT Pro ' + monthly : rawTier && (mPlanTitle(rawTier) ?? rawTier)
+    const cycle = tier && quotaCycle(tier, log.model)
     const name = label(account?.name)
     const orderId = label(order?.orderId, true)
     const reference = orderId ? '#' + orderId : order?.date
     const fallback = relay || vendor || raw || (kind === 'subscription' ? label(log.agentName) : '')
-    const title = [tier, name !== tier && name].filter(Boolean).join(' · ') || fallback
+    const title = [tier, name !== tier && name !== rawTier && name].filter(Boolean).join(' · ') || fallback
     // Keep anonymous route fingerprints internal. A bound account spans all
     // agents and import sources that use it, even after an API client changes.
     const id = account?.id ?? log.billingAccountId
     const number = !id && kind === 'subscription' ? log.subscriptionNumber : undefined
-    const owner = number !== undefined ? ['subscription', log.agentType, number] : id ? ['account', id] : log.routeAccount ? ['route', log.routeAccount]
+    const owner = inferred ? ['inferred', log.agentType] : number !== undefined ? ['subscription', log.agentType, number] : id ? ['account', id] : log.routeAccount ? ['route', log.routeAccount]
       : log.channelId != null ? ['channel', log.channelId] : ['provider', fallback.toLowerCase()]
     const display = accountLabel(title, log.subscriptionMultiple || number === null ? number : undefined, zh)
-    return { kind, id: JSON.stringify([kind, owner, tier, order?.id]), name: [display, reference].filter(Boolean).join(' · ') }
+    return { kind, ...(inferred && { inferred: true }), ...(cycle && { cycle }), id: JSON.stringify([kind, owner, tier, order?.id]), name: [display, reference].filter(Boolean).join(' · ') }
   }
 }

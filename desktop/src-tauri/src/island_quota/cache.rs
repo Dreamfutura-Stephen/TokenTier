@@ -1,6 +1,10 @@
 //! Last successful measurements, shared by the desktop, tray and island.
 //! No raw client data, login identifiers, credentials or installation lists.
-use super::{accounts::Book, mcode::Issue, CreditUsage, Quota, Window};
+use super::{
+    accounts::{Account, Book},
+    mcode::Issue,
+    CreditUsage, Quota, Window,
+};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::Path, sync::Mutex};
 
@@ -117,7 +121,7 @@ impl Cache {
                     checked: q.checked,
                     plan: agent.and_then(|a| a.plan.clone()),
                     region: agent.and_then(|a| a.region.map(str::to_owned)),
-                    credit_usage: None,
+                    credit_usage: agent.and_then(|a| a.credit_usage),
                     windows: agent.map(|a| a.windows.clone()).unwrap_or_default(),
                 };
                 self.books
@@ -162,6 +166,9 @@ impl Cache {
                     Some("en") => Some("en"),
                     _ => None,
                 };
+                if let Some(usage) = &mut agent.credit_usage {
+                    usage.checked_at = Some(q.checked);
+                }
                 agent.cached = true;
                 agent.checked = Some(last.checked);
                 agent.windows.clone_from(&last.windows);
@@ -171,7 +178,7 @@ impl Cache {
             .sort_by(|a, b| (&a.id, a.start).cmp(&(&b.id, b.start)));
     }
 
-    fn apply(path: &Path, q: &mut Quota, now: u64) {
+    fn apply(path: &Path, q: &mut Quota, now: u64, prior: &[Account]) {
         let previous = fs::metadata(path)
             .ok()
             .filter(|m| m.is_file() && m.len() < 4 * 1024 * 1024)
@@ -183,6 +190,11 @@ impl Cache {
         let save =
             q.checked > 0 || (q.codex_checked.is_some() && q.identities.contains_key("codex"));
         cache.merge(q, now);
+        for account in &mut q.accounts {
+            if let Some(book) = cache.books.get_mut(account.id) {
+                book.update_credits(account, prior, now);
+            }
+        }
         if !save {
             return;
         }
@@ -200,13 +212,14 @@ impl Cache {
     }
 }
 
-pub(super) fn reconcile(q: &mut Quota) {
+pub(super) fn reconcile(q: &mut Quota, prior: &[Account]) {
     let Ok(_lock) = LOCK.lock() else { return };
     if super::sources::quota_allowed() {
         Cache::apply(
             &crate::get_config_path().with_file_name("last-quota.json"),
             q,
             super::now(),
+            prior,
         );
     }
 }
@@ -460,14 +473,14 @@ mod tests {
         first
             .identities
             .extend([("codex", 1.into()), ("minimax", 9.into())]);
-        Cache::apply(&path, &mut first, 100);
+        Cache::apply(&path, &mut first, 100, &[]);
         let mut cold = Quota::default();
-        Cache::apply(&path, &mut cold, 200);
+        Cache::apply(&path, &mut cold, 200, &[]);
         let mut other = sample();
         other.checked = 200;
         other.identities.insert("codex", 2.into());
         assert!(super::super::preview_codex(&mut cold, &other));
-        Cache::apply(&path, &mut cold, 200);
+        Cache::apply(&path, &mut cold, 200, &[]);
         assert_eq!(cold.accounts.iter().find(|a| a.current).unwrap().number, 2);
         let key = cold
             .accounts
@@ -478,7 +491,7 @@ mod tests {
             .clone();
         assert!(cold.accounts.iter().any(|a| a.id == "minimax" && a.cached));
         other.identities.insert("minimax", 9.into());
-        Cache::apply(&path, &mut other, 200);
+        Cache::apply(&path, &mut other, 200, &[]);
         assert_eq!(other.accounts[1].key, key);
         assert_eq!(other.account_at("minimax", 150), Some(1));
         assert_eq!(other.account_at("codex", 150), None);
@@ -486,18 +499,18 @@ mod tests {
             checked: 220,
             ..Default::default()
         };
-        Cache::apply(&path, &mut offline, 220);
+        Cache::apply(&path, &mut offline, 220, &[]);
         let mut back = sample();
         back.checked = 300;
         back.identities.insert("codex", 2.into());
-        Cache::apply(&path, &mut back, 300);
+        Cache::apply(&path, &mut back, 300, &[]);
         assert_eq!(back.account_at("codex", 250), None);
         assert_eq!(back.accounts[1].key, key);
         let mut later = Quota {
             checked: 10000,
             ..Default::default()
         };
-        Cache::apply(&path, &mut later, 10000);
+        Cache::apply(&path, &mut later, 10000, &[]);
         assert!(later.accounts.iter().all(|a| a.windows.is_empty()));
         fs::remove_dir_all(dir).unwrap();
     }
@@ -507,18 +520,18 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("tt-quota-cache-{}", std::process::id()));
         let path = dir.join("test.json");
         let mut live = sample();
-        Cache::apply(&path, &mut live, 100);
+        Cache::apply(&path, &mut live, 100, &[]);
         assert!(!live.cached);
         let raw = fs::read_to_string(&path).unwrap();
         assert!(!raw.contains("private") && !raw.contains("cursor"));
         // Simulate an offline upgrade from the older unnumbered Codex label.
         fs::write(&path, raw.replace("ChatGPT Pro 200", "ChatGPT Pro")).unwrap();
         let mut cold = Quota::default();
-        Cache::apply(&path, &mut cold, 400);
+        Cache::apply(&path, &mut cold, 400, &[]);
         assert!(cold.cached);
         assert_eq!(cold.checked, 0);
         assert_eq!(cold.codex_checked, Some(100));
-        assert_eq!(cold.plan, Some("ChatGPT Pro 200"));
+        assert_eq!(cold.plan, Some("ChatGPT Pro"));
         assert_eq!(cold.windows[0].remaining, 0);
         let agents = cold.installed.unwrap();
         assert_eq!(agents.len(), 2);
@@ -531,7 +544,7 @@ mod tests {
             installed: Some(vec![mini]),
             ..Default::default()
         };
-        Cache::apply(&path, &mut failed, 800);
+        Cache::apply(&path, &mut failed, 800, &[]);
         let mini = &failed.installed.unwrap()[0];
         assert!(mini.cached);
         assert_eq!(mini.checked, Some(100));
@@ -542,7 +555,7 @@ mod tests {
             checked: 9000,
             ..Default::default()
         };
-        Cache::apply(&path, &mut expired, 9000);
+        Cache::apply(&path, &mut expired, 9000, &[]);
         assert!(expired.windows.is_empty() && expired.installed.unwrap().is_empty());
         assert!(!path.exists());
         fs::remove_dir_all(dir).unwrap();
@@ -612,5 +625,142 @@ mod tests {
             200,
         );
         assert!(cache.codex.is_none());
+    }
+
+    #[test]
+    fn a_partial_minimax_refresh_keeps_the_old_window_time_separate() {
+        let mut cache = Cache::default();
+        let mut previous = sample();
+        previous.identities.insert("minimax", 42.into());
+        cache.merge(&mut previous, 100);
+        let mut next = sample();
+        next.checked = 260;
+        next.identities.insert("minimax", 42.into());
+        let mini = &mut next.installed.as_mut().unwrap()[0];
+        mini.windows.clear();
+        mini.credit_usage = CreditUsage::wallet(&json!(800));
+        cache.merge(&mut next, 260);
+        let row = &next.accounts[0];
+        assert_eq!(row.checked, 100);
+        assert!(row.cached);
+        assert_eq!(row.windows.len(), 2);
+        assert_eq!(
+            json!(row)["creditUsage"],
+            json!({"balance":800.0,"checkedAt":260})
+        );
+        assert!(!serde_json::to_string(&cache).unwrap().contains("balance"));
+    }
+
+    #[test]
+    fn wallets_are_live_only_and_deltas_require_consecutive_matching_logins() {
+        let compare_balances = |latest: &mut Quota, previous: &Quota| {
+            for row in &mut latest.accounts {
+                super::super::credits::update(
+                    &mut Vec::new(),
+                    row,
+                    &previous.accounts,
+                    latest.checked,
+                );
+            }
+        };
+
+        let mut cache = Cache::default();
+        let read = |cache: &mut Cache, id: u64, at, amount| {
+            let mut q = crate::island_quota::parse(
+                &json!({"rateLimits":{"planType":"pro",
+                    "credits":{"balance":"0","hasCredits":false,"unlimited":false},
+                    "individualLimit":{"used":"7","limit":"100","resetsAt":5000}
+                }}),
+                at,
+            );
+            q.identities.insert("codex", 42.into());
+            q.identities.insert("minimax", id.into());
+            let mut mini = Agent::new("minimax", "MiniMax Code");
+            mini.credit_usage = CreditUsage::wallet(&json!(amount));
+            q.installed = Some(vec![mini]);
+            cache.merge(&mut q, at);
+            q
+        };
+        let previous = read(&mut cache, 1, 100, 800);
+        let mut next = read(&mut cache, 1, 270, 780);
+        compare_balances(&mut next, &previous);
+        assert_eq!(
+            json!(next.accounts[0])["creditUsage"],
+            json!({"used":7.0,"limit":100.0,"balance":0.0,"resetsAt":5000})
+        );
+        assert_eq!(
+            json!(next.accounts[1])["creditUsage"],
+            json!({"balance":780.0,"balanceChange":-20.0,"changedAt":270, "week":{"estimated":true,"daily":[0.,0.,0.,0.,0.,0.,20.]}})
+        );
+        let mut stale = read(&mut cache, 1, 571, 760);
+        compare_balances(&mut stale, &next);
+        assert_eq!(
+            json!(stale.accounts[1])["creditUsage"],
+            json!({"balance":760.0})
+        );
+        let mut switched = read(&mut cache, 2, 580, 35);
+        compare_balances(&mut switched, &stale);
+        assert!(json!(switched.accounts[1]).get("creditUsage").is_none());
+        assert_eq!(
+            json!(switched.accounts[2])["creditUsage"],
+            json!({"balance":35.0})
+        );
+        let disk = serde_json::to_string(&cache).unwrap();
+        assert!(!disk.contains("balance"));
+        let mut restored: Cache = serde_json::from_str(&disk).unwrap();
+        let mut cold = Quota::default();
+        restored.merge(&mut cold, 600);
+        assert_eq!(
+            json!(cold.accounts[0])["creditUsage"],
+            json!({"used":7.0,"limit":100.0,"resetsAt":5000})
+        );
+        assert!(json!(cold.accounts[2]).get("creditUsage").is_none());
+    }
+    #[test]
+    fn credit_history_is_local_per_login_and_reopens_without_a_wallet() {
+        let dir = std::env::temp_dir().join(format!("tt-credit-week-{}", std::process::id()));
+        let path = dir.join("cache.json");
+        let read = |at, id: u64, amount, previous: &Quota| {
+            let mut q = Quota {
+                checked: at,
+                ..Default::default()
+            };
+            q.identities.insert("minimax", id.into());
+            let mut agent = Agent::new("minimax", "MiniMax Code");
+            agent.credit_usage = CreditUsage::wallet(&json!(amount));
+            q.installed = Some(vec![agent]);
+            Cache::apply(&path, &mut q, at, &previous.accounts);
+            q
+        };
+        let week =
+            |q: &Quota, index: usize| json!(q.accounts)[index]["creditUsage"]["week"].clone();
+        let empty = Quota::default();
+        let start = read(100, 1, 800, &empty);
+        let topped = read(200, 1, 900, &start);
+        assert!(week(&topped, 0).is_null());
+        let spent = read(300, 1, 880, &topped);
+        let expected = json!({"estimated":true, "daily":[0.,0.,0.,0.,0.,0.,20.]});
+        assert_eq!(week(&spent, 0), expected);
+        let duplicate = read(300, 1, 880, &topped);
+        assert_eq!(week(&duplicate, 0), expected);
+        let second = read(400, 2, 10, &spent);
+        assert!(week(&second, 1).is_null());
+        let zero = read(500, 2, 0, &second);
+        assert_eq!(week(&zero, 1)["daily"][6], 10.);
+        assert_eq!(week(&zero, 0), expected);
+        let cold = read(600, 1, 500, &empty);
+        assert_eq!(week(&cold, 0), expected);
+        let mut offline = Quota::default();
+        Cache::apply(&path, &mut offline, 300 + 86400, &[]);
+        assert_eq!(week(&offline, 0)["daily"][5], 20.);
+        assert!(json!(offline.accounts[0])["creditUsage"]
+            .get("balance")
+            .is_none());
+        let later = read(300 + 7 * 86400, 1, 0, &cold);
+        assert!(week(&later, 0).is_null());
+        assert_eq!(week(&later, 1)["daily"][0], 10.);
+        let disk = std::fs::read_to_string(&path).unwrap();
+        assert!(!disk.contains("balance") && !disk.contains("880.0"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

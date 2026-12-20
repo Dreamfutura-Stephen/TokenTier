@@ -104,7 +104,7 @@ struct QuotaPlan: Identifiable {
     var maskedName: String?
     var accountNumber: Int?
     var windows: [SubscriptionQuota.Window] = []
-    var usedCredits: Double?
+    var credits: SubscriptionCredits?
     var checked: Date?
     var cached = false
     var balance: IslandBalance?
@@ -112,8 +112,8 @@ struct QuotaPlan: Identifiable {
     var apiTarget: String?
     var guide: DeviceQuota.Tool?
     var callers: [QuotaCaller] = []
-    var hasRemaining: Bool { !windows.isEmpty || balance?.remaining != nil }
-    var hasReading: Bool { hasRemaining || usedCredits != nil || balance?.usedCredits != nil }
+    var hasRemaining: Bool { !windows.isEmpty || balance?.remaining != nil || credits?.balance != nil }
+    var hasReading: Bool { hasRemaining || credits != nil || balance?.usedCredits != nil }
 
     func displayTitle(_ strings: IslandStrings) -> String {
         strings.accountTitle(title, number: accountNumber, mask: maskedName)
@@ -173,7 +173,28 @@ struct QuotaSelection {
     // Only fall back to a setup hint when no plan has a readable quota.
     var compactPlans: [QuotaPlan] {
         let readings = plans.filter(\.hasRemaining)
-        return readings.isEmpty ? Array(plans.filter { !$0.hasReading }.prefix(1)) : readings
+        let visible = readings.isEmpty ? Array(plans.filter { !$0.hasReading }.prefix(1)) : readings
+        return Self.labeledAccounts(visible)
+    }
+
+    // Only visible subscription logins need disambiguation. A guide or a
+    // historical card can disappear when switching to the compact island.
+    private static func labeledAccounts(_ visible: [QuotaPlan]) -> [QuotaPlan] {
+        let accounts = visible.filter { $0.accountNumber != nil || $0.maskedName != nil }
+        let byChannel = Dictionary(grouping: accounts, by: \.channel)
+        return visible.map { plan in
+            guard plan.accountNumber != nil || plan.maskedName != nil else { return plan }
+            var result = plan
+            let peers = byChannel[plan.channel] ?? []
+            if peers.count < 2 {
+                result.maskedName = nil
+                result.accountNumber = nil
+            } else if let mask = plan.maskedName,
+                      !peers.contains(where: { $0.id != plan.id && $0.maskedName == mask }) {
+                result.accountNumber = nil
+            }
+            return result
+        }
     }
 
     var guides: [DeviceQuota.Tool] = []
@@ -194,22 +215,21 @@ struct QuotaSelection {
                 let api = tool.sources.contains { $0.id.hasPrefix("local/") }
                 let ordered = tool.accounts.sorted { a, b in a.current == b.current ? a.number < b.number : a.current }
                 for account in ordered {
-                    if account.current ? api : account.plan.windows.isEmpty { continue }
+                    if account.current ? api : !account.plan.hasUsage { continue }
                     var entry = tool
                     entry.subscription = true
                     entry.plan = account.plan
                     let source = "subscription/\(tool.id)/\(account.number)"
                     if account.current { localSource[tool.id] = source }
-                    let number = account.multiple || ordered.count > 1 ? account.number : nil
-                    plans.append(QuotaPlan(id: source, title: entry.title, channel: channel, maskedName: account.maskedName, accountNumber: number,
-                                           windows: entry.plan.windows, usedCredits: entry.plan.usedCredits, checked: entry.plan.checked, cached: entry.plan.cached,
+                    plans.append(QuotaPlan(id: source, title: entry.title, channel: channel, maskedName: account.maskedName, accountNumber: account.number,
+                                           windows: entry.plan.windows, credits: entry.plan.credits, checked: entry.plan.checked, cached: entry.plan.cached,
                                            guide: entry.plan.hasUsage ? nil : entry))
                 }
             } else if tool.hasSubscription {
                 let source = "subscription/" + tool.id
                 localSource[tool.id] = source
                 plans.append(QuotaPlan(id: source, title: tool.title, channel: channel, windows: tool.plan.windows,
-                                       usedCredits: tool.plan.usedCredits,
+                                       credits: tool.plan.credits,
                                        checked: tool.plan.checked, cached: tool.plan.cached,
                                        guide: tool.plan.hasUsage ? nil : tool))
             } else if tool.sources.isEmpty {
@@ -227,12 +247,7 @@ struct QuotaSelection {
         for (i, balance) in balances.enumerated() {
             plans.append(QuotaPlan(id: "balance/\(i)", title: balance.name, channel: balance.name, checked: balance.checked, cached: balance.checked != nil, balance: balance))
         }
-        for i in plans.indices {
-            guard let mask = plans[i].maskedName else { continue }
-            let channel = plans[i].channel
-            let collision = plans.indices.contains { $0 != i && plans[$0].channel == channel && plans[$0].maskedName == mask }
-            if !collision { plans[i].accountNumber = nil }
-        }
+        plans = Self.labeledAccounts(plans)
         // Only an active local task can promote an unconfigured API in the expanded list.
         let activeLocal = Set(activity.local.compactMap { localSource[$0] })
         func priority(_ plan: QuotaPlan) -> Int {

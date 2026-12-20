@@ -60,8 +60,8 @@ const originalAgents = originalCatalog
 export const directory = [...originalAgents, ...readOnlyAgents, ...otherAgents]
 export type DirectoryAgent = typeof directory[number]
 
-export function installedAgents(installed: Record<string, boolean>, hidden: Set<string>) {
-  return directory.filter(agent => installed[agent.key] === true && !hidden.has(agent.key))
+export function installedAgents(installed: Record<string, boolean>) {
+  return directory.filter(agent => installed[agent.key] === true)
 }
 
 const normalize = (text: string) => text.toLowerCase().replace(/[\s_-]/g, '')
@@ -74,19 +74,4 @@ export function searchAgents(agents: DirectoryAgent[], search: string, describe?
       : [agent.vendor, agent.kind, 'alias' in agent ? agent.alias : '']
     return [agent.name, agent.key, ...terms].some(value => normalize(value).includes(query))
   })
-}
-
-export const hiddenAgentsKey = 'tokentier_hidden_agents'
-
-export function loadHiddenAgents(storage: Pick<Storage, 'getItem'> = localStorage): Set<string> {
-  try {
-    const value = storage.getItem(hiddenAgentsKey)
-    const ids = JSON.parse(value ?? storage.getItem('tokentier_agent_card_selection') ?? 'null')
-    if (Array.isArray(ids)) {
-      // Legacy settings stored the enabled gateway cards, before other tools had switches.
-      if (value === null) return new Set(originalAgents.map(agent => agent.key).filter(key => !ids.includes(key)))
-      return new Set(ids.filter(id => typeof id === 'string'))
-    }
-  } catch { /* An invalid preference must not suppress real installations. */ }
-  return new Set()
 }

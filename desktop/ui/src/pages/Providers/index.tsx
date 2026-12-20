@@ -1,6 +1,6 @@
 import CreditUsageDetails from '../../components/CreditUsageDetails'
 import { accountLabel } from '../../lib/localChannels'
-import { relayLabel, unlimitedLabel } from '../../lib/relayPlatforms.ts'
+import { officialRelay, relayLabel, unlimitedLabel, type RelayPlatform } from '../../lib/relayPlatforms.ts'
 import { useMemo, useState, type ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import BillingEditor from '../../components/BillingEditor'
@@ -19,10 +19,12 @@ import { useGatewayStore } from '../../stores/gatewayStore'
 import { useSources } from '../../stores/sourceStore'
 import { cycle, groupSubscriptions, quotaData } from '../Stats/quotaData'
 import RelayDialog from './RelayDialog'
-import Purchases from './Purchases'
+import Purchases, { PurchaseDialog } from './Purchases'
+import QuickBalance, { type Target } from './QuickBalance'
+import { receiptGroups, paidTotals, officialApi } from '../../lib/apiFunding'
 import './providers.css'
 
-type Edit = Pick<ComponentProps<typeof BillingEditor>, 'accountId' | 'provider'>
+type Edit = Pick<ComponentProps<typeof BillingEditor>, 'accountId' | 'provider' | 'chooseProvider' | 'startOnRelays'>
 const number = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 8 })
 const stamp = (time: number, locale: string) => new Date(time * 1000).toLocaleString(locale, {
   month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
@@ -39,7 +41,7 @@ function Prices({ rule }: { rule?: Rule }) {
     <summary>{rule.unit} {first.input} / {first.output}{rule.prices.length > 1 && ' +' + (rule.prices.length - 1)}</summary>
     {rule.prices.map(price => <div key={price.model}>
       <b>{price.model === '*' ? (zh ? '其他模型' : 'Fallback') : price.model}</b>
-      <span>{rule.unit} {price.input} / {price.output}</span>
+      <span>{rule.unit} / 1M Token · {price.input} / {price.output}</span>
       <span>{zh ? '缓存读 / 写' : 'Cache read / write'} · {price.read} / {price.write}</span>
       <span>{zh ? '折算单价' : 'Effective'} · {rule.currency} {effectiveUnitPrice(price.input, rule)} / {effectiveUnitPrice(price.output, rule)}</span>
       <span>{zh ? '折算缓存读 / 写' : 'Effective cache'} · {effectiveUnitPrice(price.read, rule)} / {effectiveUnitPrice(price.write, rule)}</span>
@@ -55,7 +57,7 @@ export default function Providers() {
   const allowed = useSources(s => !!s.data?.quota.enabled)
   const { ready, config, error, load } = useBillingStore()
   const channels = useGatewayStore(s => s.channels)
-  const [relay, setRelay] = useState<{ account?: Account }>()
+  const [relay, setRelay] = useState<{ account?: Account; platform: RelayPlatform | 'auto' }>()
   const [edit, setEdit] = useState<Edit>()
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState(false)
@@ -65,13 +67,39 @@ export default function Providers() {
   const [savedAt, setSavedAt] = useState(() => Date.now() / 1000)
   const now = Math.max(savedAt, usage.observedAt, usage.receivedAt ?? 0)
   const subscriptions = groupSubscriptions(quotaData(snapshot, {}, now, channels, config, new Map()).rows)
-  const periods = [...new Set(subscriptions.flat().map(w => w.minutes))].sort((a,b) => (a ?? 0) - (b ?? 0))
+  const periods = [...new Set(subscriptions.flat().filter(w => w.minutes || !w.creditUsage || w.current != null).map(w => w.minutes))].sort((a,b) => (a ?? 0) - (b ?? 0))
   const deductions = useMemo(() => apiDeductions(usage.logs, config, Math.floor(now)), [usage.logs, config, now])
   const apis = quotaRows(undefined, channels, [], config, now, deductions).filter(r => r.mode === 'api')
   const unit = (code?: string) => code === 'tokens' ? 'Token' : code === 'credits' ? t('channelCard.creditUnit')
     : code === 'requests' ? t('channelCard.requestUnit') : code === 'percent' ? '%' : code === 'balance' ? '' : code
   const detected = unlinkedApis(snapshot, config, now)
   const providerName = (id: string) => PROVIDERS.find(p => p.id === id.toLowerCase())?.name ?? id
+
+  const [ledger, setLedger] = useState<{ provider?: string }>()
+  const [quick, setQuick] = useState<Target | 'aliyun'>()
+  const [receipt, setReceipt] = useState<{ edit: 'add' | 'import' | 'fetch'; provider?: string }>()
+  const receipts = config.purchases ?? []
+  const groups = receiptGroups(receipts, config.accounts)
+  const byName = (name: string) => groups.get(name.trim().toLowerCase()) ?? []
+  const known = new Set(apis.map(row => (config.accounts.find(a => a.id === row.accountId)?.name ?? row.name).trim().toLowerCase()))
+  const other = [...groups.keys()].filter(key => !known.has(key))
+  function quickTarget(row: typeof apis[number]): Target | undefined {
+    const account = config.accounts.find(a => a.id === row.accountId)
+    const url = account?.apiUrl ?? cleanApiAddress(row.channel?.baseUrl)
+    if (account?.relay || account?.relayPlatform || (account && officialRelay(url ?? ''))) return
+    return {
+      api: isTauri && officialApi(url) || undefined, name: account?.name ?? row.name, url,
+      accountId: account?.id, channelId: row.channel?.id, current: row.quota?.remaining,
+    }
+  }
+  const targets = apis.map(quickTarget)
+  function paid(name: string) {
+    const rows = byName(name)
+    return <button className="pv-link pv-paid" onClick={() => rows.length ? setLedger({ provider: name }) : setReceipt({ edit: 'add', provider: name })}>
+      {rows.length ? paidTotals(rows).join(' / ') : zh ? '+ 记一笔' : '+ Add payment'}
+      {!!rows.length && <small>{rows.length} {zh ? '笔' : 'payments'} ›</small>}
+    </button>
+  }
 
   async function refresh() {
     setRefreshing(true)
@@ -91,9 +119,6 @@ export default function Providers() {
   return <div className="providers-page">
     <div className="pv-heading">
       <h1>{t('nav.providers')}</h1>
-      <button className="pv-button primary" onClick={() => setEdit({ provider: {} })}>
-        <span className="material-symbols-outlined" aria-hidden="true">add</span>{zh ? '添加 API 供应商' : 'Add API provider'}
-      </button>
     </div>
     <section>
       <div className="pv-heading">
@@ -138,26 +163,40 @@ export default function Providers() {
         })}</tbody></table></div>}
     </section>
     <section>
-      <div className="pv-heading"><h2>{zh ? 'API 额度与费率' : 'API quotas and rates'}</h2>
-        {isTauri && <button className="pv-link" onClick={() => setRelay({})}>
-          <span className="material-symbols-outlined" aria-hidden="true">sync</span>{zh ? '查询中转站额度' : 'Check relay quota'}
-        </button>}
+      <div className="pv-heading">
+        <h2>{zh ? 'API 充值' : 'API funding'}</h2>
+        <div className="pv-heading">
+          <button className="pv-button" onClick={() => setReceipt({ edit: 'import' })}>{zh ? '导入账单' : 'Import CSV'}</button>
+          <button className="pv-button primary" onClick={() => { setLedger(undefined); setEdit({ chooseProvider: true, provider: {} }) }}>
+            <span className="material-symbols-outlined" aria-hidden="true">add</span>{zh ? '添加 API 供应商' : 'Add API provider'}
+          </button>
+        </div>
       </div>
-      <p>{zh ? '中转站显示最近一次查询结果，手动额度按关联调用估算。单价按每百万 Token 展示，展开查看缓存与折算单价。' : 'Relay balances show the last check. Manual balances use linked calls. Expand for cache and effective prices per 1M tokens.'}</p>
+      <div className="pv-switch">
+        <button aria-pressed={!ledger} onClick={() => setLedger(undefined)}>{zh ? '余额与费率' : 'Balances and rates'}</button>
+        <button aria-pressed={!!ledger} onClick={() => setLedger({})}>{zh ? '充值账单' : 'Payments'} · {receipts.length}</button>
+      </div>
+      {ledger ? <Purchases key={ledger.provider ?? ''} provider={ledger.provider}
+        rows={ledger.provider ? byName(ledger.provider) : receipts} clear={() => setLedger({})}/> : <>
       {deductions.size > 0 && usage.warnings.length > 0 && <p role="alert">{zh ? '部分调用记录未能读取，余额估算可能不完整。' : 'Missing usage records may affect balance estimates.'}</p>}
-      {!apis.length && !detected.length ? <div className="pv-empty">{zh ? '还没有 API 供应商，可手动填写地址、额度和单价。' : 'Add an API provider to record its address, quota and rates.'}</div>
+      {!apis.length && !detected.length && !other.length ? <div className="pv-empty">{zh ? '还没有 API 供应商，可手动填写地址、额度和单价。' : 'Add an API provider to record its address, quota and rates.'}</div>
         : <div className="pv-table"><table><thead><tr>
-          {(zh ? ['供应商 / API 地址', '剩余 / 总额度', '倍率', '单价 · 输入 / 输出', '操作'] : ['Provider / API URL', 'Left / total', 'Multiplier', 'Input / output', 'Action']).map(label => <th key={label}>{label}</th>)}
+          {(zh ? ['供应商 / API 地址', '剩余 / 总额度', '累计实付', '费率 · 输入 / 输出', '操作'] : ['Provider / API URL', 'Left / total', 'Total paid', 'Input / output', 'Action']).map(label => <th key={label}>{label}</th>)}
         </tr></thead><tbody>
-          {apis.map(row => {
+          {apis.map((row, index) => {
             const account = config.accounts.find(a => a.id === row.accountId)
             const url = account?.apiUrl ?? cleanApiAddress(row.channel?.baseUrl)
+            const target = targets[index]
+            const official = target?.api
+            const platform = account?.relay?.platform ?? account?.relayPlatform ?? officialRelay(url ?? '')
+            const aliyun = !platform && /^https:\/\/dashscope\.aliyuncs\.com(\/|$)/.test(url ?? '')
+            const name = account?.name ?? row.name
             const rule = account && effectiveRule(account, now)
             const deduction = account && deductions.get(account.id)
             const quota = row.quota
             const code = row.manualUnit ?? (quota?.unit === 'balance' ? row.channel?.currency : quota?.unit)
             return <tr key={row.id}>
-              <th scope="row">{account?.name ?? row.name}{url && <small>{url}</small>}
+              <th scope="row">{name}{url && <small>{url}</small>}
                 {allowed && row.relay && <small>{relayLabel(row.relay, zh)} · {stamp(row.relay.checked, i18n.language)}</small>}
                 {account && !deduction?.counted && !row.channel && !config.assignments.some(a => a.accountId === account.id) &&
                   <small>{zh ? '未关联本机用量' : 'No usage linked'}</small>}</th>
@@ -172,11 +211,24 @@ export default function Providers() {
                     : row.creditUsage ? (zh ? '未计价 ' : 'Unpriced ') + deduction.skipped
                     : (zh ? '已扣 ' : 'Used ') + number(deduction.spent) + (deduction.skipped ? (zh ? ' · 未计价 ' : ' · Unpriced ') + deduction.skipped : '')}
                 </small>}</td>
-              <td>{rule && rule.kind !== 'debit' ? (rule.multiplier ?? '1') + '×' : '—'}</td>
-              <td><Prices rule={rule}/></td>
-              <td>{isTauri && account && <button className="pv-link" onClick={() => setRelay({ account })}>{zh ? '查询额度' : 'Check quota'}</button>}
+              <td>{paid(name)}</td>
+              <td><Prices rule={rule}/>{rule && rule.kind !== 'debit' && <small>{zh ? '倍率' : 'Multiplier'} {rule.multiplier ?? '1'}×</small>}</td>
+              <td>{target && <button className="pv-link" onClick={() => setQuick(target)}>
+                  {official ? (zh ? '查余额' : 'Check balance') : (zh ? '填额度' : 'Set quota')}
+                </button>}
+                {isTauri && aliyun && <button className="pv-link" onClick={() => setQuick('aliyun')}>{zh ? '查云账户' : 'Cloud balance'}</button>}
+                {account && platform && <button className="pv-link" onClick={() => setRelay({ account, platform })}>{zh ? '更新额度' : 'Update quota'}</button>}
                 <button className="pv-link" onClick={() => setEdit({ accountId: account?.id,
-                provider: { name: row.name, url, channelId: row.channel?.id } })}>{zh ? '编辑' : 'Edit'}</button></td>
+                provider: { name, url, channelId: row.channel?.id } })}>{zh ? '编辑' : 'Edit'}</button></td>
+            </tr>
+          })}
+          {other.map(key => {
+            const name = config.accounts.find(a => a.name.toLowerCase() === key)?.name ?? groups.get(key)![0].provider
+            return <tr key={'receipt-' + key}>
+              <th scope="row">{name}<small>{zh ? '来自账单' : 'From receipts'}</small></th>
+              <td>—</td><td>{paid(name)}</td><td>—</td>
+              <td><button className="pv-link" onClick={() => setQuick({ name })}>{zh ? '填额度' : 'Set quota'}</button>
+                <button className="pv-link" onClick={() => setEdit({ provider: { name } })}>{zh ? '补充费率' : 'Add rates'}</button></td>
             </tr>
           })}
           {detected.map(ch => <tr key={ch.agentType + ch.provider}>
@@ -187,9 +239,19 @@ export default function Providers() {
             } })}>{zh ? '补充费率' : 'Add rates'}</button></td>
           </tr>)}
         </tbody></table></div>}
+      </>}
     </section>
-    <Purchases />
-    {relay && <RelayDialog account={relay.account} close={() => { setRelay(undefined); setSavedAt(Date.now() / 1000) }} />}
-    {edit && <BillingEditor {...edit} initialMode="api" onSaved={() => setSavedAt(Date.now() / 1000)} onClose={() => setEdit(undefined)} />}
+    {quick && <QuickBalance target={quick} zh={zh} close={() => setQuick(undefined)}
+      orders={() => { setQuick(undefined); setReceipt({ edit: 'fetch' }) }}
+      saved={() => { setQuick(undefined); setSavedAt(Date.now() / 1000) }}/>}
+    {receipt && <PurchaseDialog {...receipt} close={saved => {
+      setReceipt(undefined)
+      if (saved && receipt.edit !== 'add') setLedger({})
+    }}/>}
+    {relay && <RelayDialog {...relay} back={relay.account ? undefined : () => {
+      setRelay(undefined)
+      setEdit({ chooseProvider: true, startOnRelays: true, provider: {} })
+    }} close={() => { setRelay(undefined); setSavedAt(Date.now() / 1000) }} />}
+    {edit && <BillingEditor {...edit} onRelay={platform => { setEdit(undefined); setRelay({ platform }) }} initialMode="api" onSaved={() => setSavedAt(Date.now() / 1000)} onClose={() => setEdit(undefined)} />}
   </div>
 }

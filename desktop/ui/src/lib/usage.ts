@@ -67,6 +67,6 @@ export function useUsageLogs(revision = 0, quotaVisible = false) {
   }, [sourceRevision, revision, usageAllowed])
 
   const localChannels = quotaAllowed ? reading.data : undefined
-  const logs = useMemo(() => applyLocalConfig(data.logs, localChannels), [data.logs, localChannels])
+  const logs = useMemo(() => applyLocalConfig(data.logs, localChannels, reading.now), [data.logs, localChannels, reading.now])
   return { ...data, scanning: usageAllowed && data.scanning, usageAllowed, quotaAllowed, logs, localChannels, observedAt: reading.now, quotaFailed: reading.failed, refreshQuota }
 }

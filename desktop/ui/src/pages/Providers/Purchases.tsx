@@ -6,6 +6,7 @@ import { useSources } from '../../stores/sourceStore'
 import { useAppStore } from '../../stores/appStore'
 import { useBillingStore } from '../../stores/billingStore'
 import '../../components/BillingEditor.css'
+import { paidTotals } from '../../lib/apiFunding'
 import './purchases.css'
 
 type Edit = 'add' | 'import' | 'fetch' | Purchase
@@ -15,7 +16,7 @@ function localDate(date: Date) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
 }
 
-function PurchaseDialog({ edit, close }: { edit: Edit; close: () => void }) {
+export function PurchaseDialog({ edit, close, provider }: { edit: Edit; close: (saved?: boolean) => void; provider?: string }) {
   const { i18n, t } = useTranslation()
   const zh = i18n.language.startsWith('zh')
   const dialog = useRef<HTMLDialogElement>(null)
@@ -34,7 +35,7 @@ function PurchaseDialog({ edit, close }: { edit: Edit; close: () => void }) {
   const [selected, setSelected] = useState(new Set<string>())
   const [querying, setQuerying] = useState(false)
   const [message, setMessage] = useState('')
-  const pending = official ? batch.filter(row => allowed && selected.has(row.id)) : batch
+  const pending = batch.filter(row => (!official || allowed) && selected.has(row.id))
   const today = localDate(new Date())
   const [cycle, setCycle] = useState(today.slice(0, 7))
   const [product, setProduct] = useState('sfm')
@@ -69,7 +70,7 @@ function PurchaseDialog({ edit, close }: { edit: Edit; close: () => void }) {
       else setMessage(zh ? '请勾选要导入的 API 订单，已跳过重复记录。' : 'Select API orders to import. Duplicates are omitted.')
     } catch (e) {
       const code = e instanceof Error ? e.message : String(e)
-      if (code === 'missing_cli') setError(zh ? '未找到阿里云 CLI。请安装并配置默认账号，或改用 CSV 导入。' : 'Install and configure Alibaba Cloud CLI or use CSV import.')
+      if (code === 'missing_cli') setError(zh ? '当前无法获取百炼订单，可改用 CSV 导入。' : 'Order lookup unavailable. Import a CSV instead.')
       else if (code === 'permission_denied') setError(zh ? '数据源授权已变更，请检查额度授权。' : 'Check quota permissions in Data sources.')
       else if (code === 'timeout') setError(zh ? '查询超时，请重试。' : 'Query timed out. Try again.')
       else if (code === 'conflict') setError(zh ? '相同订单号的金额或日期不符，请核对本机记录。' : 'Order details conflict with local records.')
@@ -90,6 +91,7 @@ function PurchaseDialog({ edit, close }: { edit: Edit; close: () => void }) {
       const prior = useBillingStore.getState().config.purchases ?? []
       const added = mergePurchases(prior, rows).slice(prior.length)
       if (!added.length) setError(zh ? '所有记录均已存在。' : 'All purchases already exist.')
+      setSelected(new Set(added.map(row => row.id)))
       setFileName(file.name)
       setBatch(added)
     } catch (e) {
@@ -132,7 +134,7 @@ function PurchaseDialog({ edit, close }: { edit: Edit; close: () => void }) {
     setSaving(true)
     try {
       await save({ ...config, purchases })
-      close()
+      close(true)
     } catch {
       setSaving(false)
       setError(zh ? '无法保存，请重试。' : 'Could not save. Try again.')
@@ -160,26 +162,23 @@ function PurchaseDialog({ edit, close }: { edit: Edit; close: () => void }) {
           <button className="be-inline" type="button" disabled={saving || querying || !cycle || cycle > today.slice(0, 7)}
             onClick={() => void fetchOrders()}>{querying ? t('common.loading') : zh ? '查询订单' : 'Query orders'}</button>
           {message && <p role="status">{message}</p>}
-          {batch.map(row => <label className="be-check order-option" key={row.id}>
-            <input type="checkbox" checked={selected.has(row.id)} disabled={saving} onChange={e => {
-              const next = new Set(selected)
-              if (e.target.checked) next.add(row.id)
-              else next.delete(row.id)
-              setSelected(next)
-            }}/>
-            <span>{products.get(row.orderId)}<br/>{row.date} · {row.orderId}</span>
-            <b>{row.currency} {row.amount}</b>
-          </label>)}
         </> : importing ? <>
+          {!batch.length && <>
           <p>{zh ? '将官网购买记录整理为 UTF-8 CSV，每行一笔，订单号可留空。文件仅在本机读取。' : 'Use a UTF-8 CSV, one purchase per line. Order ID is optional. Files stay on this device.'}</p>
           <code>{zh ? '日期,供应商,金额,币种,订单号' : 'date,provider,amount,currency,orderId'}<br />2026-01-15,OpenAI,20.00,USD,INV-123</code>
+          <a className="pv-link" download="api-purchases.csv" href={'data:text/csv;charset=utf-8,' + encodeURIComponent('\uFEFF' + (zh ? '日期,供应商,金额,币种,订单号' : 'date,provider,amount,currency,orderId') + '\r\n')}>
+            {zh ? '下载 CSV 模板' : 'Download CSV template'}
+          </a>
+          </>}
           <input type="file" accept=".csv,text/csv" aria-label="CSV" disabled={saving}
             onClick={e => { e.currentTarget.value = '' }} onChange={e => void read(e.target.files?.[0])} />
           <p>{zh ? '按供应商和订单号去重。无订单号时，同日、同供应商、同币种和金额的记录仅保留一笔。' : 'Deduplicated by provider and order ID. Without an ID, entries matching provider, date, currency and amount count once.'}</p>
-          {batch.length > 0 && <strong className="break-all" role="status">{fileName} · {zh ? `将新增 ${batch.length} 笔购买记录` : `${batch.length} new purchases`}</strong>}
+          {batch.length > 0 && <strong className="break-all" role="status">{fileName} · {zh ? `去重后 ${batch.length} 笔` : `${batch.length} new purchases`}</strong>}
         </> : deleting ? <p>{current?.provider} · {current?.currency} {current?.amount} · {zh ? '确认删除这笔本机记录？' : 'Delete this local record?'}</p> : <>
           <div className="be-fields">
-            <label>{zh ? '供应商' : 'Provider'}<input name="provider" required maxLength={80} defaultValue={current?.provider} placeholder="OpenAI" /></label>
+            <label>{zh ? '供应商' : 'Provider'}<input name="provider" required maxLength={80} defaultValue={current?.provider ?? provider} list="receipt-providers" placeholder="OpenAI" />
+              <datalist id="receipt-providers">{accounts.filter(a => a.mode === 'api').map(a => <option key={a.id}>{a.name}</option>)}</datalist>
+            </label>
             <label>{zh ? '购买日期' : 'Date'}<input type="date" name="date" required defaultValue={current?.date ?? today} /></label>
           </div>
           <div className="be-fields">
@@ -208,36 +207,57 @@ function PurchaseDialog({ edit, close }: { edit: Edit; close: () => void }) {
             </>}
           </section>}
         </>}
+        {importing && (!official || allowed) && batch.length > 0 && <>
+          <strong>{zh ? '已选实付' : 'Selected'} · {paidTotals(pending).join(' / ') || '—'}</strong>
+          {batch.map(row => <label className="be-check order-option" key={row.id}>
+            <input type="checkbox" checked={selected.has(row.id)} disabled={saving} onChange={e => {
+              const next = new Set(selected)
+              if (e.target.checked) next.add(row.id)
+              else next.delete(row.id)
+              setSelected(next)
+            }}/>
+            <span>{products.get(row.orderId) ?? row.provider}<br/>{row.date} · {row.orderId}</span>
+            <b>{row.currency} {row.amount}</b>
+          </label>)}
+        </>}
         {error && <p role="alert">{error}</p>}
       </div>
       <footer>
         {current && !deleting && <button type="button" className="mr-auto" disabled={saving} onClick={() => { setDeleting(true); setError('') }}>{t('common.delete')}</button>}
-        <button type="button" disabled={saving} onClick={close}>{t('common.cancel')}</button>
+        <button type="button" disabled={saving} onClick={() => close()}>{t('common.cancel')}</button>
         {(!official || (allowed && batch.length > 0)) && <button type="submit" disabled={saving || (importing && !pending.length)} className="be-primary">
           {deleting ? t('common.delete') : importing ? (zh ? '确认导入' : 'Import') : t('common.save')}
-          {official && ' (' + pending.length + ')'}
+          {importing && ' (' + pending.length + ')'}
         </button>}
       </footer>
     </form>
   </dialog>
 }
 
-export default function Purchases() {
+export default function Purchases({ rows: receipts, provider, clear }: {
+  rows: Purchase[]; provider?: string; clear: () => void
+}) {
   const { i18n } = useTranslation()
   const zh = i18n.language.startsWith('zh')
-  const purchases = useBillingStore(s => s.config.purchases)
   const accounts = useBillingStore(s => s.config.accounts)
   const [edit, setEdit] = useState<Edit>()
   const [expanded, setExpanded] = useState(false)
-  const rows = [...(purchases ?? [])].sort((a, b) => b.date.localeCompare(a.date))
-  return <section className="purchase-history">
+  const [month, setMonth] = useState('')
+  const months = new Set(receipts.map(row => row.date.slice(0, 7)))
+  if (month) months.add(month)
+  const rows = receipts.filter(row => row.date.startsWith(month)).sort((a, b) => b.date.localeCompare(a.date))
+  return <div className="purchase-history">
     <div className="purchase-heading">
-      <h2>{zh ? '官网 API 购买记录' : 'Official API purchases'}</h2>
-      {isTauri && <button type="button" onClick={() => setEdit('fetch')}>{zh ? '获取订单' : 'Fetch orders'}</button>}
-      <button type="button" onClick={() => setEdit('import')}>{zh ? '导入 CSV' : 'Import CSV'}</button>
-      <button type="button" onClick={() => setEdit('add')}>{zh ? '添加记录' : 'Add purchase'}</button>
+      {provider && <button onClick={clear}>{provider} ×</button>}
+      <select aria-label={zh ? '月份' : 'Month'} value={month} onChange={e => setMonth(e.target.value)}>
+        <option value="">{zh ? '全部月份' : 'All months'}</option>
+        {[...months].sort().reverse().map(m => <option key={m}>{m}</option>)}
+      </select>
+      <strong>{rows.length} {zh ? '笔实付' : 'paid'} · {paidTotals(rows).join(' / ') || '—'}</strong>
+      {isTauri && !provider && <button type="button" onClick={() => setEdit('fetch')}>{zh ? '获取百炼订单' : 'Fetch Alibaba orders'}</button>}
+      <button type="button" onClick={() => setEdit('add')}>{zh ? '记一笔' : 'Add purchase'}</button>
     </div>
-    <p>{zh ? '支持获取阿里云百炼预付订单。其他供应商可导入账单或手动记录，购买金额与调用成本分开统计。' : 'Fetch Alibaba Cloud prepaid orders or import other provider invoices. Purchases are separate from usage costs.'}</p>
+    <p>{zh ? '实付金额按币种汇总，不增加余额或重复计入调用成本。编辑订单可关联账号和用量期间。' : 'Payments are separate from balances and usage costs. Edit to link an account and date range.'}</p>
     {!rows.length ? <div className="purchase-empty">{zh ? '暂无购买记录' : 'No purchases recorded'}</div> :
       <div className="purchase-list">
         <table>
@@ -252,6 +272,6 @@ export default function Purchases() {
           {expanded ? (zh ? '收起' : 'Collapse') : (zh ? `查看全部 ${rows.length} 笔` : `View all ${rows.length}`)}
         </button>}
       </div>}
-    {edit && <PurchaseDialog edit={edit} close={() => setEdit(undefined)} />}
-  </section>
+    {edit && <PurchaseDialog edit={edit} provider={provider} close={saved => { setEdit(undefined); if (saved) { setMonth(''); clear() } }} />}
+  </div>
 }

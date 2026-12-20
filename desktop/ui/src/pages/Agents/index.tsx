@@ -1,7 +1,7 @@
-import { useState, useRef, useEffect, useMemo } from 'react'
+import { Fragment, useState, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { quotaGuide, quotaPath, useAgentDetection } from '../../lib/detectedAgents'
-import { directory, installedAgents, loadHiddenAgents, searchAgents, type DirectoryAgent } from '../../lib/agentDirectory'
+import { installedAgents, searchAgents, type DirectoryAgent } from '../../lib/agentDirectory'
 import { AgentMark } from '../../components/AgentMark'
 import { useAppStore } from '../../stores/appStore'
 import { useUsageLogs } from '../../lib/usage'
@@ -11,49 +11,95 @@ import { SubscriptionQuota } from './AgentSources'
 import { agentSubscription } from './agentSubscription'
 import { agentActivity, familyId } from './agentActivity'
 import { sourceLabels } from '../Sources/labels'
+import { useBillingStore } from '../../stores/billingStore'
+import { ConnectionMap } from './ConnectionMap'
+import { agentRoutes, matches, type Selection } from './routes'
 import './agents.css'
 
 function Icon({ name }: { name: string }) {
   return <span className="material-symbols-outlined" aria-hidden="true">{name}</span>
 }
 
-function AgentDirectory({ agents, current, select }: {
-  agents: DirectoryAgent[]
-  current: string
-  select: (key: string) => void
-}) {
-  const { t } = useTranslation()
+function AgentBoard({ agents, usage }: { agents: DirectoryAgent[]; usage: ReturnType<typeof useUsageLogs> }) {
+  const { t, i18n } = useTranslation()
   const [search, setSearch] = useState('')
-  const matches = searchAgents(agents, search, key => t(key))
-  const first = matches[0]
-  const selected = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (!search) selected.current?.scrollIntoView({ block: 'nearest' })
-  }, [current, search])
-  return <aside className="agent-directory" aria-label={t('agents.selectAgent')}>
-    <label className="agent-search">
-      <Icon name="search" />
-      <input type="search" placeholder={t('agents.search')} aria-label={t('agents.search')}
-        value={search} onChange={event => setSearch(event.target.value)}
-        onKeyDown={event => {
-          if (event.key === 'Enter' && !event.nativeEvent.isComposing && first) {
-            select(first.key)
-          }
-        }} />
-    </label>
-    <div className="agent-list">
-      {first && <div>
-        <h2>{t('agents.installed')} <span>{matches.length}</span></h2>
-        {matches.map(item => <button key={item.key} type="button" className="agent-choice"
-          ref={item.key === current ? selected : null} aria-pressed={item.key === current} onClick={() => select(item.key)}>
-          <AgentMark id={item.key} />
-          <span>{item.name}</span>
-          {item.key === current && <Icon name="chevron_right" />}
-        </button>)}
-      </div>}
-      {!matches.length && <p role="status">{t('agents.noMatch')}</p>}
+  const [filter, setFilter] = useState<'all' | 'active' | 'none'>('all')
+  const [selected, select] = useState<Selection>()
+  const config = useBillingStore(s => s.config)
+  const { logs, localChannels, observedAt } = usage
+  const lang = i18n.language
+  const routes = useMemo(() => agentRoutes(agents, { logs, localChannels, observedAt }, config, lang.startsWith('zh')),
+    [agents, logs, localChannels, observedAt, config, lang])
+  const rows = useMemo(() => {
+    const now = new Date()
+    const byAgent = new Map<string, typeof logs>()
+    for (const log of logs) {
+      const key = log.agentType === 'gemini' ? 'gemini_cli' : log.agentType
+      if (!key) continue
+      const group = byAgent.get(key)
+      if (group) group.push(log)
+      else byAgent.set(key, [log])
+    }
+    return agents.map(agent => ({
+      agent,
+      shared: ['claudecode_desktop', 'codex_desktop'].includes(agent.key),
+      ...agentActivity(agent.key, byAgent.get(familyId(agent.key)) ?? [], now),
+    }))
+      .sort((a, b) => (b.latest?.timestampSecs ?? 0) - (a.latest?.timestampSecs ?? 0))
+  }, [agents, logs])
+  const chosen = selected && routes.some(r => matches(r, selected)) ? selected : undefined
+  const linked = chosen ? routes.filter(r => matches(r, chosen)) : routes
+  const found = searchAgents(agents, search, key => t(key))
+  const all = rows.filter(({ agent }) => found.includes(agent) && (!chosen || linked.some(r => r.agent === agent.key)))
+  const groups = { all, active: all.filter(r => r.calls && !r.shared), none: all.filter(r => !r.latest) }
+  const format = new Intl.NumberFormat(lang)
+  const date = new Intl.DateTimeFormat(lang, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return <>
+    <ConnectionMap routes={routes} agents={agents} selected={chosen} select={node => {
+      select(node)
+      setSearch('')
+      setFilter('all')
+    }}/>
+    {usage.warnings.includes('read_error') && <p role="alert">{t('usage.read_error')}</p>}
+    {usage.quotaFailed && <p role="alert">{t('agents.quotaReadFailed')}</p>}
+    <div className="agent-tools">
+      {(['all', 'active', 'none'] as const).map(key => <button key={key} aria-pressed={filter === key}
+        onClick={() => setFilter(key)}>{t('connections.' + key)} <span>{groups[key].length}</span></button>)}
+      <label className="agent-search">
+        <Icon name="search" />
+        <input type="search" placeholder={t('agents.search')} aria-label={t('agents.search')}
+          value={search} onChange={event => setSearch(event.target.value)} />
+      </label>
     </div>
-  </aside>
+    <div className="agent-board">
+      <div className="agent-row board-labels">
+        <span>{t('connections.agent')}</span><span>{t('connections.plan')}</span>
+        <span>{t('connections.via')}</span><span>{t('workbench.statTodayToken')}</span>
+        <span>{t('workbench.statTodayRequests')}</span><span>{t('connections.recent')}</span>
+      </div>
+      {groups[filter].map(({ agent, latest, tokens, calls, shared, sources }) => {
+        const paths = linked.filter(r => r.agent === agent.key)
+        return <details key={agent.key}>
+          <summary className="agent-row">
+            <span><AgentMark id={agent.key}/><span>{agent.name}{latest && shared && <small>{t('connections.shared')}</small>}</span></span>
+            <span className="agent-paths">
+              {paths.map(r => <Fragment key={JSON.stringify(r)}>
+                <span>{r.plan || t('connections.unknown')}</span>
+                <span>{r.via === 'direct' ? t('connections.direct') : r.via || t('connections.unknown')}</span>
+              </Fragment>)}
+              {!paths.length && <><span>—</span><span>—</span></>}
+            </span>
+            <span>{tokens == null ? '—' : format.format(tokens)}</span>
+            <span>{latest ? format.format(calls) : '—'}</span>
+            <span>{latest ? date.format(latest.timestampSecs * 1000) : t('connections.none')}</span>
+            <Icon name="chevron_right" />
+          </summary>
+          <AgentDetail engine={agent} usage={usage} activity={{ latest, tokens, calls, sources }} />
+        </details>
+      })}
+      {!groups[filter].length && <p role="status">{t('agents.noMatch')}</p>}
+    </div>
+  </>
 }
 
 function SourceLink() {
@@ -70,7 +116,7 @@ export default function Agents() {
   if (!data?.onboarded || !data.local.enabled) {
     const labels = sourceLabels(i18n.language)
     return <div className="agents-page">
-      <h1>{t('agents.title')}</h1>
+      <h1>{t('nav.agents')}</h1>
       <div className="agent-empty">
         <p role="status">{error ? labels.failed : !data ? t('common.loading') : labels.disabled}</p>
         <SourceLink />
@@ -83,25 +129,22 @@ export default function Agents() {
 function LocalAgents({ quotaEnabled }: { quotaEnabled: boolean }) {
   const { t } = useTranslation()
   const { installed, status, refresh } = useAgentDetection()
-  const [hidden] = useState(loadHiddenAgents)
-  const [selected, setSelected] = useState('')
   const [revision, setRevision] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
   const usage = useUsageLogs(revision, quotaEnabled)
   const setPage = useAppStore(s => s.setPage)
   const setSettingsSection = useAppStore(s => s.setSettingsSection)
-  const visible = installedAgents(installed, hidden)
-  const engine = visible.find(agent => agent.key === selected) ?? visible[0]
+  const visible = useMemo(() => installedAgents(installed), [installed])
   const emptyText = {
     loading: 'common.loading',
     unavailable: 'usage.desktop',
     error: 'agents.scanFailed',
-    ready: directory.some(agent => installed[agent.key]) ? 'agents.allHidden' : 'agents.noneInstalled',
+    ready: 'agents.noneInstalled',
   }[status]
 
   return <div className="agents-page">
     <header className="agent-header">
-      <h1>{t('agents.title')}</h1>
+      <h1>{t('nav.agents')}</h1>
       <div className="agent-actions">
         {status !== 'unavailable' && <button type="button" className="agent-button subtle"
           disabled={status === 'loading' || refreshing} onClick={() => {
@@ -117,19 +160,16 @@ function LocalAgents({ quotaEnabled }: { quotaEnabled: boolean }) {
         <button className="agent-button" type="button" onClick={() => {
           setSettingsSection('agents-config')
           setPage('settings')
-        }}><Icon name="tune" />{t('agents.manage')}</button>
+        }}><Icon name="devices" />{t('agents.localAgents')}</button>
       </div>
     </header>
-    {engine ? <div className="agent-layout">
-      <AgentDirectory current={engine.key} agents={visible} select={setSelected} />
-      <AgentDetail engine={engine} usage={usage} />
-    </div> : <div className="agent-empty" role={status === 'error' ? 'alert' : 'status'}>
+    {visible.length ? <AgentBoard agents={visible} usage={usage} /> : <div className="agent-empty" role={status === 'error' ? 'alert' : 'status'}>
       <p>{t(emptyText)}</p>
     </div>}
   </div>
 }
 
-function AgentDetail({ engine, usage }: { engine: DirectoryAgent; usage: ReturnType<typeof useUsageLogs> }) {
+function AgentDetail({ engine, usage, activity }: { activity: ReturnType<typeof agentActivity>; engine: DirectoryAgent; usage: ReturnType<typeof useUsageLogs> }) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language
   const labels = sourceLabels(locale)
@@ -141,7 +181,6 @@ function AgentDetail({ engine, usage }: { engine: DirectoryAgent; usage: ReturnT
   const channel = usage.localChannels?.channels.find(item => item.agentType === family)
   const apiAccount = family === 'codex' && usage.localChannels?.codexMode === 'api'
   const mode = apiAccount ? 'api' : channel?.planType
-  const activity = useMemo(() => agentActivity(engine.key, usage.logs, new Date()), [engine.key, usage.logs])
   const { latest, tokens, calls, sources } = activity
   const sourceNames = sources.map(id => id === 'cc_switch' ? 'CC Switch' : id === 'magpie' ? 'Magpie' : t('usage.local'))
 
@@ -160,8 +199,6 @@ function AgentDetail({ engine, usage }: { engine: DirectoryAgent; usage: ReturnT
     {subscription && <SubscriptionQuota subscription={subscription} />}
     {!subscription && latest && ['codex_desktop', 'claudecode_desktop'].includes(engine.key)
       && <p>{t('agents.sharedQuotaSource', { source: agentOf(latest) })}</p>}
-    {usage.warnings.includes('read_error') && <p role="alert">{t('usage.read_error')}</p>}
-    {usage.quotaFailed && <p role="alert">{t('agents.quotaReadFailed')}</p>}
     <dl className="agent-info">
       {!subscription && mode && mode !== 'unknown' && <div>
         <dt><Icon name="payments" />{t('fees.mode')}</dt>

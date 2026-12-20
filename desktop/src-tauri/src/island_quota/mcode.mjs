@@ -114,7 +114,14 @@ async function query() {
   const tier = typeof name === 'string' && (status.hasTokenPlan === true || quota)
     ? tiers.find(t => t.toLowerCase() === name.trim().toLowerCase()) : undefined
   const interrupted = !quota && (network || deadline.aborted)
-  if (!quota && !tier) return interrupted ? 5 : 1
+  // The authenticated client exposes wallet credits separately from M Plan.
+  // Preserve a reported zero. A missing or malformed amount is not zero.
+  const raw = status.summary?.creditBalance
+  const text = typeof raw === 'string' || typeof raw === 'number' ? String(raw).trim() : ''
+  const value = text.length <= 48 && /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text)
+    ? Number(text.replaceAll(',', '')) : NaN
+  const balance = value <= Number.MAX_SAFE_INTEGER ? value : undefined
+  if (!quota && !tier && balance == null) return interrupted ? 5 : 1
   const window = value => value && typeof value.unlimited === 'boolean' ? {
     unlimited: value.unlimited,
     remainingPercent: Number.isSafeInteger(value.remainingPercent) ? value.remainingPercent : undefined,
@@ -133,7 +140,7 @@ async function query() {
     ? createHash('sha256').update(region + '/' + user).digest('hex').slice(0, 16) : undefined
   const maskedName = profile ? mask(owner.userName) ?? mask(owner.userEmail) : undefined
   const expiresAt = Number.isSafeInteger(expiresAtMs) && expiresAtMs > Date.now() ? Math.floor(expiresAtMs / 1000) : undefined
-  const result = { tier, region, profile, maskedName, expiresAt, network: interrupted || undefined, fiveHour: window(quota?.fiveHour), weekly: window(quota?.weekly) }
+  const result = { tier, region, balance, profile, maskedName, expiresAt, network: interrupted || undefined, fiveHour: window(quota?.fiveHour), weekly: window(quota?.weekly) }
   await new Promise(resolve => process.stdout.write(JSON.stringify(result), resolve))
   return 0
 }

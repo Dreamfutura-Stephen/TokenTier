@@ -4,6 +4,7 @@ import { isMediaRequest } from '../../lib/pricing/media'
 import BillingEditor from '../../components/BillingEditor'
 import { quote } from '../../lib/pricing/quote'
 import { vendorNames } from '../../lib/pricing/types'
+import { createUsagePlanResolver } from '../../lib/usagePlan'
 import { resolveBilling } from '../../lib/billing'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -54,7 +55,7 @@ function Messages({ eventId, fromStart }: { eventId: string; fromStart: boolean 
 }
 
 export default function Conversation({ calls, close, fromSession }: { fromSession: boolean; calls: RequestLog[]; close: () => void }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const dialog = useRef<HTMLDialogElement>(null)
   const [index, setIndex] = useState(0)
   const [fromStart, setFromStart] = useState(fromSession)
@@ -62,6 +63,7 @@ export default function Conversation({ calls, close, fromSession }: { fromSessio
   const config = usePricingConfig()
   const [editing, setEditing] = useState(false)
   const { account, mode, conflict } = resolveBilling(log, config)
+  const plan = createUsagePlanResolver(config, i18n.language.startsWith('zh'))(log)
   const cost = billingDisplay([log], config, 4)
   const standard = !log.excludedReason && quote(log, config.catalog)
   const media = isMediaRequest(log)
@@ -107,8 +109,12 @@ export default function Conversation({ calls, close, fromSession }: { fromSessio
       </div>}
     </div>
     {!log.excludedReason && log.eventId && <div className="log-info">
-      {t(conflict ? 'fees.conflict' : mode === 'unknown' ? 'usage.local' : 'fees.' + mode)} {account?.name}
-      {(mode === 'api' || account || conflict) && <> · <button onClick={() => setEditing(true)}>{t('fees.bind')}</button></>}
+      {plan.kind === 'subscription'
+        ? <>{t('fees.subscription')} · {plan.name}{plan.inferred && t('quotaRules.inferred')}
+          {plan.cycle && ' · ' + t('quotaRules.' + plan.cycle)}</>
+        : <>{t(conflict ? 'fees.conflict' : mode === 'unknown' ? 'usage.local' : 'fees.' + mode)} {account?.name}</>}
+      {plan.inferred && <div>{t('quotaRules.hint')}</div>}
+      {(mode === 'api' || account || conflict || plan.inferred) && <> · <button onClick={() => setEditing(true)}>{t('fees.bind')}</button></>}
     </div>}
     {editing && <BillingEditor accountId={account?.id} eventId={log.eventId}
       onSaved={() => setEditing(false)} onClose={() => setEditing(false)} />}

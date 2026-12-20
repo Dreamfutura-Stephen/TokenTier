@@ -23,6 +23,7 @@ pub(super) struct Reading {
     pub expires_at: Option<u64>,
     pub region: Option<&'static str>,
     pub windows: Vec<Window>,
+    pub credit_usage: Option<super::CreditUsage>,
     pub issue: Option<Issue>,
 }
 
@@ -67,12 +68,13 @@ fn reading(data: &Value, now: u64) -> Result<Reading, Issue> {
         _ => None,
     };
     let windows = parse(data, now);
+    let credit_usage = super::CreditUsage::wallet(&data["balance"]);
     let issue = windows.is_empty().then_some(if data["network"] == true {
         Issue::Network
     } else {
         Issue::NoLimit
     });
-    if plan.is_none() {
+    if plan.is_none() && credit_usage.is_none() {
         if let Some(reason) = issue {
             return Err(reason);
         }
@@ -99,6 +101,7 @@ fn reading(data: &Value, now: u64) -> Result<Reading, Issue> {
             _ => None,
         },
         windows,
+        credit_usage,
         issue,
     })
 }
@@ -235,5 +238,18 @@ mod tests {
         assert!(tool["issue"].is_null(), "{}", tool["issue"]);
         assert!(tool["windows"].as_array().is_some_and(|v| !v.is_empty()));
         println!("MiniMax {} {}", tool["plan"], tool["windows"]);
+    }
+
+    #[test]
+    fn wallet_amount_is_independent_of_token_plan_windows() {
+        for amount in [0.0, 800.0, 0.125] {
+            let data = reading(&json!({"tier":"Build","balance":amount}), 10).unwrap();
+            assert_eq!(json!(data.credit_usage), json!({"balance":amount}));
+            assert!(data.windows.is_empty());
+        }
+        for amount in [json!(-1), json!("private"), json!(true)] {
+            let data = reading(&json!({"tier":"Build","balance":amount}), 10).unwrap();
+            assert!(data.credit_usage.is_none());
+        }
     }
 }

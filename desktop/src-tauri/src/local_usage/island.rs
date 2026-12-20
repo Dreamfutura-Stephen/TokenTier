@@ -159,6 +159,39 @@ pub(crate) struct PlanActivity {
     windows: Vec<Share>,
 }
 
+impl super::IslandUsage {
+    // Quota frames may carry history only for an executing agent's current login.
+    // The usage tab keeps its independent, complete historical breakdown.
+    pub(crate) fn calling_activity(
+        &self,
+        quota: &Quota,
+        calls: &[&str],
+        now: u64,
+    ) -> Vec<PlanActivity> {
+        self.activity
+            .iter()
+            .filter(|row| {
+                if !calls.contains(&row.agent) {
+                    return false;
+                }
+                let Some(login) = row.source.strip_prefix("subscription/") else {
+                    return true;
+                };
+                let mut accounts = quota
+                    .accounts
+                    .iter()
+                    .filter(|a| a.id == row.agent)
+                    .peekable();
+                if accounts.peek().is_none() {
+                    return login == row.agent;
+                }
+                accounts.any(|a| a.current && login == format!("{}/{}", a.id, a.number))
+            })
+            .map(|row| row.at(now))
+            .collect()
+    }
+}
+
 impl PlanActivity {
     pub(crate) fn at(&self, now: u64) -> Self {
         let mut row = self.clone();
@@ -183,6 +216,52 @@ pub(super) struct Logins<'a> {
     quota: &'a Quota,
     rows: BTreeMap<(&'static str, usize), Login<'a>>,
     unassigned: BTreeMap<&'static str, String>,
+    minimax_guess: Option<(usize, String)>,
+}
+
+// https://code.minimax.io/tools/deepseek-flash — M Plan windows, not API
+// pricing. Unknown model aliases and legacy Token Plan tiers are not rules.
+#[derive(Clone, Copy, PartialEq)]
+enum MPlan {
+    Weekly,
+    Both,
+}
+
+impl MPlan {
+    fn for_model(title: &str, model: &str) -> Option<Self> {
+        let scale = match title {
+            "MiniMax Go" | "MiniMax Explore" | "MiniMax Build" => false,
+            "MiniMax Scale" => true,
+            _ => return None,
+        };
+        let name = model.to_ascii_lowercase();
+        match name.strip_prefix("minimax/").unwrap_or(&name) {
+            "minimax-m3" | "minimax-m3.1-flash" if !scale => Some(Self::Both),
+            "minimax-m3"
+            | "minimax-m3.1-flash"
+            | "minimax-m4"
+            | "deepseek-flash"
+            | "deepseek-v4.1-flash"
+            | "deepseek-v4.1-flash-1017"
+            | "minimax-h3"
+            | "minimax-h3-image"
+            | "minimax-h3-video" => Some(Self::Weekly),
+            _ => None,
+        }
+    }
+
+    fn may_infer(self, login: &Login, at: u64) -> bool {
+        // An exhausted allowance may spill into purchased credits.
+        let available = |minutes| {
+            login.windows.iter().any(|w| {
+                w.minutes == minutes
+                    && w.remaining > 0
+                    && w.reset
+                        .is_some_and(|end| at >= end.saturating_sub(minutes * 60))
+            })
+        };
+        available(10_080) && (self == Self::Weekly || available(300))
+    }
 }
 
 fn api_name(provider: &str) -> &'static str {
@@ -306,10 +385,23 @@ impl<'a> Logins<'a> {
                 },
             );
         }
+        let minimax_guess = quota.active_minimax(now).and_then(|number| {
+            let login = logins.get(&("minimax", number))?;
+            if quota.routes.iter().any(|route| {
+                route.agent_type == "minimax"
+                    && (!route.provider.eq_ignore_ascii_case("minimax")
+                        || route.plan_type.is_some_and(|mode| mode != "subscription")
+                        || route.plan_label.is_some_and(|tier| tier != login.title))
+            }) {
+                return None;
+            }
+            (!login.api).then(|| (number, format!("{}（推定）", login.group)))
+        });
         Self {
             quota,
             rows: logins,
             unassigned: BTreeMap::new(),
+            minimax_guess,
         }
     }
 
@@ -355,6 +447,29 @@ impl<'a> Logins<'a> {
                 .account_at(owner, log.timestamp_secs)
                 .unwrap_or(0)
         };
+        if owner == "minimax" && mode != Some("api") {
+            if log.origin.is_some()
+                || log.bill.is_some()
+                || !log.event_id.starts_with("minimax:")
+                || !log.provider.eq_ignore_ascii_case("minimax")
+            {
+                return historical;
+            }
+            if number == 0 && mode.is_none() && log.plan_label.is_none() {
+                if let Some((candidate, label)) = &self.minimax_guess {
+                    let login = &self.rows[&(owner, *candidate)];
+                    if MPlan::for_model(&login.title, &log.model)
+                        .is_some_and(|rule| rule.may_infer(login, log.timestamp_secs))
+                    {
+                        // Group only. Never apportion observed usage to inferred calls.
+                        return label;
+                    }
+                }
+                if !self.rows.get(&(owner, 0)).is_some_and(|login| login.api) {
+                    return historical;
+                }
+            }
+        }
         let Some(login) = self.rows.get_mut(&(owner, number)) else {
             return historical;
         };
@@ -371,6 +486,14 @@ impl<'a> Logins<'a> {
         if log.timestamp_secs < login.start {
             return if number > 0 { &login.group } else { historical };
         }
+        let weekly_only = if owner == "minimax" && !login.api {
+            match MPlan::for_model(&login.title, &log.model) {
+                Some(rule) => rule == MPlan::Weekly,
+                None => return historical,
+            }
+        } else {
+            false
+        };
         let activity = login.callers.entry(agent).or_insert_with(|| PlanActivity {
             source: login.source.clone(),
             agent,
@@ -390,6 +513,9 @@ impl<'a> Logins<'a> {
         });
         activity.counts.record(log);
         for share in &mut activity.windows {
+            if weekly_only && share.minutes != 10_080 {
+                continue;
+            }
             if log.timestamp_secs >= share.reset.saturating_sub(share.minutes * 60) {
                 share.counts.record(log);
             }
@@ -399,7 +525,7 @@ impl<'a> Logins<'a> {
 
     pub(super) fn finish(self) -> Vec<PlanActivity> {
         let mut output = Vec::new();
-        for login in self.rows.into_values() {
+        for ((owner, _), login) in self.rows {
             let mut rows: Vec<_> = login.callers.into_values().collect();
             for (i, w) in login.windows.iter().enumerate() {
                 let total: f64 = rows.iter().map(|r| r.windows[i].counts.tokens as f64).sum();
@@ -409,6 +535,11 @@ impl<'a> Logins<'a> {
                         share.percent =
                             (100 - w.remaining) as f64 * (share.counts.tokens as f64 / total);
                     }
+                }
+            }
+            if owner == "minimax" && !login.api {
+                for row in &mut rows {
+                    row.windows.retain(|w| w.counts.calls > 0);
                 }
             }
             output.extend(rows);
@@ -471,7 +602,7 @@ mod tests {
             }
         }
         fs::write(&file, lines).unwrap();
-        let quota = Quota::test_subscription("codex", "ChatGPT Pro 200", limits());
+        let quota = Quota::test_subscription("codex", "ChatGPT Pro 200", limits(), NOW);
         for _ in 0..2 {
             let snapshot = Cache::default().refresh(&path, &roots);
             let data = snapshot.island_summary(NOW, &quota);
@@ -579,6 +710,11 @@ mod tests {
             .snapshot(BTreeSet::new())
             .island_summary(NOW, &quota);
         assert_eq!(usage.activity.len(), 2);
+        assert!(usage.calling_activity(&quota, &[], NOW).is_empty());
+        assert!(usage.calling_activity(&quota, &["minimax"], NOW).is_empty());
+        let live = usage.calling_activity(&quota, &["codex"], NOW);
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].source, "subscription/codex/2");
         let a = &usage.activity[0];
         let b = &usage.activity[1];
         assert_eq!(
@@ -626,21 +762,169 @@ mod tests {
             remaining: 99,
             reset: Some(NOW),
         });
-        let quota = Quota::test_subscription("minimax", "M Plan · Build", windows);
+        let quota = Quota::test_logins(
+            "minimax",
+            "M Plan · Build",
+            &[(1, NOW - 750, windows.clone()), (1, NOW, windows)],
+        );
         let usage = snapshot.island_summary(NOW, &quota);
         assert_eq!(usage.activity.len(), 1);
         let row = usage.activity[0].at(NOW);
-        assert_eq!(row.source, "subscription/minimax");
+        assert_eq!(row.source, "subscription/minimax/1");
         assert_eq!(row.counts.tokens, 11);
         assert!(!row.recent);
-        assert_eq!(row.windows.len(), 2);
-        assert_eq!(row.windows[0].percent, 0.);
-        assert_eq!(row.windows[1].percent, 70.);
+        assert_eq!(row.windows.len(), 1);
+        assert_eq!(row.windows[0].minutes, 10_080);
+        assert_eq!(row.windows[0].percent, 70.);
         assert_eq!(usage.plans["MiniMax Build"][0][1], 11);
         for dim in [&usage.plans, &usage.models, &usage.agents, &usage.tasks] {
             assert_eq!(dim.values().flatten().map(|row| row[1]).sum::<u64>(), 44);
         }
         assert!(snapshot.island_usage(NOW).activity.is_empty());
+    }
+
+    fn minimax_history(models: &[&str]) -> History {
+        let mut history = History::default();
+        for (i, model) in models.iter().enumerate() {
+            history.events.insert(
+                format!("minimax:{i}"),
+                Event {
+                    timestamp_secs: NOW - 5 - i as u64,
+                    total: Some(10),
+                    provider: Some("minimax".to_owned()),
+                    model: model.to_string(),
+                    ..Default::default()
+                },
+            );
+        }
+        history
+    }
+
+    #[test]
+    fn minimax_weekly_models_do_not_contribute_to_five_hour_shares() {
+        let history = minimax_history(&[
+            "MiniMax-M4",
+            "DeepSeek-Flash",
+            "DeepSeek-V4.1-Flash-1017",
+            "MiniMax-H3-Image",
+            "MiniMax-H3-Video",
+            "minimax/MiniMax-H3",
+            "MiniMax-M3.1-Flash",
+            "minimax-m3",
+        ]);
+        let snapshot = history.snapshot(BTreeSet::new());
+        for tier in [
+            "M Plan · Go",
+            "M Plan · Explore",
+            "M Plan · Build",
+            "M Plan · Scale",
+        ] {
+            let quota = Quota::test_logins(
+                "minimax",
+                tier,
+                &[(1, NOW - 20, limits()), (1, NOW, limits())],
+            );
+            let usage = snapshot.island_summary(NOW, &quota);
+            let activity = &usage.activity[0];
+            assert_eq!(activity.counts.tokens, 80);
+            let shares = &activity.windows;
+            let week = shares.iter().find(|w| w.minutes == 10_080).unwrap();
+            assert_eq!((week.counts.calls, week.counts.tokens), (8, 80));
+            if tier.ends_with("Scale") {
+                assert_eq!(shares.len(), 1);
+            } else {
+                let short = shares.iter().find(|w| w.minutes == 300).unwrap();
+                assert_eq!((short.counts.calls, short.counts.tokens), (2, 20));
+            }
+        }
+    }
+
+    #[test]
+    fn minimax_inference_is_display_only_and_requires_a_single_current_plan() {
+        let history =
+            minimax_history(&["MiniMax-M4", "DeepSeek-Flash", "MiniMax-M4-mystery", "gpt"]);
+        let snapshot = history.snapshot(BTreeSet::new());
+        let current = Quota::test_logins("minimax", "M Plan · Build", &[(1, NOW, limits())]);
+        let legacy = Quota::test_subscription("minimax", "M Plan · Build", limits(), NOW);
+        let inferred = "MiniMax Build（推定）";
+        for q in [&current, &legacy] {
+            let usage = snapshot.island_summary(NOW, q);
+            assert_eq!(usage.plans[inferred][0][1], 20);
+            assert_eq!(usage.plans[""][0][1], 20);
+            assert!(usage.activity.is_empty());
+        }
+        let mut stale = current.clone();
+        stale.accounts[0].checked = NOW - 241;
+        let mut cached = current.clone();
+        cached.accounts[0].cached = true;
+        let mut expired = current.clone();
+        expired.accounts[0].expires_at = Some(NOW);
+        let mut older = current.clone();
+        older.accounts[0].windows[1].reset = Some(NOW + 604_799);
+        let mut exhausted = current.clone();
+        exhausted.accounts[0].windows[1].remaining = 0;
+        let mut api = current.clone();
+        api.routes.push(crate::local_channels::LocalChannel {
+            agent_type: "minimax",
+            provider: "minimax".into(),
+            plan_type: Some("api"),
+            plan_label: None,
+            since: Some(NOW - 20),
+        });
+        let usage = snapshot.island_summary(NOW, &api);
+        assert_eq!(usage.plans["MiniMax API"][0][1], 40);
+        assert!(!usage.plans.contains_key(inferred));
+        let switched = Quota::test_logins(
+            "minimax",
+            "M Plan · Build",
+            &[(1, NOW - 50, limits()), (2, NOW, limits())],
+        );
+        for q in [stale, cached, expired, older, exhausted, switched] {
+            let usage = snapshot.island_summary(NOW, &q);
+            assert_eq!(usage.plans[""][0][1], 40);
+            assert!(usage.activity.is_empty());
+        }
+    }
+
+    #[test]
+    fn minimax_depleted_short_window_only_blocks_dual_window_inference() {
+        let snapshot = minimax_history(&["MiniMax-M3", "MiniMax-M4"]).snapshot(BTreeSet::new());
+        let mut windows = limits();
+        windows[0].remaining = 0;
+        let quota = Quota::test_subscription("minimax", "M Plan · Build", windows, NOW);
+        let usage = snapshot.island_summary(NOW, &quota);
+        assert_eq!(usage.plans["MiniMax Build（推定）"][0][1], 10);
+        assert_eq!(usage.plans[""][0][1], 10);
+        assert!(usage.activity.is_empty());
+    }
+
+    #[test]
+    fn minimax_rejects_billed_and_ambiguous_routes() {
+        let mut history = minimax_history(&["MiniMax-M4"; 6]);
+        history.events.get_mut("minimax:5").unwrap().model = "MiniMax-M4-unknown".into();
+        history.events.get_mut("minimax:0").unwrap().provider = None;
+        history.events.get_mut("minimax:1").unwrap().provider = Some("other".into());
+        history.events.get_mut("minimax:2").unwrap().plan_type = Some("api".into());
+        let mut snapshot = history.snapshot(BTreeSet::new());
+        snapshot.logs[3].origin = Some(Box::default());
+        snapshot.logs[4].bill = Some(Box::new(super::super::Bill {
+            billed_amount: "15".into(),
+            billed_currency: "credits".into(),
+        }));
+        for at in [NOW - 20, NOW] {
+            let quota = Quota::test_logins(
+                "minimax",
+                "M Plan · Build",
+                &[(1, at, limits()), (1, NOW, limits())],
+            );
+            let usage = snapshot.island_summary(NOW, &quota);
+            assert!(usage.activity.is_empty());
+            assert!(usage.plans.keys().all(|name| !name.contains("Build")));
+            assert_eq!(
+                usage.plans.values().flatten().map(|r| r[1]).sum::<u64>(),
+                60
+            );
+        }
     }
 
     #[test]
@@ -660,7 +944,7 @@ mod tests {
             );
         }
         let snapshot = history.snapshot(BTreeSet::new());
-        let quota = Quota::test_subscription("codex", "ChatGPT Pro 200", limits());
+        let quota = Quota::test_subscription("codex", "ChatGPT Pro 200", limits(), NOW);
         let usage = snapshot.island_summary(NOW, &quota);
         assert_eq!(usage.plans["ChatGPT Pro 100"][0][1], 10);
         assert_eq!(usage.plans["ChatGPT Pro 200"][0][1], 20);
@@ -699,7 +983,7 @@ mod tests {
         snapshot.logs[1].origin = Some(Box::default());
         snapshot.logs[1].origin.as_mut().unwrap().routed = true;
         snapshot.logs[2].provider = "private".into();
-        let mut quota = Quota::test_subscription("codex", "ChatGPT Pro 200", limits());
+        let mut quota = Quota::test_subscription("codex", "ChatGPT Pro 200", limits(), NOW);
         assert!(snapshot.island_summary(NOW, &quota).activity.is_empty());
         quota.mode = Some("api");
         let usage = snapshot.island_summary(NOW, &quota);

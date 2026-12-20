@@ -1746,7 +1746,7 @@ mod tests {
         fs::remove_file(dir.0.join("rollout.jsonl")).unwrap();
         for (legacy, tier) in [
             ("ChatGPT Pro Lite", "ChatGPT Pro 100"),
-            ("ChatGPT Pro", "ChatGPT Pro 200"),
+            ("ChatGPT Pro", "ChatGPT Pro"),
             ("ChatGPT Pro Max", "ChatGPT Pro 500"),
         ] {
             fs::write(&path, raw.replace("ChatGPT Pro 200", legacy)).unwrap();

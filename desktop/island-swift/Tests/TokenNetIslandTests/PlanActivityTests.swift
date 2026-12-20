@@ -90,6 +90,21 @@ final class PlanActivityTests: XCTestCase {
         XCTAssertTrue(state.selection.plans[0].callers.allSatisfy { $0.usage == nil })
     }
 
+    func testQuotaFrameWithoutLiveCallsClearsPreviouslyDisplayedHistory() {
+        let state = IslandState()
+        let now = Int(Date().timeIntervalSince1970)
+        let quota: [String:Any] = ["checked":now, "plan":"Pro", "windows":[
+            ["minutes":10080, "remaining":87, "reset":now+3600]]]
+        let row: [String:Any] = ["agent":"codex", "source":"subscription/codex",
+                               "seconds":240, "tokens":310, "calls":3, "windows":[]]
+        state.applyData(["localAllowed":true, "quotaAllowed":true, "usageAllowed":true,
+                         "quota":quota, "localCalls":["codex"], "planActivity":[row]])
+        XCTAssertEqual(state.selection.plans.first?.callers.first?.usage?.tokens, 310)
+        state.applyData(["quota":quota])
+        XCTAssertTrue(state.selection.plans[0].callers.isEmpty)
+        XCTAssertEqual(state.selection.plans[0].windows.first?.remaining, 87)
+    }
+
     func testPreviousCycleActivityDoesNotCarryOverAfterReset() {
         let state = IslandState()
         let now = Int(Date().timeIntervalSince1970)

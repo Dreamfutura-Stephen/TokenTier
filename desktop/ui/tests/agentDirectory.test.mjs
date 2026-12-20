@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  directory, installedAgents, searchAgents, loadHiddenAgents, hiddenAgentsKey,
+  directory, installedAgents, searchAgents,
 } from '../src/lib/agentDirectory.ts'
 
 const keys = agents => agents.map(agent => agent.key)
@@ -20,18 +20,18 @@ test('directory uses distinct identifiers for detected desktop apps, CLIs and ex
   }
 })
 
-test('require positive installation evidence and only select from visible entries', () => {
-  assert.deepEqual(installedAgents({}, new Set()), [])
+test('list every positively detected agent, including read-only applications', () => {
+  assert.deepEqual(installedAgents({}), [])
   const status = { codex: true, claudecode: false, codex_desktop: false, workbuddy: true, gemini_cli: true, custom: true, cursor: 'false' }
-  const visible = installedAgents(status, new Set(['workbuddy']))
-  assert.deepEqual(keys(visible), ['codex', 'gemini_cli'])
-  assert.deepEqual(searchAgents(visible, 'desktop'), [])
+  const visible = installedAgents(status)
+  assert.deepEqual(keys(visible), ['codex', 'workbuddy', 'gemini_cli'])
+  assert.deepEqual(searchAgents(visible, 'codex desktop'), [])
   assert.deepEqual(keys(searchAgents(visible, ' Gemini-CLI ')), ['gemini_cli'])
-  assert.deepEqual(keys(searchAgents(visible, 'workbuddy')), [])
+  assert.deepEqual(keys(searchAgents(visible, 'workbuddy')), ['workbuddy'])
 })
 
 test('an extension does not imply installation of either standalone edition', () => {
-  const visible = installedAgents({ codex_vscode: true, codex: false, codex_desktop: false }, new Set())
+  const visible = installedAgents({ codex_vscode: true, codex: false, codex_desktop: false })
   assert.deepEqual(keys(searchAgents(visible, 'codex')), ['codex_vscode'])
   assert.deepEqual(keys(searchAgents(visible, 'desktop')), [])
 })
@@ -42,17 +42,4 @@ test('management searches all entries by localized name, identifier or command',
   assert.deepEqual(keys(searchAgents(directory, 'mmx')), ['mmx'])
   assert.deepEqual(keys(searchAgents(directory, 'github copilot')), ['copilot_cli', 'copilot'])
   assert.deepEqual(keys(searchAgents(directory, 'claude code')), ['claudecode', 'claudecode_desktop', 'claudecode_vscode'])
-})
-
-test('honor legacy switches without hiding newly supported installations', () => {
-  const legacy = oldGateways.filter(id => id !== 'cursor')
-  const storage = new Map([['tokentier_agent_card_selection', JSON.stringify(legacy)]])
-  const load = () => loadHiddenAgents({ getItem: key => storage.get(key) ?? null })
-  assert.deepEqual([...load()], ['cursor'])
-  storage.set(hiddenAgentsKey, '["workbuddy"]')
-  assert.deepEqual([...load()], ['workbuddy'])
-  storage.set(hiddenAgentsKey, '[]')
-  assert.deepEqual([...load()], [])
-  storage.set(hiddenAgentsKey, 'invalid-json')
-  assert.deepEqual([...load()], [])
 })

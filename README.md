@@ -14,8 +14,8 @@ If you use the same model through a subscription, a direct API account and a thi
 
 | Platform | File ending on [GitHub Releases](https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest) | Installation |
 | --- | --- | --- |
-| macOS 13+ · Apple silicon and Intel | `macOS-Universal.dmg` | Open the disk image and drag TokenTier to Applications. The v1.4.0 release has a Developer ID signature and Apple notarization. |
-| Windows x64 | `Windows-x64-Setup.exe` | Run the installer. Windows may show an unknown publisher warning because v1.4.0 is unsigned. Verify the source and SHA-256 checksum. |
+| macOS 13+ · Apple silicon and Intel | `macOS-Universal.dmg` | Open the disk image and drag TokenTier to Applications. The v1.5.0 release has a Developer ID signature and Apple notarization. |
+| Windows x64 | `Windows-x64-Setup.exe` | Run the installer. Windows may show an unknown publisher warning because v1.5.0 is unsigned. Verify the source and SHA-256 checksum. |
 
 Each release includes `SHA256SUMS.txt`. If you have an earlier version than v1.3.2, download the latest installer once to upgrade. Starting with v1.3.2, TokenTier checks for updates on launch. Change this in **Settings → About**.
 
@@ -36,7 +36,7 @@ Each release includes `SHA256SUMS.txt`. If you have an earlier version than v1.3
 | Will my plan last until reset? | [Data Insights → Quota](docs/features.en.md#quota-forecast) | Compare the remaining five-hour and weekly limits with the estimated time of depletion and the next reset. Forecasts appear once enough readings are available. |
 | Which account covered this request? | [Logs](docs/features.en.md#projects-and-sessions) | Filter by agent, plan or purchase order, and model. Requests without a reliable match remain unassigned. |
 | How does my subscription compare with API pricing? | [Data Insights → Cost analysis](docs/features.en.md#cost-analysis) | Compare prorated subscription fees and known API charges with the list price for the same usage. The list price is a benchmark. |
-| How much API credit is left? | [Providers](docs/features.en.md#providers) | Query a supported provider or enter a starting balance, rates and multiplier. Link local usage to estimate the balance after successful calls. |
+| How much API credit is left? | [Plans & limits](docs/features.en.md#plans-and-limits) | Query a supported provider or enter a starting balance, rates and multiplier. Link local usage to estimate the balance after successful calls. |
 | Can I generate a usage report? | [Data Insights → AI report](docs/features.en.md#data-insights) | Review the summary and prompt prepared on your device, then send them to an agent you choose. |
 
 <details>
@@ -67,7 +67,7 @@ For supported plans, the last reading and its timestamp stay visible until the c
 - **Network access.** Quota, price and model lookups contact the relevant services. Update checks contact GitHub. Quota checks exclude conversation text. Sending report material to a cloud agent may share it with that agent's model provider.
 - **Coverage.** Automatic quota checks depend on client support and sign-in status. MiniMax Code needs a compatible `mcode` and Node.js. WorkBuddy currently offers guidance and manual entry. Missing costs don't imply free usage. Check your provider's invoice for final charges.
 
-See [orders and balance tracking](docs/features.en.md#providers). Additional guides in Chinese cover [quota checks for eight platforms](docs/gateway-quotas.md) and [image, video and audio pricing](docs/media-billing.md).
+See [orders and balance tracking](docs/features.en.md#plans-and-limits). Additional guides in Chinese cover [quota checks for eight platforms](docs/gateway-quotas.md) and [image, video and audio pricing](docs/media-billing.md).
 
 ## Run from source
 

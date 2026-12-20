@@ -41,7 +41,7 @@ export function monthlyRate(label: string, agent: string, region?: 'cn' | 'en'):
   }
   // Codex wire tiers proLite, pro, proMax map to 100, 200, 500.
   if (name === 'chatgpt pro lite') name = 'chatgpt pro 100'
-  if (name === 'chatgpt pro') name = 'chatgpt pro 200'
+  // Only the native parser knows whether 'pro' was a wire value or an old display label.
   if (name === 'chatgpt pro max') name = 'chatgpt pro 500'
   return personal.find(rate => rate.label.toLowerCase() === name)
 }

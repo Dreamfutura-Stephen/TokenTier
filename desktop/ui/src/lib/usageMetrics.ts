@@ -41,6 +41,7 @@ export type RequestLog = {
   channelId?: number
   planType?: string
   planLabel?: string
+  inferredPlan?: string // Display only, never a billing or account assignment.
   subscriptionNumber?: number | null
   subscriptionMultiple?: boolean
   usageAvailable?: boolean

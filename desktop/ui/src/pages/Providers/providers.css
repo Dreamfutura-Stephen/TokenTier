@@ -41,3 +41,18 @@
 .billing-editor.relay-dialog { width: min(490px, 94vw) }
 .relay-dialog footer .be-inline { margin-right: auto }
 .pv-table .pv-link + .pv-link { margin-left: 14px }
+.pv-switch { display: flex; gap: 22px; margin: 12px 0; border-bottom: 1px solid var(--color-border) }
+.pv-switch button { font-size: 13px; padding: 8px 1px; cursor: pointer; color: var(--color-text-dim); border-bottom: 2px solid transparent }
+.pv-switch button[aria-pressed=true] { color: var(--color-text); border-color: var(--color-primary) }
+.pv-paid { display: grid; color: var(--color-text); text-align: left; gap: 1px; font-variant-numeric: tabular-nums }
+.purchase-heading select { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 7px; padding: 6px; font-size: 13px }
+.purchase-heading strong { margin-right: auto; font-size: 13px; font-weight: 550; font-variant-numeric: tabular-nums }
+.billing-editor.pv-quick { width: min(490px, 94vw) }
+.pv-quick h2 { overflow-wrap: anywhere }
+.pv-quick output { font-size: 18px; font-weight: 550; font-variant-numeric: tabular-nums }
+.pv-method { display: flex; padding: 3px; background: var(--color-bg); border-radius: 10px }
+.pv-method button { flex: 1; font-size: 13px; color: var(--color-text-dim) }
+.pv-method button[aria-pressed=true] { background: var(--color-surface-high); color: var(--color-text); font-weight: 600 }
+.pv-quick .pv-manual { gap: 14px }
+.pv-manual .be-fields { grid-template-columns: 2fr 1fr }
+.pv-quick .be-link .be-primary { padding-inline: 12px }

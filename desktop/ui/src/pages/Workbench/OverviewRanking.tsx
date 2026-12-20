@@ -77,12 +77,15 @@ export default function OverviewRanking({ series, data, modelOrder, dimension, o
           <th aria-label={t('fees.details')} />
         </tr></thead>
         <tbody>{rows.map(({ id, label, tokens, total, cost, calls, share, scope }, index) => {
+          const model = dimension === 'model' && series.models.get(id)
           const name = label || (dimension === 'project' ? t('logs.unknownProject') : t('fees.unknown'))
           const view = () => openLogs({ source: 'local', ...range, ...scope })
           const color = seriesColor(dimension === 'model' ? modelOrder.get(id) ?? index : index)
           return <tr key={id} onClick={view}>
             <th scope="row"><button title={name} aria-label={name + ' · ' + t('fees.details')}>
-              <i style={{ background: color }} /><span>{name}</span>
+              <i style={{ background: color }} /><span>{model
+                ? <>{model.model}<small>{series.plans.get(model.plan)}</small></>
+                : name}</span>
             </button></th>
             <td><div className="rank-share">
               <div><i style={{ width: (share ?? 0) + '%', background: color }} /></div>{percent(share)}

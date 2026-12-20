@@ -1,3 +1,4 @@
+import CreditUsageDetails from '../../components/CreditUsageDetails'
 import { accountLabel } from '../../lib/localChannels'
 import { useTranslation } from 'react-i18next'
 import { ProviderIcon } from '../../components/icons/ProviderIcons'
@@ -21,6 +22,7 @@ export function SubscriptionQuota({ subscription }: { subscription: AgentSubscri
       <strong>{accountLabel(provider + (subscription.plan ? ' · ' + subscription.plan : ''), subscription.accountNumber, locale.startsWith('zh'), subscription.maskedName)}</strong>
       <span>{heading}</span>
     </header>
+    <CreditUsageDetails usage={subscription.creditUsage} />
     {subscription.cachedAt && <p>{locale.startsWith('zh') ? '上次读取' : 'Last seen'} {new Date(subscription.cachedAt * 1000).toLocaleString(locale)}</p>}
     {shared && <p>{t('agents.sharedQuotaSource', { source })}</p>}
     {windows.length ? <div className="agent-quota-windows">
@@ -35,6 +37,6 @@ export function SubscriptionQuota({ subscription }: { subscription: AgentSubscri
           </time></small>}
         </div>
       })}
-    </div> : <p>{t('agents.noAccountQuota')}</p>}
+    </div> : !subscription.creditUsage && <p>{t('agents.noAccountQuota')}</p>}
   </section>
 }

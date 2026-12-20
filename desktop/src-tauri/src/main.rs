@@ -317,6 +317,9 @@ fn build_island_snapshot_from(
     } else { (vec![], vec![]) };
     let recent = if local_allowed { island_active_ids(current.active_at.clone(), now) } else { vec![] };
     let usage_allowed = sources::usage_allowed();
+    let plan_activity = if quota_allowed && local_allowed && usage_allowed {
+        current.calling_activity(&quota, &local_calls, now)
+    } else { vec![] };
     Ok(IslandSnapshot {
         lang: tray_language::current(),
         cmd: "update_data",
@@ -328,9 +331,7 @@ fn build_island_snapshot_from(
         active_agent_ids: recent,
         quota: if quota_allowed { quota } else { Default::default() },
         agent_plans,
-        plan_activity: if quota_allowed && local_allowed {
-            current.activity.iter().map(|row| row.at(now)).collect()
-        } else { vec![] },
+        plan_activity,
         balances,
         usage: (usage_allowed && send_usage).then(|| current.clone()),
         system: IslandSystemSnapshot {
@@ -1283,7 +1284,7 @@ async fn main() {
                             }
                         }
                     }
-                    let calls = local_calls::current(&app_handle);
+                    let calls = local_calls::current();
                     #[cfg(windows)]
                     {
                         // No hidden WebView updates. Opening or reloading requests a full frame.
@@ -1337,10 +1338,12 @@ async fn main() {
             app_update::install_app_update,
             billing_config::load_billing_config,
             official_purchases::fetch_aliyun_purchases,
+            official_purchases::query_aliyun_balance,
             price_sheet::fetch_price_sheet,
             provider_models::fetch_provider_models,
             billing_config::save_billing_config,
             channel_balance::get_deepseek_balance,
+            channel_balance::query_official_balance,
             relay_quota::query_relay_quota,
             system_notification::notification_permission,
             system_notification::send_system_notification,

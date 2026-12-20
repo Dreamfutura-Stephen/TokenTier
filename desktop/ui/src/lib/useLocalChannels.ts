@@ -24,8 +24,13 @@ export function useLocalChannels(enabled: boolean, revision: number, focused = t
         if (!data.quota.checked) delay = 2_000
         else {
           // A reset can happen between background scans. Stop showing its previous balance on time.
-          const windows = [...data.quota.windows, ...(data.quota.accounts ?? []).flatMap(a => a.windows), ...(data.quota.installed ?? []).flatMap(d => d.windows ?? [])]
-          for (const end of [data.quota.checked + 240.001, ...windows.map(w => w.reset)]) {
+          const sources = [data.quota, ...(data.quota.accounts ?? []), ...(data.quota.installed ?? [])]
+          const deadlines = sources.flatMap(source => [source.creditUsage?.resetsAt,
+            source.creditUsage?.checkedAt && source.creditUsage.checkedAt + 240.001,
+            source.creditUsage?.changedAt && source.creditUsage.changedAt + 86400,
+            (source.checked ?? data.quota.checked) + 240.001, ...(source.windows ?? []).map(w => w.reset)])
+          if (data.quota.codexChecked) deadlines.push(data.quota.codexChecked + 240.001)
+          for (const end of deadlines) {
             if (end && end > now) delay = Math.min(delay, Math.ceil((end - now) * 1000))
           }
         }

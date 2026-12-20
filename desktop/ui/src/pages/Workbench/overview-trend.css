@@ -85,6 +85,7 @@ html[data-theme="light"] :is(.workbench-usage-chart,.overview-trend,.overview-ra
 .trend-row:first-child > * { position: sticky; top: 0; background: var(--color-surface-high); }
 .trend-row span:first-child { text-align: left; overflow-wrap: anywhere; }
 .trend-row:not(:first-child) span:first-child { color: var(--color-text); padding-left: 14px; text-indent: -14px; }
+.trend-row small { display: block; text-indent: 0; color: var(--color-text-dim); font-size: 11px; line-height: 15px; }
 .trend-detail footer { border-top: 1px solid var(--color-border); padding-top: 7px; }
 @container (max-width: 600px) {
   .trend-detail { padding: 9px 10px; font-size: 11px; }

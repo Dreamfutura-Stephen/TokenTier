@@ -51,3 +51,27 @@ test('merge skips duplicates across imports and within one batch, while preservi
   const anonymous = purchaseRecord({ ...raw, orderId: '' })
   assert.equal(mergePurchases([anonymous], [purchaseRecord({ ...raw, orderId: '', amount: '9.900' })]).length, 1)
 })
+
+test('receipt imports map reordered aliases and ignore metadata without retaining it', () => {
+  for (const csv of [
+    '备注,订单编号,支付日期,实付金额,币种,供应商名称,交易类型,支付状态\n"一,二",abc,2026-12-10,9.90,USD,OpenAI,充值,已支付',
+    'Order ID,Paid Date,Amount Paid,Currency Code,Vendor,Transaction Type,Status,Notes\nabc,2026-12-10,9.90,USD,OpenAI,Top-up,Paid,ok',
+    'notes,order_id,paid_date,amount_paid,currency_code,vendor\n,abc,2026-12-10,9.90,USD,OpenAI',
+  ]) {
+    const [row] = parsePurchases(csv)
+    assert.deepEqual(row, { ...raw, id: row.id })
+    assert.deepEqual(mergePurchases([saved], [row]), [saved])
+  }
+})
+
+test('receipt imports reject ambiguous amounts, usage exports and non-paid transactions', () => {
+  const base = 'date,provider,amount,currency,'
+  const row = '2026-12-10,OpenAI,9.90,USD,'
+  for (const extra of ['Amount Paid', '币种', 'usage', 'tokens', '扣费金额', 'Debit', 'refund amount']) {
+    assert.throws(() => parsePurchases(base + extra + '\n' + row + '1'), /header/)
+  }
+  for (const [column, value] of [['交易类型','消费'], ['类型','退款'], ['Transaction Type','debit'],
+    ['type','usage'], ['status','unpaid'], ['支付状态','处理中'], ['status','']]) {
+    assert.throws(() => parsePurchases(base + column + '\n' + row + value), /2/)
+  }
+})

@@ -623,7 +623,8 @@ extension IslandState {
             usageAllowed = allowed
             if !allowed { usage = IslandUsage() }
         }
-        if localAllowed && quotaAllowed, ["localCalls", "recentLocalIds", "activeAgentIds", "planActivity"].contains(where: { payload[$0] != nil }) {
+        // A new quota frame must confirm the current callers. CPU-only updates may omit them.
+        if localAllowed && quotaAllowed, ["quota", "localCalls", "recentLocalIds", "activeAgentIds", "planActivity"].contains(where: { payload[$0] != nil }) {
             activity = IslandActivity(payload)
         }
         if !quotaAllowed { activity = IslandActivity() }

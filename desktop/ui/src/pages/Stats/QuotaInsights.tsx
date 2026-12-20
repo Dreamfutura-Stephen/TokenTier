@@ -39,7 +39,7 @@ function countdown(seconds: number, zh: boolean) {
 function forecastText(row: Row, now: number, time: (s: number) => string, locale: string) {
   const zh = locale.startsWith('zh')
   const f = row.forecast
-  if (!row.subscription) return [zh ? '不适用' : 'Not applicable']
+  if (!row.subscription || (!row.minutes && row.creditUsage)) return [zh ? '不适用' : 'Not applicable']
   if (row.status === 'expired') return [row.reset ? (zh ? '已到重置时间' : 'Reset time passed') : (zh ? '已到期' : 'Expired')]
   if (row.status === 'last' || row.status === 'missing') {
     const issue = row.issue === 'network' && zh ? '网络异常，请稍后刷新' : row.issue && quotaSourceCopy(locale)[row.issue]
@@ -142,7 +142,8 @@ export default function QuotaInsights({ allLogs, range, config, snapshot, observ
             <th>{zh ? '耗尽次数' : 'Depletions'}</th>
           </tr></thead>
           <tbody>{table.map(row => {
-            const end = row.reset || row.expires
+            const creditsOnly = row.subscription && !row.minutes && row.current == null && !!row.creditUsage
+            const end = row.reset || row.expires || (creditsOnly && row.creditUsage?.resetsAt)
             const [prediction, note] = forecastText(row, now, time, locale)
             const rate = row.forecast?.rate
             const previous = row.status === 'last' || row.status === 'expired' || row.status === 'missing'
@@ -152,9 +153,9 @@ export default function QuotaInsights({ allLogs, range, config, snapshot, observ
                 <i className="qi-key"/>{row.label}
               </button> : row.label}
                 {!!row.plan && <small>{[row.plan, relayScope(row.relayScope, zh)].filter(Boolean).join(' · ')}</small>}
-                {row.subscription && <CreditUsageDetails usage={row.creditUsage} />}
+                {row.subscription && !creditsOnly && <CreditUsageDetails usage={row.creditUsage} />}
               </th>
-              <td className={previous ? 'qi-old' : ''}>{row.unlimited ? unlimitedLabel(row.relayScope, zh) : row.current != null ? <>
+              <td className={previous ? 'qi-old' : ''}>{creditsOnly ? <CreditUsageDetails usage={row.creditUsage} /> : row.unlimited ? unlimitedLabel(row.relayScope, zh) : row.current != null ? <>
                 <strong>{row.current.toLocaleString(locale, {maximumFractionDigits:8})} {row.unit}</strong>
                 {row.percent != null && <progress aria-label={row.label} max={100} value={row.percent}/>}
               </> : row.status === 'expired' ? (zh ? '已过期' : 'Expired') : (zh ? '暂未获取' : 'Unavailable')}

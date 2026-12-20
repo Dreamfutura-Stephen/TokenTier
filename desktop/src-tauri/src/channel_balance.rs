@@ -122,7 +122,7 @@ pub fn island_balance(ch: &Channel, now: u64) -> Option<IslandBalance> {
     })
 }
 
-fn api_key(channels: &[Channel], id: usize) -> Option<&str> {
+fn api_key<'a>(channels: &'a [Channel], id: usize, platform: &str) -> Option<&'a str> {
     let mut matched = channels.iter().filter(|ch| ch.id == id);
     let ch = matched.next()?;
     if matched.next().is_some() || ch.status != "ACTIVE" || ch.plan_type.as_deref() != Some("api") {
@@ -132,15 +132,20 @@ fn api_key(channels: &[Channel], id: usize) -> Option<&str> {
     let base = ch.base_url.trim();
     let base = base.strip_suffix('/').unwrap_or(base);
     let key = ch.api_key.trim();
-    if !matches!(
-        base,
+    let owner = match base {
         "https://api.deepseek.com"
-            | "https://api.deepseek.com/v1"
-            | "https://api.deepseek.com/beta"
-            | "https://api.deepseek.com/anthropic"
-    ) || key.is_empty()
-        || !key.bytes().all(|c| c.is_ascii_graphic())
-    {
+        | "https://api.deepseek.com/v1"
+        | "https://api.deepseek.com/beta"
+        | "https://api.deepseek.com/anthropic" => "deepseek",
+        "https://api.moonshot.cn"
+        | "https://api.moonshot.cn/v1"
+        | "https://api.moonshot.cn/anthropic" => "moonshot",
+        "https://api.moonshot.ai"
+        | "https://api.moonshot.ai/v1"
+        | "https://api.moonshot.ai/anthropic" => "moonshot-intl",
+        _ => return None,
+    };
+    if owner != platform || key.is_empty() || !key.bytes().all(|c| c.is_ascii_graphic()) {
         return None;
     }
     Some(key)
@@ -191,7 +196,7 @@ pub async fn get_deepseek_balance(
     }
     let key = {
         let channels = state.channels.lock().map_err(|_| "unavailable")?;
-        api_key(&channels, channel_id)
+        api_key(&channels, channel_id, "deepseek")
             .ok_or("unavailable")?
             .to_owned()
     };
@@ -204,25 +209,116 @@ pub async fn get_deepseek_balance(
     }
 }
 
+const DEEPSEEK: &str = "https://api.deepseek.com/user/balance";
+
+#[derive(Serialize)]
+pub struct OfficialBalance {
+    currency: String,
+    total: String,
+}
+
+#[tauri::command]
+pub async fn query_official_balance(
+    platform: String,
+    key: Option<String>,
+    channel_id: Option<usize>,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<OfficialBalance>, &'static str> {
+    use crate::local_usage::sources;
+    let mut changes = sources::subscribe();
+    if !sources::quota_allowed() {
+        return Err("permission_denied");
+    }
+    let key = match (key, channel_id) {
+        (Some(key), None) => key,
+        (None, Some(id)) => {
+            let channels = state.channels.lock().map_err(|_| "unavailable")?;
+            api_key(&channels, id, &platform)
+                .ok_or("missing_key")?
+                .to_owned()
+        }
+        _ => return Err("unauthorized"),
+    };
+    if key.is_empty() || key.len() > 4096 || !key.bytes().all(|c| c.is_ascii_graphic()) {
+        return Err("unauthorized");
+    }
+    tokio::select! {
+        biased;
+        _ = changes.changed() => Err("permission_denied"),
+        result = official(&platform, key) => {
+            if sources::quota_allowed() && !changes.has_changed().unwrap_or(true) {
+                result
+            } else {
+                Err("permission_denied")
+            }
+        }
+    }
+}
+
+async fn official(platform: &str, key: String) -> Result<Vec<OfficialBalance>, &'static str> {
+    // API credentials are bound to exactly one origin. Never probe alternative regions.
+    let (url, currency) = match platform {
+        "deepseek" => {
+            return Ok(query_balance(key)
+                .await?
+                .into_iter()
+                .map(|row| OfficialBalance {
+                    currency: row.currency,
+                    total: row.total,
+                })
+                .collect())
+        }
+        "moonshot" => ("https://api.moonshot.cn/v1/users/me/balance", "CNY"),
+        "moonshot-intl" => ("https://api.moonshot.ai/v1/users/me/balance", "USD"),
+        _ => return Err("unsupported"),
+    };
+    let data = fetch(url, key)
+        .await?
+        .json::<serde_json::Value>()
+        .await
+        .map_err(|_| "invalid_response")?;
+    Ok(vec![
+        moonshot_balance(&data, currency).ok_or("invalid_response")?
+    ])
+}
+
+fn moonshot_balance(body: &serde_json::Value, currency: &str) -> Option<OfficialBalance> {
+    if body["status"] != true {
+        return None;
+    }
+    // The reported available balance already includes vouchers and adjusts for cash debt.
+    let total = body["data"]["available_balance"].as_number()?;
+    total.as_f64().filter(|n| n.is_finite())?;
+    Some(OfficialBalance {
+        currency: currency.to_owned(),
+        total: total.to_string(),
+    })
+}
+
 async fn query_balance(key: String) -> Result<Vec<Balance>, &'static str> {
+    fetch(DEEPSEEK, key)
+        .await?
+        .json::<BalanceResponse>()
+        .await
+        .ok()
+        .and_then(BalanceResponse::validated)
+        .ok_or("invalid_response")
+}
+
+async fn fetch(url: &'static str, key: String) -> Result<reqwest::Response, &'static str> {
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(10))
         .build()
         .map_err(|_| "unavailable")?;
     let response = client
-        .get("https://api.deepseek.com/user/balance")
+        .get(url)
         .bearer_auth(key)
         .send()
         .await
         .map_err(|_| "unavailable")?;
     match response.status().as_u16() {
-        200 => response
-            .json::<BalanceResponse>()
-            .await
-            .ok()
-            .and_then(BalanceResponse::validated)
-            .ok_or("invalid_response"),
+        200 => Ok(response),
         401 | 403 => Err("unauthorized"),
         _ => Err("unavailable"),
     }
@@ -233,6 +329,39 @@ mod tests {
     use super::{api_key, BalanceResponse};
     use crate::{default_config, Channel, ConfigData};
     use serde_json::json;
+
+    #[test]
+    fn moonshot_uses_available_balance_only_on_success() {
+        let mut body = json!({"status": true, "data": {"available_balance": 49.58894, "cash_balance": 3.00001}});
+        assert_eq!(
+            json!(super::moonshot_balance(&body, "CNY")),
+            json!({"currency":"CNY","total":"49.58894"})
+        );
+        body["data"]["available_balance"] = json!(0);
+        assert_eq!(
+            json!(super::moonshot_balance(&body, "USD")),
+            json!({"currency":"USD","total":"0"})
+        );
+        body["status"] = json!(false);
+        assert!(super::moonshot_balance(&body, "CNY").is_none());
+        for value in [json!(null), json!("NaN"), json!(false)] {
+            assert!(super::moonshot_balance(
+                &json!({"status": true, "data":{"available_balance":value}}),
+                "USD"
+            )
+            .is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn official_query_rejects_unknown_destinations() {
+        for provider in ["siliconflow", "https://api.moonshot.cn", "deepseek/other"] {
+            assert!(matches!(
+                super::official(provider, "test".into()).await,
+                Err("unsupported")
+            ));
+        }
+    }
 
     #[test]
     fn island_balances_only_expose_reported_active_quota() {
@@ -320,13 +449,39 @@ mod tests {
     }
 
     #[test]
+    fn stored_keys_are_bound_to_the_official_provider_and_region() {
+        let mut channels = default_config().channels;
+        channels[0].plan_type = Some("api".into());
+        channels[0].api_key = "sample".into();
+        for (host, platform) in [
+            ("api.moonshot.cn", "moonshot"),
+            ("api.moonshot.ai", "moonshot-intl"),
+            ("api.deepseek.com", "deepseek"),
+        ] {
+            for suffix in ["", "/", "/v1", "/v1/", "/anthropic"] {
+                channels[0].base_url = format!("https://{host}{suffix}");
+                for requested in ["moonshot", "moonshot-intl", "deepseek", "other"] {
+                    assert_eq!(
+                        api_key(&channels, 1, requested),
+                        (requested == platform).then_some("sample")
+                    );
+                }
+            }
+            for suffix in [".example", "@other.test", "/v1?name=proxy", "/proxy"] {
+                channels[0].base_url = format!("https://{host}{suffix}");
+                assert!(api_key(&channels, 1, platform).is_none());
+            }
+        }
+    }
+
+    #[test]
     fn balance_lookup_requires_one_explicit_official_api_channel() {
         let mut channels = default_config().channels;
         channels[0].plan_type = Some("api".into());
         channels[0].api_key = "sample".into();
         for suffix in ["", "/", "/v1", "/v1/", "/beta/", "/anthropic"] {
             channels[0].base_url = format!("https://api.deepseek.com{suffix}");
-            assert_eq!(api_key(&channels, 1), Some("sample"));
+            assert_eq!(api_key(&channels, 1, "deepseek"), Some("sample"));
         }
         for address in [
             "https://api.deepseek.com.example/v1",
@@ -337,21 +492,21 @@ mod tests {
             "https://example.test/v1",
         ] {
             channels[0].base_url = address.into();
-            assert!(api_key(&channels, 1).is_none());
+            assert!(api_key(&channels, 1, "deepseek").is_none());
         }
         channels[0].base_url = "https://api.deepseek.com".into();
-        assert!(api_key(&channels, 2).is_none());
+        assert!(api_key(&channels, 2, "deepseek").is_none());
         channels.push(channels[0].clone());
-        assert!(api_key(&channels, 1).is_none());
+        assert!(api_key(&channels, 1, "deepseek").is_none());
         channels.pop();
         channels[0].status = "INACTIVE".into();
-        assert!(api_key(&channels, 1).is_none());
+        assert!(api_key(&channels, 1, "deepseek").is_none());
         channels[0].status = "ACTIVE".into();
         channels[0].plan_type = Some("codingplan".into());
-        assert!(api_key(&channels, 1).is_none());
+        assert!(api_key(&channels, 1, "deepseek").is_none());
         channels[0].plan_type = Some("api".into());
         channels[0].api_key = " ".into();
-        assert!(api_key(&channels, 1).is_none());
+        assert!(api_key(&channels, 1, "deepseek").is_none());
     }
 
     #[test]

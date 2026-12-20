@@ -320,7 +320,7 @@ export function UsageChart({
         {view !== 'total' && <span><i className="input" /> {first}</span>}
         {view !== 'total' && <span><i className="output" /> {second}</span>}
         {points.some(hasTotalOnly) && [...colors].map(([id,index]) =>
-          <span key={id} title={series.label(id)}><i style={{ background: seriesColor(index) }} />{series.label(id)}</span>)}
+          <span key={id} title={series.label(id)}><i style={{ background: seriesColor(index) }} />{series.caption(id)}</span>)}
       </div>
       {hover && active && (
         <div className="workbench-chart-tooltip is-visible" data-scroll={calls.length > 4} data-stack={view === 'total'} role="tooltip" style={{ left: hover.left, top: hover.top }}>
@@ -340,7 +340,7 @@ export function UsageChart({
               {calls.map(row => {
                 const item = series.models.get(row.id)!
                 return <div className="call-grid" key={row.id}>
-                  <div><i style={{ background: seriesColor(row.index) }} />{item.model}<small>{series.plans.get(item.plan)}</small></div>
+                  <div><i style={{ background: seriesColor(row.index) }} />{item.model}<small>{series.detail(row.id)}</small></div>
                   <div>{row.calls.toLocaleString()}</div>
                   <div>{row.share == null ? '—' : row.share > 0 && row.share < .001 ? '<0.1%' : (row.share * 100).toFixed(1) + '%'}</div>
                   <div>{row.value?.toLocaleString() ?? '—'}</div>

@@ -14,8 +14,8 @@
 
 | 平台 | 在 [GitHub Releases](https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest) 中选择 | 安装方式 |
 | --- | --- | --- |
-| macOS 13+ · Apple 芯片和 Intel | `macOS-Universal.dmg` | 打开镜像，将 TokenTier 拖入「应用程序」。v1.4.0 已签名并通过 Apple 公证。 |
-| Windows x64 | `Windows-x64-Setup.exe` | 运行安装程序。v1.4.0 尚未签名，系统可能提示发布者未知。请核对来源和 SHA-256。 |
+| macOS 13+ · Apple 芯片和 Intel | `macOS-Universal.dmg` | 打开镜像，将 TokenTier 拖入「应用程序」。v1.5.0 已签名并通过 Apple 公证。 |
+| Windows x64 | `Windows-x64-Setup.exe` | 运行安装程序。v1.5.0 尚未签名，系统可能提示发布者未知。请核对来源和 SHA-256。 |
 
 发布页提供 `SHA256SUMS.txt`。v1.3.2 之前的版本需要先手动下载安装一次。从 v1.3.2 起，应用默认在启动时检查新版，可在「设置 → 关于」中调整。
 
@@ -36,7 +36,7 @@
 | 哪份套餐可能提前用完？ | [数据洞察 → 额度分析](docs/features.md#额度预测) | 对比 5 小时和每周额度的剩余比例、预计耗尽时间与下次重置时间。样本不足时暂不预测。 |
 | 这笔用量算在哪个账号上？ | [日志](docs/features.md#项目与会话) | 按智能体、套餐或订单、模型组合筛选。无法确认来源的记录单独标记为「待归属」。 |
 | 订阅和按量付费差多少？ | [数据洞察 → 成本分析](docs/features.md#成本分析) | 比较按天折算的订阅费、可核算的 API 费用和同等用量的 API 官价。等效价格仅供比较。 |
-| API 余额还剩多少？ | [供应商列表](docs/features.md#供应商列表) | 查询支持的平台，或手填余额、单价和倍率并关联本机用量。手填余额按成功调用估算。 |
+| API 余额还剩多少？ | [套餐与额度](docs/features.md#套餐与额度) | 查询支持的平台，或手填余额、单价和倍率并关联本机用量。手填余额按成功调用估算。 |
 | 怎么生成使用报告？ | [数据洞察 → AI 报告](docs/features.md#数据洞察) | 在本机检查汇总数据和提示词，再交给自己选择的智能体生成报告。 |
 
 <details>
@@ -67,7 +67,7 @@ macOS 点击顶部浮岛，Windows 点击系统托盘图标。展开套餐即可
 - **在线查询。** 刷新额度、价格和模型列表时会访问相应服务，检查更新时会访问 GitHub。额度查询不会附带会话正文。把报告材料交给云端智能体时，内容可能发送给相应的模型服务。
 - **可用范围。** 自动查询取决于客户端和登录状态。MiniMax Code 需要兼容的 `mcode` 和 Node.js，WorkBuddy 目前提供查看指引和手动录入。费用缺失不代表免费，请以供应商账单为准。
 
-[八个中转平台的查询范围](docs/gateway-quotas.md) · [购买记录与余额扣减](docs/features.md#供应商列表) · [图像、视频和音频计费](docs/media-billing.md)
+[八个中转平台的查询范围](docs/gateway-quotas.md) · [购买记录与余额扣减](docs/features.md#套餐与额度) · [图像、视频和音频计费](docs/media-billing.md)
 
 ## 从源码运行
 

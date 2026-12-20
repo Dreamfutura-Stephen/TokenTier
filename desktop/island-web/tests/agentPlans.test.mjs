@@ -113,14 +113,14 @@ test('switching to an account with no windows never borrows the previous login�
     return cards(view.show({ quota: { ...quota, accounts }, localCalls: ['codex'],
       planActivity: [{ source: 'subscription/codex', agent: 'codex', tokens: 500, calls: 2, seconds: 5 }] }))
   }
-  assert.match(update(1)[0], /200（1号）.*14%.*正在调用/)
+  assert.match(update(1)[0], /200<.*14%.*正在调用/)
   const [before, after] = update(2)
   assert.match(before, /200（1号）.*上次读取/)
   assert.doesNotMatch(before, /正在调用/)
   assert.match(after, /200（2号）.*暂未获取额度.*正在调用/)
   assert.doesNotMatch(after, /14%|500 Token/)
   assert.doesNotMatch(update(null)[0], /正在调用/)
-  assert.match(update(1)[0], /200（1号）.*14%.*正在调用/)
+  assert.match(update(1)[0], /200<.*14%.*正在调用/)
 })
 
 test('cached subscription accounts do not claim API calls or another provider’s number', async () => {
@@ -144,6 +144,16 @@ test('the tray keeps separate Pro tiers in the same usage bar', async () => {
   view.open('usage')
   const plans = view.select('dimension', 'plans')
   assert.match(plans, /flex-grow:30.*flex-grow:20.*flex-grow:10.*ChatGPT Pro 500.*ChatGPT Pro 200.*ChatGPT Pro 100/)
+})
+
+test('plan usage translates an inferred subscription and keeps its account number', async () => {
+  const view = await tray()
+  view.show({ lang: 'en', usage: { checked: now, buckets: [[now, 30, 2]], plans: {
+    'MiniMax Build（推定）': [[now, 20, 1]], 'MiniMax Build（2号）（推定）': [[now, 10, 1]],
+  } } })
+  view.open('usage')
+  const plans = view.select('dimension', 'plans')
+  assert.match(plans, /MiniMax Build \(inferred\).*MiniMax Build #2 \(inferred\)/)
 })
 
 test('permissions default to off and revocation clears cached tray data', async () => {
@@ -598,7 +608,15 @@ test('only channels with multiple visible accounts have headers, and a lone acco
   const expired = { ...accounts[1], windows: [{ minutes: 300, remaining: 0, reset: now }] }
   const single = view.show({ quota: { ...limit, accounts: [accounts[0], accounts[0], expired] } })
   assert.doesNotMatch(single, /quota-channel|sam\*{3}/)
-  assert.match(single, /ChatGPT Pro 200（abc\*{3}）.*14%.*MiniMax Build/)
+  assert.match(single, /ChatGPT Pro 200<.*14%.*MiniMax Build/)
+  const pill = await tray(false)
+  const lone = { ...limit, accounts: [accounts[0], expired] }
+  assert.doesNotMatch(pill.show({ quota: lone }), /abc\*{3}|号/)
+  assert.doesNotMatch(view.show({ quota: lone, lang: 'en' }), /abc\*{3}|#1/)
+  const hint = { ...expired, current: true, windows: [] }
+  const mixed = { quota: { ...limit, accounts: [{ ...accounts[0], current: false }, hint] } }
+  assert.match(view.show(mixed), /abc\*{3}.*sam\*{3}/)
+  assert.doesNotMatch(pill.show(mixed), /abc\*{3}|sam\*{3}/)
   assert.equal(cards(single).length, 2)
   assert.match(view.show({ quota: limit, lang: 'en' }), /<summary>GPT<small>· 2 accounts</)
 })
@@ -686,28 +704,100 @@ test('confirmed key credits and manual estimates only appear with expanded quota
   assert.match(view.show({quota:{checked:now}, balances:[{...row, usedCredits:0}]}), /已用 0 积分/)
 })
 
+const week = {daily:[12,10,30,40,20,68,20], estimated:true}
+
+test('the tray shows a week of credit use only after recorded consumption', async () => {
+  const view = await tray()
+  const show = usage => view.show({quota:{checked:now, creditUsage:usage}})
+  for (const missing of [undefined, {...week,daily:[0,0,0,0,0,0,0]}, {...week,daily:[2]},
+    {...week,estimated:'yes'}, {...week,daily:[0,0,0,0,0,0,-1]}, {...week,daily:[5,0,0,0,0,0,true]}]) {
+    const quiet = show({balance:800,used:100,limit:200,week:missing})
+    assert.doesNotMatch(quiet, /积分|credit-week/)
+    assert.match(quiet, /class="empty"/)
+    assert.doesNotMatch(quiet, /plan-line/)
+  }
+  const active = show({balance:800,week})
+  assert.match(active, /近 7 天消耗（估算）.*200 积分.*20%.*width:20%/)
+  assert.match(active, /过去 0–24 小时   20 积分.*过去 144–168 小时   12 积分.*积分到期/)
+  assert.match(show({balance:0,week}), /width:100%/)
+  assert.doesNotMatch(show({week}), /class="track"|积分余额/)
+  const capped = show({used:500,limit:700,week:{...week,estimated:false}})
+  assert.match(capped, /width:50%/)
+  assert.doesNotMatch(capped, /估算|到期/)
+})
+
+test('historical subscriptions show only the weekly total alongside a valid window', async () => {
+  const view = await tray()
+  const entry = {id:'codex',number:2,current:false,cached:true,checked:now-600,windows:quota.windows,
+    creditUsage:{week,balance:800,used:50,limit:100}}
+  const show = patch => view.show({quota:{checked:now,accounts:[entry],...patch}})
+  assert.match(show({}), /近 7 天消耗（估算）.*200 积分/)
+  assert.doesNotMatch(show({}), /积分余额|已用 50|width:20%/)
+  assert.doesNotMatch(show({signedOut:true}), /积分/)
+  assert.doesNotMatch(show({accounts:[{...entry,windows:[]}]}), /积分/)
+  assert.match(show({accounts:[{...entry,plan:'ChatGPT Pro 200',windows:[]}]}), /ChatGPT Pro 200.*200 积分/)
+})
+
 test('Codex credits attach once to the fresh active subscription, never a cached or alternate account', async () => {
   const view = await tray()
   const windows = [{minutes:300,remaining:32}, {minutes:10080,remaining:51}]
-  const current = {id:'codex', number:1, current:true, checked:now, windows, creditUsage:{used:123.5,resetsAt:now+60}}
-  const other = {...current, number:2, current:false, creditUsage:{used:555}}
-  const legacy = {...quota, windows, creditUsage:{used:99}}
-  const render = item => view.show({quota:{...legacy,accounts:[other, item, {...current,id:'minimax'}]}})
+  const current = {id:'codex', number:1, current:true, checked:now, windows, creditUsage:{week,used:123.5,resetsAt:now+60}}
+  const other = {...current, number:2, current:false, creditUsage:{week,used:555}}
+  const legacy = {...quota, windows, creditUsage:{week,used:99}}
+  const render = item => view.show({quota:{...legacy,accounts:[other, item, {...current,id:'mmx'}]}})
   assert.equal(view.show({quota:legacy}).match(/已用 99 积分/g).length, 1)
   const valid = render(current)
   assert.deepEqual(valid.match(/已用 [\d.]+ 积分/g), ['已用 123.5 积分'])
-  for (const patch of [{cached:true}, {checked:now-241}, {creditUsage:undefined}, {creditUsage:{used:1,resetsAt:now}}, {creditUsage:{used:-5}}]) {
+  for (const patch of [{cached:true}, {checked:now-241}, {creditUsage:undefined}, {creditUsage:{week,used:1,resetsAt:now}}, {creditUsage:{week,used:-5}}]) {
     assert.doesNotMatch(render({...current,...patch}), /已用/)
   }
   assert.doesNotMatch(view.show({quota:legacy,agentPlans:[local]}), /已用/)
 })
 
 test('credit-only readings keep balances unknown and leave compact amounts untouched', async () => {
-  const frame = { quota: { checked:now, creditUsage:{used:35} },
+  const frame = { quota: { checked:now, creditUsage:{week,used:35} },
     balances:[{name:'Relay', unit:'USD', usedCredits:4}] }
   const open = (await tray()).show(frame)
   assert.match(open, /已用 35 积分/)
   assert.match(open, /Relay.*已用 4 积分/)
   assert.doesNotMatch(open, /剩余|undefined|NaN|暂未获取额度/)
   assert.doesNotMatch((await tray(false)).show(frame), /已用|Relay|剩余/)
+})
+
+test('credit balances and spend limits belong to individual providers, separate from quota windows', async () => {
+  const view = await tray()
+  const installed = [{id:'minimax',name:'MiniMax Code',plan:'M Plan · Build',creditUsage:{week,balance:4.5, used:8, limit:15}}]
+  const legacy = {checked:now,plan:'ChatGPT Pro 200', creditUsage:{week,balance:0},installed}
+  const html = view.show({quota:legacy})
+  assert.match(html, /ChatGPT Pro 200.*积分余额 0/)
+  assert.match(html, /MiniMax Build.*积分余额 4.5.*已用 8 \/ 15 积分/)
+  assert.doesNotMatch(html, /暂未获取|NaN|剩余 [\d.]+%/)
+  const compact = (await tray(false)).show({quota:legacy})
+  assert.match(compact, /ChatGPT Pro 200.*剩 0 积分/)
+  assert.match(compact, /MiniMax Build.*剩 4.5 积分/)
+  const current = {id:'minimax',number:2,current:true,checked:now,creditUsage:{week,balance:12,used:0,limit:5}}
+  const show = patch => view.show({quota:{...legacy,accounts:[{...current,...patch},{...current,current:false,number:1,creditUsage:{week,balance:99}}]}})
+  assert.match(show({}), /积分余额 12.*已用 0 \/ 5 积分/)
+  assert.doesNotMatch(show({}), /积分余额 (4.5|99)/)
+  assert.doesNotMatch(show({creditUsage:{week,balance:12,used:2,limit:8,resetsAt:now}}), /已用|上限/)
+  assert.match(show({creditUsage:{week,balance:12,used:2,limit:8,resetsAt:now}}), /积分余额 12/)
+  const partial = checkedAt => show({cached:true,checked:now-600,creditUsage:{week,balance:800,checkedAt}})
+  assert.match(partial(now), /积分余额 800/)
+  assert.doesNotMatch(partial(now-241), /积分余额 800/)
+  for (const patch of [{cached:true},{checked:now-241},{creditUsage:{week,balance:-3,used:true,limit:Infinity}}]) {
+    assert.doesNotMatch(show(patch), /积分余额 (12|99)|已用|上限/)
+  }
+})
+
+test('a wallet change has its own timestamp and never creates a spend estimate', async () => {
+  const view = await tray()
+  const render = patch => view.show({quota:{checked:now,installed:[{id:'minimax',name:'MiniMax Code',plan:'M Plan · Build',
+    creditUsage:{week,balance:800,balanceChange:-20,changedAt:now-60,...patch}}]}})
+  const result = render({})
+  assert.match(result, /积分余额 800.*\d\d:\d\d −20/)
+  assert.doesNotMatch(result, /已用|上限/)
+  assert.match(render({balanceChange:35}), /\+35/)
+  for (const patch of [{balance:undefined},{changedAt:now-86400},{changedAt:now+60},{balanceChange:'20'}]) {
+    assert.doesNotMatch(render(patch), /−20|\+20/)
+  }
 })

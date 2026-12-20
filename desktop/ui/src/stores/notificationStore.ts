@@ -4,7 +4,8 @@ import { invoke, isTauri, sendSystemNotification } from '../lib/tauri.ts'
 export const NOTIF_KEY = 'tokennet_notifications'
 const NOTIF_ITEMS_KEY = 'tokennet_notification_items'
 
-export type NotificationEventType = 'quotaWarning' | 'quotaRefresh' | 'taskDone' | 'taskFail' | 'planExpiry' | 'system'
+const eventTypes = ['quotaWarning', 'quotaRefresh', 'planExpiry', 'system'] as const
+export type NotificationEventType = typeof eventTypes[number]
 
 export type NotificationFailure = 'system' | 'island' | 'voice' | 'storage'
 
@@ -14,11 +15,10 @@ export type NotificationConfig = {
   expiryDays: number
   expiryTime: string
   popupEnabled: boolean
+  systemEnabled: boolean
   voiceEnabled: boolean
   quotaWarning: boolean
   quotaRefresh: boolean
-  taskDone: boolean
-  taskFail: boolean
   quotaThreshold: number
 }
 
@@ -45,6 +45,7 @@ type NotificationState = {
 
 const defaults: NotificationConfig = {
   popupEnabled: true,
+  systemEnabled: true,
   islandEnabled: true,
   voiceEnabled: false,
   planExpiry: true,
@@ -52,8 +53,6 @@ const defaults: NotificationConfig = {
   expiryTime: '09:00',
   quotaWarning: true,
   quotaRefresh: true,
-  taskDone: true,
-  taskFail: true,
   quotaThreshold: 20,
 }
 
@@ -66,9 +65,11 @@ export function loadNotificationConfig(): NotificationConfig {
     const raw = localStorage.getItem(NOTIF_KEY)
     if (!raw) return config
     const saved = JSON.parse(raw)
-    for (const key of ['popupEnabled', 'voiceEnabled', 'islandEnabled', 'planExpiry', 'quotaWarning', 'quotaRefresh', 'taskDone', 'taskFail'] as const) {
+    for (const key of ['popupEnabled', 'voiceEnabled', 'islandEnabled', 'planExpiry', 'quotaWarning', 'quotaRefresh'] as const) {
       if (typeof saved[key] === 'boolean') config[key] = saved[key]
     }
+    // Older versions used popupEnabled for both channels.
+    config.systemEnabled = typeof saved.systemEnabled === 'boolean' ? saved.systemEnabled : config.popupEnabled
     const { expiryDays, expiryTime, quotaThreshold } = saved
     if (validDays(expiryDays)) config.expiryDays = expiryDays
     if (validTime(expiryTime)) config.expiryTime = expiryTime
@@ -81,7 +82,7 @@ function loadNotificationItems(): NotificationItem[] {
   try {
     const raw = localStorage.getItem(NOTIF_ITEMS_KEY)
     const items = raw ? JSON.parse(raw) as NotificationItem[] : []
-    return items.slice(0, 20)
+    return items.filter(item => eventTypes.includes(item?.type)).slice(0, 20)
   } catch {
     return []
   }
@@ -96,7 +97,7 @@ function persistItems(items: NotificationItem[]) {
 
 function eventEnabled(config: NotificationConfig, type: NotificationEventType) {
   if (type === 'system') return true
-  return config[type]
+  return eventTypes.includes(type) && config[type]
 }
 
 function speak(body: string) {
@@ -151,7 +152,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
     }
     if (config.islandEnabled) attempts.push(deliver('island', () =>
       isTauri && invoke<boolean>('publish_island_notification', { title, body })))
-    if (config.popupEnabled) attempts.push(deliver('system', () => sendSystemNotification(title, body)))
+    if (config.systemEnabled) attempts.push(deliver('system', () => sendSystemNotification(title, body)))
     if (config.voiceEnabled) attempts.push(deliver('voice', () => speak(`${title}。${body}`)))
     await Promise.all(attempts)
     return failed

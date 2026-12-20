@@ -34,13 +34,13 @@ export function BillingFilters({ value, onChange }: { value: Filter; onChange: (
 }
 
 const copy: Record<string, string[]> = {
-  zh: ['订阅额度', 'API 余额与配额', '其他渠道', '账号 / 渠道', '周期 / 单位', '今日 Token', '重置 / 到期', '状态 / 操作', '暂未检测到订阅额度', '在供应商列表中填写 API 额度后，可在这里查看。', '已到期', '查询失败', '赠送', '充值', '查询于'],
-  'zh-tw': ['訂閱額度', 'API 餘額與配額', '其他渠道', '帳號 / 渠道', '週期 / 單位', '今日 Token', '重設 / 到期', '狀態 / 操作', '尚未偵測到訂閱額度', '可在供應商列表中填寫 API 額度。', '已到期', '查詢失敗', '贈送', '儲值', '查詢於'],
-  en: ['Subscription limits', 'API balances & limits', 'Other channels', 'Account / channel', 'Window / unit', 'Tokens today', 'Reset / expiry', 'Status / action', 'No subscription limits detected', 'Add an API channel in Providers to see its balance or limits here.', 'Expired', 'Check failed', 'Granted', 'Paid', 'Checked'],
-  ja: ['サブスクの上限', 'API 残高と上限', 'その他の経路', 'アカウント / 経路', '期間 / 単位', '本日のトークン', 'リセット / 期限', '状態 / 操作', 'サブスクの上限は未検出です', 'プロバイダー設定で API 経路を追加すると、残高や上限が表示されます。', '期限切れ', '取得失敗', '付与', '入金', '確認時刻'],
-  ko: ['구독 한도', 'API 잔액 및 한도', '기타 채널', '계정 / 채널', '주기 / 단위', '오늘의 토큰', '초기화 / 만료', '상태 / 작업', '감지된 구독 한도가 없습니다', '공급자 설정에서 API 채널을 추가하면 잔액 또는 한도를 확인할 수 있습니다.', '만료됨', '조회 실패', '지급', '충전', '조회 시각'],
-  es: ['Límites de suscripción', 'Saldos y límites de API', 'Otros canales', 'Cuenta / canal', 'Periodo / unidad', 'Tokens de hoy', 'Reinicio / fin', 'Estado / acción', 'Sin límites de suscripción detectados', 'Añade un canal de API en Proveedores para ver su saldo o límites.', 'Caducado', 'Error de consulta', 'Bonos', 'Recargas', 'Consulta'],
-  fr: ['Quotas d’abonnement', 'Soldes et quotas API', 'Autres canaux', 'Compte / canal', 'Période / unité', 'Tokens du jour', 'Renouvellement / fin', 'État / action', 'Aucun quota d’abonnement détecté', 'Ajoutez un canal API dans Fournisseurs pour voir son solde ou ses quotas.', 'Expiré', 'Échec de la requête', 'Offert', 'Rechargé', 'Vérifié à'],
+  zh: ['订阅额度', 'API 余额与配额', '其他渠道', '账号 / 渠道', '周期 / 单位', '今日 Token', '重置 / 到期', '状态 / 操作', '暂未检测到订阅额度', '在套餐与额度中填写 API 额度后，可在这里查看。', '已到期', '查询失败', '赠送', '充值', '查询于'],
+  'zh-tw': ['訂閱額度', 'API 餘額與配額', '其他渠道', '帳號 / 渠道', '週期 / 單位', '今日 Token', '重設 / 到期', '狀態 / 操作', '尚未偵測到訂閱額度', '可在方案與額度中填寫 API 額度。', '已到期', '查詢失敗', '贈送', '儲值', '查詢於'],
+  en: ['Subscription limits', 'API balances & limits', 'Other channels', 'Account / channel', 'Window / unit', 'Tokens today', 'Reset / expiry', 'Status / action', 'No subscription limits detected', 'Add an API channel in Plans & limits to see its balance or limits here.', 'Expired', 'Check failed', 'Granted', 'Paid', 'Checked'],
+  ja: ['サブスクの上限', 'API 残高と上限', 'その他の経路', 'アカウント / 経路', '期間 / 単位', '本日のトークン', 'リセット / 期限', '状態 / 操作', 'サブスクの上限は未検出です', '「プランと上限」で API 経路を追加すると、残高や上限が表示されます。', '期限切れ', '取得失敗', '付与', '入金', '確認時刻'],
+  ko: ['구독 한도', 'API 잔액 및 한도', '기타 채널', '계정 / 채널', '주기 / 단위', '오늘의 토큰', '초기화 / 만료', '상태 / 작업', '감지된 구독 한도가 없습니다', '플랜 및 한도에서 API 채널을 추가하면 잔액 또는 한도를 확인할 수 있습니다.', '만료됨', '조회 실패', '지급', '충전', '조회 시각'],
+  es: ['Límites de suscripción', 'Saldos y límites de API', 'Otros canales', 'Cuenta / canal', 'Periodo / unidad', 'Tokens de hoy', 'Reinicio / fin', 'Estado / acción', 'Sin límites de suscripción detectados', 'Añade un canal de API en Planes y cuotas para ver su saldo o límites.', 'Caducado', 'Error de consulta', 'Bonos', 'Recargas', 'Consulta'],
+  fr: ['Quotas d’abonnement', 'Soldes et quotas API', 'Autres canaux', 'Compte / canal', 'Période / unité', 'Tokens du jour', 'Renouvellement / fin', 'État / action', 'Aucun quota d’abonnement détecté', 'Ajoutez un canal API dans Offres et quotas pour voir son solde ou ses quotas.', 'Expiré', 'Échec de la requête', 'Offert', 'Rechargé', 'Vérifié à'],
 }
 
 type Balance = { currency: string; total: string; granted: string; topUp: string }
@@ -140,6 +140,7 @@ function QuotaEntry({ row, now }: { row: QuotaRow; now: number }) {
     credits: t('channelCard.creditUnit'), tokens: 'Token', requests: t('channelCard.requestUnit'),
     percent: '%', balance: row.manualUnit || channel?.currency || t('channelCard.balanceUnit'),
   }[quota.unit]
+  const creditsOnly = !!row.creditUsage && windows?.length === 0
   const periods = windows?.length ? windows : [undefined]
   return <tbody>
     {periods.map((w, i) => {
@@ -150,16 +151,17 @@ function QuotaEntry({ row, now }: { row: QuotaRow; now: number }) {
       return <tr key={i}>
         {!i && <th scope="rowgroup" rowSpan={periods.length}>
           {row.name}{(row.detail || row.accountNumber !== undefined) && <small>{accountLabel(row.detail ?? '', row.accountNumber, locale.startsWith('zh'), row.maskedName)}</small>}
-          {row.windows && <CreditUsageDetails usage={row.creditUsage} />}
+          {w && <CreditUsageDetails usage={row.creditUsage} />}
           {row.cachedAt && <small>{locale.startsWith('zh') ? '上次读取' : 'Last seen'} {when(row.cachedAt * 1000)}</small>}
           {row.relay && <small>{relayLabel(row.relay, locale.startsWith('zh'))} · {when(row.relay.checked * 1000)}</small>}
         </th>}
-        <td>{w ? duration(w.minutes) : check?.values || row.query ? t('channelCard.balanceUnit') : unit || (credit ? t('channelCard.creditUnit') : '—')}</td>
+        <td>{w ? duration(w.minutes) : check?.values || row.query ? t('channelCard.balanceUnit') : unit || (credit || creditsOnly ? t('channelCard.creditUnit') : '—')}</td>
         <td aria-live="polite">
           {check?.values ? check.values.map(value => <div className="quota-balance" key={value.currency}>
             <strong>{value.currency} {value.total}</strong>
             <small>{grant} {value.granted} · {topUp} {value.topUp}</small>
           </div>) : row.relay?.unlimited && !quota?.expired ? unlimitedLabel(row.relay.scope, locale.startsWith('zh'))
+            : creditsOnly ? <CreditUsageDetails usage={row.creditUsage} />
             : credit ? <CreditBalance now={now} /> : remaining == null ? <span className="quota-muted">
             {row.issue === 'loading' ? t('common.loading') : row.issue ? source[row.issue] : t('fees.noQuota')}
           </span> :
@@ -180,6 +182,7 @@ function QuotaEntry({ row, now }: { row: QuotaRow; now: number }) {
         </td>}
         <td className="quota-status">
           {w?.reset ? <>{when(w.reset * 1000)}<small>{t('channelCard.resetAfter', { time: duration(Math.ceil((w.reset - now) / 60)) })}</small></>
+            : creditsOnly ? row.creditUsage?.resetsAt ? when(row.creditUsage.resetsAt * 1000) : '—'
             : row.query ? <>
               <button type="button" onClick={query} disabled={pending}>{pending ? t('common.loading') : t('gateway.viewBalance')}</button>
               {check?.failed && <small role="alert">{failed}</small>}

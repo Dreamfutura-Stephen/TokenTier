@@ -35,7 +35,6 @@ struct DeviceQuota {
     struct Account {
         let number: Int
         let maskedName: String?
-        let multiple: Bool
         let current: Bool
         let plan: SubscriptionQuota
     }
@@ -78,7 +77,7 @@ struct DeviceQuota {
         // The top-level windows belong to Codex only, including legacy frames.
         var codexSource = data
         if loading || data["cached"] as? Bool == true || data["codexChecked"] != nil { codexSource["checked"] = data["codexChecked"] }
-        let codex = SubscriptionQuota(codexSource, name: "Codex CLI", now: now, codex: true)
+        let codex = SubscriptionQuota(codexSource, name: "Codex CLI", now: now, readCredits: true)
         var seen = Set<String>()
         if codex.hasUsage || codex.label != nil || (installed == nil && !loading) {
             tools.append(Tool(id: "codex", plan: codex))
@@ -88,8 +87,8 @@ struct DeviceQuota {
             guard let id = item["id"] as? String, !id.isEmpty, let name = item["name"] as? String,
                   !name.isEmpty, seen.insert(id).inserted else { continue }
             var source = item
-            if item["cached"] as? Bool != true { source["checked"] = checked }
-            tools.append(Tool(id: id, plan: SubscriptionQuota(source, name: name, now: now)))
+            if item["cached"] as? Bool != true && item["checked"] == nil { source["checked"] = checked }
+            tools.append(Tool(id: id, plan: SubscriptionQuota(source, name: name, now: now, readCredits: id == "minimax")))
         }
         for item in plans {
             guard let id = item["id"] as? String, !id.isEmpty,
@@ -133,8 +132,11 @@ struct DeviceQuota {
                 value.range(of: #"^[\p{L}\p{N}._-]{3}\*{3}\z"#, options: .regularExpression) != nil
                     && value.contains(where: \.isLetter) ? value : nil
             }
-            let account = Account(number: number, maskedName: mask, multiple: item["multiple"] as? Bool == true, current: current,
-                                  plan: SubscriptionQuota(reading, name: name, now: now, codex: id == "codex" && current))
+            let api = tools[index].sources.contains { $0.id.hasPrefix("local/") }
+            let showCredits = !api && (id == "minimax" ? tools[index].plan.issue != "login"
+                : id == "codex" && data["signedOut"] as? Bool != true && data["mode"] as? String != "api")
+            let account = Account(number: number, maskedName: mask, current: current,
+                                  plan: SubscriptionQuota(reading, name: name, now: now, readCredits: showCredits))
             if !tools[index].accounts.contains(where: { $0.number == number }) {
                 tools[index].accounts.append(account)
             }
@@ -146,6 +148,60 @@ struct DeviceQuota {
         if loading || age < 0 || age >= 30 { return true }
         // Match the desktop refresh cooldown. A guide-only tool cannot supply a reading.
         return age >= 5 && tools.contains { $0.canRefresh && !$0.hasDetails }
+    }
+}
+
+// The wallet balance and the current spending cap are independent readings.
+struct SubscriptionCredits {
+    let balance: Double?
+    let change: (amount: Double, at: Date)?
+    let used: Double?
+    let limit: Double?
+    let reset: Date?
+
+    let daily: [Double]
+    let estimated: Bool
+    let total: Double
+
+    var fraction: Double? {
+        if let balance { return total / (total + balance) }
+        if let limit, let used { return total / (total + max(0, limit - used)) }
+        return nil
+    }
+
+    init?(_ reading: [String: Any]?, now: Date, live: Bool = true) {
+        func valid(_ number: NSNumber) -> Bool {
+            CFGetTypeID(number) != CFBooleanGetTypeID() && (0...9_007_199_254_740_991).contains(number.doubleValue)
+        }
+        guard let week = reading?["week"] as? [String: Any],
+              let values = week["daily"] as? [NSNumber], values.count == 7, values.allSatisfy(valid),
+              let estimate = week["estimated"] as? NSNumber, CFGetTypeID(estimate) == CFBooleanGetTypeID()
+        else { return nil }
+        estimated = estimate.boolValue
+        daily = values.map(\.doubleValue)
+        total = daily.reduce(0, +)
+        guard total > 0, total <= 9_007_199_254_740_991 else { return nil }
+        // History belongs to a numbered account. Only a live login can supply its balance.
+        let data = live ? (reading ?? [:]) : [:]
+        func amount(_ key: String) -> Double? {
+            guard let number = data[key] as? NSNumber, valid(number) else { return nil }
+            return number.doubleValue
+        }
+        balance = amount("balance")
+        if balance != nil, let value = data["balanceChange"] as? NSNumber,
+           CFGetTypeID(value) != CFBooleanGetTypeID(), value.doubleValue != 0, abs(value.doubleValue) <= 9_007_199_254_740_991,
+           let at = amount("changedAt"), at > 0, at.rounded() == at,
+           (0..<86400).contains(now.timeIntervalSince1970 - at) {
+            change = (value.doubleValue, Date(timeIntervalSince1970: at))
+        } else {
+            change = nil
+        }
+        let seconds = amount("resetsAt")
+        let live = data["resetsAt"] == nil || data["resetsAt"] is NSNull ||
+            (seconds.map { $0.rounded() == $0 && $0 > now.timeIntervalSince1970 && $0 <= 253_402_300_799 } ?? false)
+        used = live ? amount("used") : nil
+        limit = live ? amount("limit") : nil
+        reset = used != nil || limit != nil ? seconds.map(Date.init(timeIntervalSince1970:)) : nil
     }
 }
 
@@ -178,10 +234,10 @@ struct SubscriptionQuota {
     let checked: Date?
     let cached: Bool
     let windows: [Window]
-    let usedCredits: Double?
-    var hasUsage: Bool { !windows.isEmpty || usedCredits != nil }
+    let credits: SubscriptionCredits?
+    var hasUsage: Bool { !windows.isEmpty || credits != nil }
 
-    init(_ data: [String: Any]?, name: String = "Codex", now: Date = Date(), codex: Bool = false) {
+    init(_ data: [String: Any]?, name: String = "Codex", now: Date = Date(), readCredits: Bool = false) {
         self.name = name
         let stamp = (data?["checked"] as? NSNumber)?.doubleValue ?? 0
         checked = stamp > 0 ? Date(timeIntervalSince1970: stamp) : nil
@@ -192,16 +248,10 @@ struct SubscriptionQuota {
         let plan = (data?["plan"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         label = fresh && plan?.isEmpty == false ? plan : nil
         issue = fresh ? data?["issue"] as? String : nil
-        // Individual credits belong to a single current account, not a quota window.
-        if codex, fresh, !historical, data?["signedOut"] as? Bool != true,
-           let usage = data?["creditUsage"] as? [String: Any],
-           let used = usage["used"] as? Double, used.isFinite, used >= 0 {
-            let reset = (usage["resetsAt"] as? NSNumber)?.doubleValue
-            usedCredits = usage["resetsAt"] == nil || usage["resetsAt"] is NSNull ||
-                (reset?.isFinite == true && (reset ?? 0) > now.timeIntervalSince1970) ? used : nil
-        } else {
-            usedCredits = nil
-        }
+        let creditData = data?["creditUsage"] as? [String: Any]
+        let walletAt = data?["id"] as? String == "minimax" ? (creditData?["checkedAt"] as? NSNumber)?.doubleValue : nil
+        let walletLive = walletAt.map { $0 > 0 && (0...240).contains(now.timeIntervalSince1970 - $0) } ?? (fresh && !historical)
+        let live = walletLive && data?["current"] as? Bool != false
         let rows = data?["windows"] as? [[String: Any]] ?? []
         windows = rows.compactMap { item in
             guard fresh,
@@ -216,6 +266,9 @@ struct SubscriptionQuota {
             }
             return Window(minutes: minutes, remaining: remaining, reset: reset)
         }
+        let history = historical && fresh && (data?["number"] as? Int ?? 0) > 0 && (label != nil || !windows.isEmpty)
+        credits = readCredits && (live || history) && data?["signedOut"] as? Bool != true && data?["mode"] as? String != "api" && issue != "login"
+            ? SubscriptionCredits(creditData, now: now, live: live) : nil
     }
 }
 
@@ -241,6 +294,9 @@ struct QuotaView: View {
                 }
                 if let balance = plan.balance, balance.remaining != nil {
                     Text(L.remaining + " " + balance.formatted(L)).foregroundStyle(balance.tint)
+                } else if plan.windows.isEmpty, let balance = plan.credits?.balance {
+                    Text(L.creditBalance + " " + balance.formatted(.number.precision(.fractionLength(0...6))))
+                        .foregroundStyle(islandAccent)
                 } else if plan.windows.isEmpty {
                     Text(plan.apiTarget != nil ? L.configureAPI : loading ? L.loadingQuota : L.noLocalQuota)
                         .foregroundStyle(.white.opacity(0.7))
@@ -307,12 +363,59 @@ struct QuotaView: View {
                     }.lineLimit(1).minimumScaleFactor(0.75)
                     if let limit = balance.limit { QuotaBar(fraction: remaining / limit) }
                 }
-                if let used = plan.usedCredits ?? plan.balance?.usedCredits {
+                if let credits = plan.credits {
+                    if credits.balance != nil || credits.used != nil || credits.limit != nil {
+                        ViewThatFits(in: .horizontal) {
+                            HStack { creditLabels(credits) }
+                            VStack(alignment: .leading, spacing: 4) { creditLabels(credits) }
+                        }
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    VStack(spacing: 5) {
+                        HStack(spacing: 5) {
+                            Text(L.weeklyCredits(credits.estimated))
+                            Text(credits.total.formatted(.number.precision(.fractionLength(0...8))) + " " + L.credits)
+                                .bold().foregroundStyle(Color.cyan)
+                            Spacer(minLength: 2)
+                            if let share = credits.fraction {
+                                Text(share.formatted(.percent.precision(.fractionLength(0...2))))
+                            }
+                        }.lineLimit(1).minimumScaleFactor(0.8)
+                        if let share = credits.fraction { QuotaBar(fraction: share, tint: .cyan) }
+                    }
+                    .contentShape(Rectangle())
+                    .help(L.creditBreakdown(credits))
+                }
+                if let used = plan.balance?.usedCredits {
                     Text(L.creditUsage(used, estimated: plan.manual))
                         .foregroundStyle(.white.opacity(0.75)).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
             .font(.system(size: 11)).monospacedDigit().foregroundColor(.white.opacity(0.86))
+        }
+    }
+
+    @ViewBuilder
+    private func creditLabels(_ credits: SubscriptionCredits) -> some View {
+        if let balance = credits.balance {
+            HStack(spacing: 6) {
+                Text(L.creditBalance)
+                Text(balance.formatted(.number.precision(.fractionLength(0...6)))).bold().foregroundStyle(islandAccent)
+                if let change = credits.change {
+                    let time = change.at.formatted(.dateTime.locale(Locale(identifier: L.lang)).hour().minute())
+                    let delta = change.amount.formatted(.number.sign(strategy: .always()).precision(.fractionLength(0...6)))
+                    Text("· " + time + " " + delta).foregroundStyle(.white.opacity(0.65))
+                }
+            }
+        }
+        if let used = credits.used {
+            Text(L.creditUsage(used, estimated: false, limit: credits.limit))
+        } else if let limit = credits.limit {
+            Text(L.creditLimit + " " + limit.formatted(.number.precision(.fractionLength(0...6))))
+        }
+        if let reset = credits.reset {
+            Text(L.reset + " " + reset.formatted(.dateTime.locale(Locale(identifier: L.lang)).month().day().hour().minute()))
+                .frame(maxWidth: .infinity, alignment: .trailing).foregroundStyle(.white.opacity(0.65))
         }
     }
 }
@@ -659,6 +762,7 @@ private struct QuotaGuide: View {
 
 private struct QuotaBar: View {
     let fraction: Double
+    var tint: Color? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
 
@@ -666,7 +770,7 @@ private struct QuotaBar: View {
         GeometryReader { geometry in
             Capsule().fill(.white.opacity(0.12))
                 .overlay(alignment: .leading) {
-                    Capsule().fill(fraction <= 0.1 ? Color.red : fraction <= 0.25 ? .orange : islandAccent)
+                    Capsule().fill(tint ?? (fraction <= 0.1 ? Color.red : fraction <= 0.25 ? .orange : islandAccent))
                         .frame(width: geometry.size.width * min(1, max(0, fraction)))
                         .scaleEffect(x: appeared || reduceMotion ? 1 : 0, anchor: .leading)
                         .onAppear { withAnimation(.easeOut(duration: 0.35)) { appeared = true } }

@@ -2,7 +2,7 @@
 
 **English** · [简体中文](features.md) · [Back to the project](../README.md)
 
-[Data sources](#data-sources) · [Agents](#agents) · [Providers](#providers) · [Usage dashboard](#usage-dashboard) · [Remaining quota](#remaining-quota) · [Desktop shortcuts](#desktop-shortcuts) · [Data Insights](#data-insights) · [Cost analysis](#cost-analysis) · [Quota forecast](#quota-forecast) · [Projects and sessions](#projects-and-sessions) · [Software updates](#software-updates)
+[Data sources](#data-sources) · [Connections](#connections) · [Plans & limits](#plans-and-limits) · [Usage dashboard](#usage-dashboard) · [Remaining quota](#remaining-quota) · [Desktop shortcuts](#desktop-shortcuts) · [Data Insights](#data-insights) · [Cost analysis](#cost-analysis) · [Quota forecast](#quota-forecast) · [Projects and sessions](#projects-and-sessions) · [Software updates](#software-updates)
 
 This guide covers the current source code. All accounts, projects, conversations and amounts in the screenshots are examples.
 
@@ -31,11 +31,11 @@ TokenTier first checks for matching response IDs. It also compares the agent, se
 
 Totals exclude failed third-party requests, records without valid token usage and possible duplicates that cannot be confirmed. Check excluded records in **Logs**. Missing, inaccessible or corrupt files may leave gaps. Compare the originals if timestamps, model aliases or usage fields differ.
 
-## Agents
+## Connections
 
-Enable local agents and sessions, then open **Agents → Rescan**. Select a detected tool to see today's recorded requests and tokens, recent models and data sources. Enable quota access to see supported plans and limits. Some tools can be detected even when their quotas are unavailable.
+Enable local agents and sessions, then open **Connections → Rescan**. Select a detected tool to see today's recorded requests and tokens, recent models and data sources. Enable quota access to see supported plans and limits. Some tools can be detected even when their quotas are unavailable.
 
-## Providers
+## Plans and limits
 
 **Subscription quotas** use the permissions in **Data sources**. Each plan has one row showing remaining quota and reset times side by side for each window. A missing reading is marked as unavailable.
 
@@ -51,7 +51,7 @@ TokenTier recalculates from authorized, deduplicated logs, so refreshing does no
 
 ### Relay balances
 
-Under **Providers → API quotas and rates → Check relay quota**, enter the site URL and API key. Choose automatic detection or select New API, One API, One Hub, Done Hub, Sub2API, LiteLLM, OpenRouter or Vercel AI Gateway. Use HTTPS, or HTTP for a local loopback address. TokenTier queries only the selected site and does not save the key. Enter it again for each check. See [setup and balance coverage in Chinese](gateway-quotas.md).
+Under **Plans & limits → Add API provider**, enter the site URL and API key. Choose automatic detection or select New API, One API, One Hub, Done Hub, Sub2API, LiteLLM, OpenRouter or Vercel AI Gateway. Use HTTPS, or HTTP for a local loopback address. TokenTier queries only the selected site and does not save the key. Enter it again for each check. See [setup and balance coverage in Chinese](gateway-quotas.md).
 
 The key's quota and the account balance are separate. An unlimited key can still run out of account credit. One API estimates use the site's billing endpoint, so check the site's figures if its billing rules differ. Balance checks do not import requests or deduct Magpie and CC Switch usage again. **Use manual estimate** restores your previous starting point.
 
@@ -96,7 +96,7 @@ In **Usage**, compare trends, requests, tokens and shares by **model**, **plan**
 - **Active time** counts each calendar minute with at least one recorded call once. Idle minutes are excluded.
 - **Quota share** uses the provider's reset times to define each window. The estimate is `(100% − remaining percentage) × agent tokens ÷ all locally attributed tokens for that plan` within the window. If 70% of the weekly quota remains and one agent used 40% of the week's recorded tokens, that agent accounts for roughly 12% of the weekly limit. Shared accounts across devices, missing records and model-specific billing weights can affect accuracy.
 
-Use the API card to record a balance and limit. Quick entries from the Mac panel and Windows tray stay separate on your device. For automatic deductions, enter the quota and rates in **Providers** and link local usage.
+Use the API card to record a balance and limit. Quick entries from the Mac panel and Windows tray stay separate on your device. For automatic deductions, enter the quota and rates in **Plans & limits** and link local usage.
 
 ## Data Insights
 

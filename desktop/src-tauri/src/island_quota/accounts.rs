@@ -49,7 +49,7 @@ pub(crate) struct Account {
     pub region: Option<String>,
     pub windows: Vec<Window>,
     #[serde(rename = "creditUsage", skip_serializing_if = "Option::is_none")]
-    credit_usage: Option<CreditUsage>,
+    pub(super) credit_usage: Option<CreditUsage>,
     pub(super) key: String,
 }
 
@@ -68,6 +68,8 @@ struct Entry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     masked_name: Option<String>,
     reading: Reading,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    debits: Vec<super::credits::Debit>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -78,6 +80,16 @@ pub(super) struct Book {
 }
 
 impl Book {
+    pub(super) fn update_credits(&mut self, account: &mut Account, previous: &[Account], now: u64) {
+        if let Some(entry) = self
+            .entries
+            .get_mut(account.number - 1)
+            .filter(|e| e.key == account.key)
+        {
+            super::credits::update(&mut entry.debits, account, previous, now);
+        }
+    }
+
     fn number(&mut self, profile: &Identity, reading: Reading) -> usize {
         let identity = profile.fingerprint;
         if let Some(i) = self
@@ -104,6 +116,7 @@ impl Book {
             key,
             masked_name: profile.masked_name.clone(),
             reading,
+            debits: Vec::new(),
         });
         self.entries.len()
     }
@@ -141,9 +154,16 @@ impl Book {
         q: &mut Quota,
         id: &'static str,
         now: u64,
-        reading: Reading,
+        mut reading: Reading,
         disabled: bool,
     ) {
+        // MiniMax membership and limits come from independent requests. A
+        // balance-only response must not replace still-valid subscription windows.
+        let wallet = if id == "minimax" && reading.windows.is_empty() {
+            reading.credit_usage.take()
+        } else {
+            None
+        };
         let live = !reading.windows.is_empty() || reading.credit_usage.is_some();
         let at = reading.checked;
         let identity = q.identities.get(id).filter(|_| !disabled && at > 0);
@@ -173,6 +193,20 @@ impl Book {
                 last.windows.clear();
                 last.credit_usage = None;
             }
+            let live_wallet = wallet.filter(|_| active);
+            let wallet_only = live_wallet.is_some() && last.windows.is_empty();
+            let credit_usage = match id {
+                "minimax" => live_wallet
+                    .map(|mut value| {
+                        if !wallet_only {
+                            value.checked_at = Some(at);
+                        }
+                        value
+                    })
+                    .or(last.credit_usage),
+                "codex" => last.credit_usage,
+                _ => None,
+            };
             entry.masked_name = entry.masked_name.take().filter(|name| safe_mask(name));
             q.accounts.push(Account {
                 id,
@@ -180,8 +214,8 @@ impl Book {
                 masked_name: entry.masked_name.clone(),
                 multiple,
                 current: active,
-                cached: !active || !live,
-                checked: last.checked,
+                cached: !active || (!live && !wallet_only),
+                checked: if wallet_only { at } else { last.checked },
                 plan: last.plan.clone(),
                 // Only a confirmed current membership can supply an expiry.
                 // Never inherit an older login's term from cached windows.
@@ -193,11 +227,11 @@ impl Book {
                     .and_then(|a| a.expires_at),
                 region: last.region.clone(),
                 windows: last.windows.clone(),
-                credit_usage: last.credit_usage.filter(|_| id == "codex"),
+                credit_usage,
                 key: entry.key.clone(),
             });
             // Counters without a reset deadline are valid only in a live response.
-            last.credit_usage = last.credit_usage.filter(|c| c.resets_at.is_some());
+            last.credit_usage = last.credit_usage.and_then(CreditUsage::historical);
         }
     }
 }

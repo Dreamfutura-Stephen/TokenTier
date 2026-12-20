@@ -66,3 +66,19 @@ html[data-theme=light] .billing-editor { color-scheme: light; }
 .be-review b { margin-right: auto; color: var(--color-text); font-variant-numeric: tabular-nums; }
 .billing-editor [role=alert] { color: var(--color-error); }
 .billing-editor form > p, .billing-editor > p { padding: 12px 24px; }
+.be-official > * + * { margin-top: 8px }
+.be-official button { white-space: nowrap }
+.be-picker h3 { font-size: 13px; margin-bottom: 9px; color: var(--color-text-dim) }
+.be-catalog { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr)); gap: 8px }
+.billing-editor .be-catalog button {
+  gap: 10px; justify-content: flex-start; text-align: left; padding: 11px 12px; min-height: 62px;
+  background: var(--color-bg); border: 1px solid var(--color-border); font-weight: 550; font-size: 13px;
+}
+.be-catalog button:hover { border-color: var(--color-primary); background: var(--color-surface-high) }
+.be-catalog svg { flex: none }
+.be-catalog small { display: block; font-size: 12px; font-weight: 400; color: var(--color-text-dim); margin-top: 3px }
+.be-method { display: flex; background: var(--color-bg); padding: 3px; border-radius: 10px }
+.be-method button { flex: 1; font-size: 13px; color: var(--color-text-dim) }
+.be-method button[aria-pressed=true] { color: var(--color-primary); background: var(--color-surface-high); font-weight: 600 }
+.be-picker-head { display: grid; gap: 14px; padding: 16px 24px 0 }
+.be-picker .be-catalog .material-symbols-outlined { color: var(--color-text-dim); font-size: 22px }

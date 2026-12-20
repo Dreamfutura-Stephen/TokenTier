@@ -114,3 +114,10 @@ test('same Sub2API key cannot join wallet and subscription trends, older gateway
   const legacy = JSON.stringify([args[0], args[1], 'new-api', args[2]])
   assert.equal(await id('new-api', 'key'), await balanceHistoryPrefix(legacy) + relay.unit)
 })
+
+test('manual relay balances deduct local usage until a site reading replaces them', () => {
+  const manual = { ...account, relayPlatform: 'new-api', relay: undefined }
+  const cfg = { ...config, accounts: [manual] }
+  assert.equal(apiDeductions([log], cfg, now).get(account.id).remaining, 13)
+  assert.equal(apiDeductions([log], { ...cfg, accounts: [{ ...manual, relay }] }, now).size, 0)
+})

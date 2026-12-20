@@ -157,6 +157,10 @@ pub(crate) fn label(value: &Value) -> Option<String> {
 // Do not forward arbitrary account fields, limit names or unrecognized plan IDs.
 pub(crate) fn codex_plan(id: &str) -> Option<PlanLabel> {
     let id = id.trim().to_ascii_lowercase();
+    // An old display label lacks the tier evidence of Codex's wire ID "pro".
+    if id == "chatgpt pro" {
+        return Some("ChatGPT Pro");
+    }
     Some(match id.strip_prefix("chatgpt ").unwrap_or(&id) {
         "free" => "ChatGPT Free",
         "go" => "ChatGPT Go",
@@ -206,7 +210,7 @@ fn read_plan_label<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Plan
     let value = Option::<String>::deserialize(d)?;
     Ok(value.as_deref().and_then(|id| {
         // Only the exact labels emitted by previous versions may be migrated.
-        if matches!(id, "ChatGPT Pro Lite" | "ChatGPT Pro" | "ChatGPT Pro Max") {
+        if matches!(id, "ChatGPT Pro Lite" | "ChatGPT Pro Max") {
             return codex_plan(id);
         }
         codex_plan(id)
@@ -618,6 +622,7 @@ mod tests {
             ("promax", "ChatGPT Pro 500"),
             ("pro_100", "ChatGPT Pro 100"),
             ("Pro200", "ChatGPT Pro 200"),
+            ("ChatGPT Pro", "ChatGPT Pro"),
             ("ChatGPT Pro 500", "ChatGPT Pro 500"),
             ("self_serve_business_prolite", "ChatGPT Business"),
             ("edu_pro", "ChatGPT Edu Pro"),

@@ -1,4 +1,5 @@
 import { accountDisplay, currentWindows, type LocalChannels } from '../../lib/localChannels.ts'
+import { subscriptionCredits, type CreditUsage } from '../../lib/quota.ts'
 import { familyId } from './agentActivity.ts'
 import type { BillingMode } from '../../lib/billingTypes'
 
@@ -11,6 +12,7 @@ export type AgentSubscription = {
   maskedName?: string
   accountNumber?: number
   cachedAt?: number
+  creditUsage?: CreditUsage
   plan?: string
   windows: ReturnType<typeof currentWindows>
 }
@@ -29,9 +31,9 @@ export function agentSubscription(key: string, snapshot: LocalChannels | undefin
 
   const { quota } = snapshot
   const device = quota.installed?.find(item => item.id === id)
-  const accounts = quota.accounts?.filter(a => a.id === id)
-  const active = accounts?.find(a => a.current)
-  if (accounts?.length && !active) return
+  const accounts = quota.accounts?.filter(a => a.id === id) ?? []
+  const active = accounts.find(a => a.current)
+  if (accounts.length && !active) return
   const cached = active?.cached ?? (id === 'codex' ? quota.cached : device?.cached)
   const checked = active?.checked ?? (id === 'codex' ? quota.codexChecked : device?.checked) ?? quota.checked
   // The plan flag comes from the same read as the windows. Expire them together.
@@ -50,7 +52,8 @@ export function agentSubscription(key: string, snapshot: LocalChannels | undefin
   const configured = !!provider && channel?.provider.toLowerCase() === provider.toLowerCase() && channel.planType === 'subscription'
   const observedPlan = fresh ? (active ? active.plan : id === 'codex' ? quota.plan : device?.plan) : undefined
   const plan = observedPlan || (!active && configured ? channel?.planLabel : undefined)
-  if (!windows.length && mode !== 'subscription' && !configured && !observedPlan) return
+  const creditUsage = subscriptionCredits(snapshot, now, id, active)
+  if (!windows.length && !creditUsage && mode !== 'subscription' && !configured && !observedPlan) return
 
   // Only the top-level Codex limits can arrive without an identified plan.
   const source = id === 'codex' ? 'Codex' : id === 'claude' ? 'Claude Code' : device?.name ?? id
@@ -58,10 +61,13 @@ export function agentSubscription(key: string, snapshot: LocalChannels | undefin
     provider: provider ?? source,
     source,
     shared,
-    evidence: windows.length ? 'quota' : mode === 'subscription' || observedPlan ? 'account' : 'config',
+    ...(creditUsage && { creditUsage }),
+    evidence: windows.length || creditUsage ? 'quota' : mode === 'subscription' || observedPlan ? 'account' : 'config',
     ...(plan && { plan }),
-    ...(active && accountDisplay(active, accounts ?? [])),
-    ...(cached && windows.length && { cachedAt: checked }),
+    ...(active && accountDisplay(active, accounts.filter(a => a.current
+      || currentWindows(snapshot, now, a.windows, a.checked, true).length
+      || subscriptionCredits(snapshot, now, id, a)))),
+    ...(cached && (windows.length || creditUsage) && { cachedAt: checked }),
     planKnown: id !== 'codex' || mode === 'subscription' || configured || !!observedPlan,
     windows,
   }

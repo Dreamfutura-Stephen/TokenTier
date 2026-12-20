@@ -19,6 +19,7 @@
 .overview-ranking tbody tr:is(:hover,:focus-within) {background:color-mix(in srgb,var(--color-primary) 5%,transparent)}
 .overview-ranking tbody button {gap:9px;text-align:left;color:var(--color-text);font-weight:500}
 .overview-ranking tbody button span {max-width:clamp(130px,15vw,270px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.overview-ranking tbody button small {display:block;color:var(--color-text-dim);font-weight:400;overflow:hidden;text-overflow:ellipsis}
 .overview-ranking tbody button i {width:9px;height:9px;border-radius:3px;flex:none}
 .overview-ranking tbody .material-symbols-outlined {font-size:17px;vertical-align:middle}
 .overview-ranking td small {display:block;color:var(--color-text-dim)}

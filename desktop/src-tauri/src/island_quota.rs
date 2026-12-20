@@ -1,6 +1,8 @@
 // Only normalized plan labels, masked account hints and measurements leave the readers.
 mod accounts;
 mod cache;
+mod credits;
+use credits::CreditUsage;
 mod local;
 mod mcode;
 mod minimax;
@@ -27,45 +29,6 @@ pub struct Window {
     pub(crate) minutes: u64,
     pub(crate) remaining: u64,
     pub(crate) reset: Option<u64>,
-}
-
-// Codex SpendControlLimitSnapshot has its own reset cycle. Neither
-// credits.balance nor the five-hour / weekly percentages measure this spend.
-#[derive(Clone, Copy, serde::Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CreditUsage {
-    used: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    resets_at: Option<u64>,
-}
-
-impl CreditUsage {
-    fn valid(&self, now: u64) -> bool {
-        (0.0..=9_007_199_254_740_991.0).contains(&self.used)
-            && self
-                .resets_at
-                .is_none_or(|at| at > now && at <= 253_402_300_799)
-    }
-
-    fn parse(limit: &Value, now: u64) -> Option<Self> {
-        // The app-server protocol specifies that older clients omit the unit
-        // for credits. Explicit USD caps must never appear as credit spend.
-        if limit.get("unit").is_some_and(|unit| unit != "credit") {
-            return None;
-        }
-        let decimal = limit["used"].as_str()?;
-        if !decimal.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
-            return None;
-        }
-        let usage = Self {
-            used: decimal.parse().ok()?,
-            resets_at: match limit.get("resetsAt") {
-                Some(at) => Some(at.as_u64()?),
-                None => None,
-            },
-        };
-        usage.valid(now).then_some(usage)
-    }
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -103,6 +66,39 @@ pub struct Quota {
 }
 
 impl Quota {
+    // A cached reading is still useful to display, but must never be used to
+    // assign previously unobserved calls to a present-day login.
+    pub(crate) fn active_minimax(&self, now: u64) -> Option<usize> {
+        let fresh = |at| at > 0 && at <= now && now - at <= 240;
+        let mut accounts = self.accounts.iter().filter(|a| a.id == "minimax");
+        let number = if let Some(a) = accounts.next() {
+            (a.current
+                && !a.cached
+                && !a.multiple
+                && fresh(a.checked)
+                && accounts.next().is_none()
+                && a.expires_at.is_none_or(|end| end > now))
+            .then_some(a.number)?
+        } else {
+            let mut agents = self
+                .installed
+                .as_ref()?
+                .iter()
+                .filter(|a| a.id == "minimax");
+            let a = agents.next()?;
+            (!a.cached
+                && fresh(a.checked.unwrap_or(self.checked))
+                && a.issue.is_none()
+                && agents.next().is_none()
+                && a.expires_at.is_none_or(|end| end > now))
+            .then_some(0)?
+        };
+        self.account_periods
+            .iter()
+            .all(|p| p.id != "minimax" || p.number == number)
+            .then_some(number)
+    }
+
     pub(crate) fn account_at(&self, id: &str, at: u64) -> Option<usize> {
         // The cache appends each provider's observations in time order.
         let i = self
@@ -117,10 +113,12 @@ impl Quota {
         id: &'static str,
         tier: &'static str,
         windows: Vec<Window>,
+        checked: u64,
     ) -> Self {
         if id == "codex" {
             return Self {
                 plan: Some(tier),
+                checked,
                 windows,
                 ..Self::default()
             };
@@ -129,6 +127,7 @@ impl Quota {
         agent.plan = Some(tier.into());
         agent.windows = windows;
         Self {
+            checked,
             installed: Some(vec![agent]),
             ..Self::default()
         }
@@ -143,8 +142,7 @@ impl Quota {
         let mut cache = cache::Cache::default();
         let mut quota = Self::default();
         for (identity, checked, windows) in samples {
-            quota = Self::test_subscription(id, tier, windows.clone());
-            quota.checked = *checked;
+            quota = Self::test_subscription(id, tier, windows.clone(), *checked);
             quota.identities.insert(id, (*identity).into());
             cache.merge(&mut quota, *checked);
         }
@@ -200,7 +198,7 @@ fn parse(result: &Value, now: u64) -> Quota {
         plan: plan_type.and_then(crate::usage_parser::codex_plan),
         checked: now,
         codex_reported: limits.is_object(),
-        credit_usage: CreditUsage::parse(&limits["individualLimit"], now),
+        credit_usage: CreditUsage::parse(limits, now),
         windows,
         ..Quota::default()
     }
@@ -348,7 +346,7 @@ pub fn initial() -> Quota {
         routes: crate::local_channels::detect(),
         ..Quota::default()
     };
-    cache::reconcile(&mut quota);
+    cache::reconcile(&mut quota, &[]);
     quota
 }
 
@@ -404,7 +402,7 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
                     if !current.identities.is_empty()
                         || current.accounts.iter().any(|a| a.id == "codex")
                     {
-                        cache::reconcile(current);
+                        cache::reconcile(current, &[]);
                     }
                     true
                 });
@@ -436,6 +434,7 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
                 minimax.expires_at = reading.expires_at;
                 minimax.region = reading.region;
                 minimax.windows = reading.windows;
+                minimax.credit_usage = reading.credit_usage;
                 minimax.issue = reading.issue;
             }
             Err(issue) => minimax.issue = Some(issue),
@@ -457,7 +456,10 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
     quota.routes = crate::local_channels::detect();
     quota.checked = now();
     quota.installed = Some(detected.agents);
-    cache::reconcile(&mut quota);
+    let prior = progress
+        .map(|tx| tx.borrow().accounts.clone())
+        .unwrap_or_default();
+    cache::reconcile(&mut quota, &prior);
     quota
 }
 

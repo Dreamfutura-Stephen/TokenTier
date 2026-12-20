@@ -131,9 +131,16 @@ final class IslandQuotaTests: XCTestCase {
         XCTAssertEqual(state.selection.groups.first?.collapsible, false)
         XCTAssertEqual(state.selection.groups.first?.plans.count, 1)
         XCTAssertEqual(state.selection.compactPlans.first?.windows.count, 2)
-        XCTAssertEqual(state.selection.compactPlans.first?.maskedName, "abc***")
+        XCTAssertNil(state.selection.compactPlans.first?.maskedName)
+        XCTAssertEqual(state.selection.plans[0].displayTitle(IslandStrings()), "ChatGPT Pro 200")
+        var expired = cached
+        expired["windows"] = [["minutes":300, "remaining":0, "reset":stamp-1]]
+        refresh([current, expired])
+        XCTAssertEqual(state.selection.plans[0].displayTitle(IslandStrings()), "ChatGPT Pro 200")
+        XCTAssertNil(state.selection.compactPlans[0].accountNumber)
         refresh([current, cached])
         XCTAssertTrue(state.collapsedQuotaChannels.isEmpty)
+        XCTAssertEqual(state.selection.plans[0].maskedName, "abc***")
     }
 
     func testUsageAccountNamesMatchTheQuotaCards() {
@@ -142,6 +149,11 @@ final class IslandQuotaTests: XCTestCase {
         XCTAssertEqual(strings.usagePlanTitle(title), title)
         XCTAssertEqual(strings.usagePlanTitle(title + "（12号）"), strings.accountTitle(title, number: 12))
         XCTAssertNotEqual(strings.usagePlanTitle(title + "（未归属）"), title)
+        let localized = IslandStrings()
+        XCTAssertEqual(localized.usagePlanTitle("MiniMax Build（推定）"), "MiniMax Build (inferred)")
+        XCTAssertEqual(localized.usagePlanTitle("MiniMax Build（2号）（推定）"), "MiniMax Build (#2) (inferred)")
+        localized.apply(lang: "zh")
+        XCTAssertEqual(localized.usagePlanTitle("MiniMax Build（推定）"), "MiniMax Build（推定）")
     }
 
     func testNumberedSubscriptionsIsolateQuotasAndCallsAcrossAccountSwitches() {
@@ -190,8 +202,11 @@ final class IslandQuotaTests: XCTestCase {
             return state.selection
         }
         XCTAssertEqual(update(1).plans.map(\.id), ["subscription/codex/1"])
+        XCTAssertNil(update(1).plans.first?.accountNumber)
         let switched = update(2)
         XCTAssertEqual(switched.plans.map(\.id), ["subscription/codex/1", "subscription/codex/2"])
+        XCTAssertEqual(switched.plans.map(\.accountNumber), [1, 2])
+        XCTAssertNil(switched.compactPlans[0].accountNumber)
         XCTAssertTrue(switched.plans[0].callers.isEmpty)
         XCTAssertNotNil(switched.plans[1].guide)
         XCTAssertTrue(switched.plans[1].windows.isEmpty)
@@ -259,32 +274,116 @@ final class IslandQuotaTests: XCTestCase {
         XCTAssertEqual(state.tab, .usage)
     }
 
+    private let week: [String:Any] = ["daily":[12,10,30,40,20,68,20], "estimated":true]
+
+    func testCreditProgressRequiresPositiveSevenDayUse() {
+        for daily in [[0,0,0,0,0,0,0],[1,2],[1,2,3,4,5,6,-1],[1,2,3,4,5,6,true]] as [[Any]] {
+            XCTAssertNil(SubscriptionCredits(["balance":800,"week":["daily":daily,"estimated":true]],now:now))
+        }
+        let unused: [String:Any] = ["checked":now.timeIntervalSince1970, "creditUsage":["balance":800,"used":100,"limit":200]]
+        let selection = QuotaSelection(quota:DeviceQuota(unused, now:now), apps:OpenAgents(), activity:IslandActivity(), balances:[])
+        XCTAssertTrue(selection.plans.isEmpty)
+        let active = SubscriptionCredits(["balance":800,"week":week], now:now)
+        XCTAssertEqual(active?.total,200)
+        XCTAssertEqual(active?.estimated,true)
+        XCTAssertEqual(active?.fraction,0.2)
+        XCTAssertEqual(SubscriptionCredits(["balance":0,"week":week], now:now)?.fraction,1)
+        XCTAssertEqual(SubscriptionCredits(["limit":700,"used":500,"week":week], now:now)?.fraction,0.5)
+        XCTAssertNil(SubscriptionCredits(["week":week],now:now)?.fraction)
+    }
+
+    func testHistoricalCreditsShowNoStaleBalanceOrShare() {
+        let entry: [String:Any] = ["id":"codex","number":1,"checked":now.timeIntervalSince1970 - 90,
+                                   "current":false,"cached":true,"windows":[quota],
+                                   "creditUsage":["week":week,"balance":800,"used":45,"limit":100]]
+        var data: [String:Any] = ["checked":now.timeIntervalSince1970,"accounts":[entry]]
+        func select() -> [QuotaPlan] {
+            QuotaSelection(quota:DeviceQuota(data, now:now), apps:OpenAgents(), activity:IslandActivity(), balances:[]).plans
+        }
+        XCTAssertEqual(select().first?.credits?.total,200)
+        XCTAssertNil(select().first?.credits?.fraction)
+        XCTAssertNil(select().first?.credits?.balance)
+        data["accounts"] = [entry.merging(["windows":[]]) { _, v in v }]
+        XCTAssertTrue(select().isEmpty)
+        data["accounts"] = [entry.merging(["windows":[], "plan":"ChatGPT Pro 200"]) { _, v in v }]
+        XCTAssertEqual(select().first?.credits?.total,200)
+        data["signedOut"] = true
+        XCTAssertNil(select().first?.credits)
+    }
+
     func testCodexCreditsStayWithFreshAccountAndOutsideWindows() {
         let checked = now.timeIntervalSince1970
         let windows = [quota, ["minutes":10080, "remaining":22]]
-        var frame: [String: Any] = ["checked":checked, "windows":windows, "creditUsage":["used":99.0]]
+        var frame: [String: Any] = ["checked":checked, "windows":windows, "creditUsage":["week":week,"used":99.0]]
         func credits() -> [Double] {
             let selection = QuotaSelection(quota: DeviceQuota(frame, now:now), apps:OpenAgents(), activity:IslandActivity(), balances:[])
-            return selection.plans.compactMap(\.usedCredits)
+            return selection.plans.compactMap { $0.credits?.used }
         }
         XCTAssertEqual(credits(), [99])
         let current: [String: Any] = ["id":"codex", "number":1, "current":true, "checked":checked,
-                                      "windows":windows, "creditUsage":["used":123.5, "resetsAt":checked + 60]]
+                                      "windows":windows, "creditUsage":["week":week,"used":123.5, "resetsAt":checked + 60]]
         let other = current.merging(["number":2, "current":false]) { _, value in value }
-        let minimax = current.merging(["id":"minimax"]) { _, value in value }
-        frame["accounts"] = [current, other, minimax]
+        let mmx = current.merging(["id":"mmx"]) { _, value in value }
+        frame["accounts"] = [current, other, mmx]
         XCTAssertEqual(credits(), [123.5])
         let invalid: [[String: Any]] = [["cached":true], ["checked":checked - 241], ["creditUsage":NSNull()],
-                                         ["creditUsage":["used":1.0, "resetsAt":checked]], ["creditUsage":["used":-5.0]]]
+                                         ["creditUsage":["week":week,"used":1.0, "resetsAt":checked]], ["creditUsage":["week":week,"used":-5.0]]]
         for patch in invalid {
-            frame["accounts"] = [current.merging(patch) { _, value in value }, other, minimax]
+            frame["accounts"] = [current.merging(patch) { _, value in value }, other, mmx]
             XCTAssertEqual(credits(), [])
+        }
+    }
+
+    func testCreditBalancesAndLimitsAreIndependentAndScopedToTheLiveSubscription() {
+        let checked = now.timeIntervalSince1970
+        let mini: [String: Any] = ["id":"minimax", "name":"MiniMax Code", "plan":"M Plan · Build",
+                                    "creditUsage":["week":week,"balance":4.5,"used":8.0,"limit":15.0]]
+        var frame: [String: Any] = ["checked":checked, "creditUsage":["week":week,"balance":0.0], "installed":[mini]]
+        func selection() -> QuotaSelection {
+            QuotaSelection(quota:DeviceQuota(frame, now:now), apps:OpenAgents(), activity:IslandActivity(), balances:[])
+        }
+        XCTAssertEqual(selection().compactPlans.compactMap { $0.credits?.balance }, [0,4.5])
+        XCTAssertTrue(selection().plans.allSatisfy { $0.guide == nil && $0.windows.isEmpty })
+        XCTAssertEqual(selection().plans.compactMap { $0.credits?.used }, [8])
+        XCTAssertEqual(selection().plans.compactMap { $0.credits?.limit }, [15])
+        let current: [String: Any] = ["id":"minimax","number":2,"current":true,"checked":checked,
+                                       "creditUsage":["week":week,"balance":12.0,"used":0.0,"limit":5.0]]
+        let other = current.merging(["current":false, "number":1,"creditUsage":["week":week,"balance":99.0]]) { _, v in v }
+        frame["accounts"] = [other, current]
+        XCTAssertEqual(selection().plans.compactMap { $0.credits?.balance }, [0,12])
+        XCTAssertEqual(selection().plans.compactMap { $0.credits?.used }, [0])
+        for age in [0, 241] {
+            let partial: [String: Any] = ["cached":true,"checked":checked - 600,
+                                          "creditUsage":["week":week,"balance":800.0,"checkedAt":checked - Double(age)]]
+            frame["accounts"] = [other, current.merging(partial) { _, v in v }]
+            XCTAssertEqual(selection().plans.compactMap { $0.credits?.balance }, age == 0 ? [0,800] : [0])
+        }
+        let patches: [[String:Any]] = [["cached":true],["checked":checked - 241],["creditUsage":["week":week,"balance":-3,"used":true,"limit":Double.infinity]]]
+        for patch in patches {
+            frame["accounts"] = [other, current.merging(patch) { _, v in v }]
+            XCTAssertEqual(selection().plans.compactMap { $0.credits?.balance }, [0])
+            XCTAssertTrue(selection().plans.compactMap { $0.credits?.used }.isEmpty)
+        }
+        frame["accounts"] = [current.merging(["creditUsage":["week":week,"resetsAt":checked,"limit":4.0,"used":2.0,"balance":12.0]]) { _, v in v }]
+        XCTAssertEqual(selection().plans.compactMap { $0.credits?.balance }, [0,12])
+        XCTAssertTrue(selection().plans.compactMap { $0.credits?.limit }.isEmpty)
+    }
+
+    func testWalletChangeIsNotSpendAndExpiresIndependently() {
+        let stamp = now.timeIntervalSince1970
+        let data: [String:Any] = ["week":week,"balance":800.0, "balanceChange":-20.0, "changedAt":stamp-60]
+        let reading = SubscriptionCredits(data, now:now)
+        XCTAssertEqual(reading?.balance, 800)
+        XCTAssertEqual(reading?.change?.amount, -20)
+        XCTAssertNil(reading?.used)
+        for patch in [["balance":NSNull()], ["balanceChange":0], ["changedAt":stamp+1], ["changedAt":stamp-86400]] as [[String:Any]] {
+            XCTAssertNil(SubscriptionCredits(data.merging(patch) { _, v in v }, now:now)?.change)
         }
     }
 
     func testCreditsWithoutBalancesStayOutOfCompactQuotas() {
         let state = IslandState()
-        let codex: [String:Any] = ["checked":Date().timeIntervalSince1970, "creditUsage":["used":35.0]]
+        let codex: [String:Any] = ["checked":Date().timeIntervalSince1970, "creditUsage":["week":week,"used":35.0]]
         state.applyData(["quotaAllowed":true, "quota":codex, "balances":[["name":"Relay", "unit":"USD", "usedCredits":4.0]]])
         XCTAssertEqual(state.selection.plans.count, 2)
         XCTAssertTrue(state.selection.compactPlans.isEmpty)

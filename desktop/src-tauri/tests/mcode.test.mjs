@@ -51,7 +51,7 @@ function client(t) {
           }
         }
         return { hasTokenPlan: !process.env.INACTIVE, quotaState: process.env.UNAVAILABLE ? 'unavailable' : 'available',
-          summary: { tier: process.env.TIER, creditBalance: 'private', expiresAtMs: process.env.LAPSED ? 1 : Number(process.env.EXPIRES_MS) },
+          summary: { tier: process.env.TIER, creditBalance: process.env.BALANCE ?? 'private', expiresAtMs: process.env.LAPSED ? 1 : Number(process.env.EXPIRES_MS) },
           quota: {
           account: 'private', fiveHour: { remainingPercent: 0, unlimited: false, resetAtMs: 1234, id: 'private', tier: 'private' }
         }}
@@ -178,4 +178,17 @@ test('MiniMax exports only the actual plan expiry in seconds, even without limit
     assert.equal(JSON.parse(response).expiresAt, 4102444800)
     assert.doesNotMatch(response, /private|creditBalance|expiresAtMs/)
   }
+})
+
+test('MiniMax exposes only validated credit balances, including zero without subscription windows', t => {
+  const { run } = client(t)
+  for (const [BALANCE, expected] of [['800', 800], ['0', 0], ['1,234.50', 1234.5], ['0.25', 0.25]]) {
+    const [code, result] = run({ BALANCE, UNAVAILABLE: '1', TIER: 'Build' })
+    assert.equal(code, 0)
+    assert.deepEqual(JSON.parse(result), { region:'cn', tier:'Build', balance:expected })
+  }
+  for (const BALANCE of ['-1', ' ', '1e3', '1,2', 'NaN', '9007199254740992', '50 USD', '2/5', 'a@b']) {
+    assert.equal(JSON.parse(run({ BALANCE })[1]).balance, undefined)
+  }
+  assert.deepEqual(run({ BALANCE:'800', INACTIVE:'1' }), [4,''])
 })

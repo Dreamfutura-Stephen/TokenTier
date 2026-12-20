@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ProviderIcon } from '../../components/icons/ProviderIcons'
-import { notificationPermission, openExternalUrl } from '../../lib/tauri'
+import { useNotificationStore } from '../../stores/notificationStore'
+import { isWindowsPlatform, notificationPermission, openExternalUrl } from '../../lib/tauri'
 import { relayName } from '../../lib/relayPlatforms'
 import { relayKeys, selectGateways, sourcePreferences, useSources, type Preferences } from '../../stores/sourceStore'
 import { sourceLabels } from './labels'
@@ -38,29 +39,6 @@ function Icon({ name }: { name: keyof typeof icons }) {
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={icons[name]} /></svg>
 }
 
-function NotificationAccess({ labels }: { labels: ReturnType<typeof sourceLabels> }) {
-  const [permission, setPermission] = useState<Awaited<ReturnType<typeof notificationPermission>>>()
-  const [pending, setPending] = useState(false)
-  useEffect(() => {
-    let active = true
-    void notificationPermission().then(value => { if (active) setPermission(value) })
-    return () => { active = false }
-  }, [])
-  async function request() {
-    setPending(true)
-    setPermission(await notificationPermission(true))
-    setPending(false)
-  }
-  return <div className="source-notifications">
-    <Icon name="bell" />
-    <span>{labels.notifications}</span>
-    <small role="status">{permission === 'granted' ? labels.notifyGranted :
-      permission === 'denied' ? labels.notifyDenied : permission === 'unavailable' ? labels.notifyUnavailable : ''}</small>
-    {permission !== 'granted' && permission !== 'denied' &&
-      <button type="button" disabled={!permission || pending} onClick={request}>{labels.notifyAllow}</button>}
-  </div>
-}
-
 function ProviderGuides() {
   const { i18n } = useTranslation()
   const labels = sourceLabels(i18n.language)
@@ -90,7 +68,16 @@ export default function Sources({ onboarding = false }: { onboarding?: boolean }
   const labels = sourceLabels(i18n.language)
   const { data, save, reload, error } = useSources()
   const [draft, setDraft] = useState<Preferences>()
-  const [status, setStatus] = useState<'idle' | 'busy' | 'saved' | 'failed'>('idle')
+  const [status, setStatus] = useState<'idle' | 'busy' | 'saved' | 'failed' | 'notifyFailed'>('idle')
+  const [notifications, setNotifications] = useState(() => useNotificationStore.getState().config)
+  const [permission, setPermission] = useState<Awaited<ReturnType<typeof notificationPermission>>>()
+  const blocked = permission === 'denied' || permission === 'unavailable'
+  useEffect(() => {
+    if (!onboarding) return
+    let active = true
+    void notificationPermission().then(value => { if (active) setPermission(value) })
+    return () => { active = false }
+  }, [onboarding])
   const busy = status === 'busy'
   const current = sourcePreferences(data)
   const chosen = draft ?? (onboarding ? sourcePreferences(data, true) : current)
@@ -105,13 +92,33 @@ export default function Sources({ onboarding = false }: { onboarding?: boolean }
     setStatus('idle')
   }
 
-  async function update(next?: Preferences) {
+  function notificationHint() {
+    if (!notifications.systemEnabled && !blocked) return labels.notifyHint
+    if (permission === 'default') return labels.notifyRequest
+    return t('settings.permissionStatus.' + (permission ?? 'checking'))
+  }
+
+  async function update(action: 'authorize' | 'skip' | 'refresh') {
     setStatus('busy')
     try {
-      if (next) await save(next)
-      else await reload()
+      if (onboarding && action === 'authorize') {
+        let result = permission
+        if (notifications.systemEnabled && result === 'default') {
+          result = await notificationPermission(true)
+          setPermission(result)
+        }
+        const saved = useNotificationStore.getState().setConfig({
+          ...notifications, systemEnabled: notifications.systemEnabled && result === 'granted',
+        })
+        if (!saved) {
+          setStatus('notifyFailed')
+          return
+        }
+      }
+      if (action === 'refresh') await reload()
+      else await save(action === 'skip' ? empty : chosen)
       setDraft(undefined)
-      setStatus(next ? 'saved' : 'idle')
+      setStatus(action === 'refresh' ? 'idle' : 'saved')
     } catch {
       setStatus('failed')
     }
@@ -124,7 +131,7 @@ export default function Sources({ onboarding = false }: { onboarding?: boolean }
         <p>{onboarding ? labels.intro : labels.manage}</p>
       </div>
       {(!onboarding || error) && <button type="button" disabled={busy || (!onboarding && changed)}
-        onClick={() => void update()}><Icon name="refresh" />{t('common.refresh')}</button>}
+        onClick={() => void update('refresh')}><Icon name="refresh" />{t('common.refresh')}</button>}
     </header>
     {legacy && <p role="alert">
       {!!data?.legacyAgents.length && <strong>{data.legacyAgents.join(' · ')} — </strong>}{labels.legacy}
@@ -168,19 +175,38 @@ export default function Sources({ onboarding = false }: { onboarding?: boolean }
           })}
         </div>
       </section>
-      {onboarding && <NotificationAccess labels={labels} />}
+      {onboarding && <section className="source-notifications" aria-labelledby="notification-heading">
+        <h2 id="notification-heading"><Icon name="bell" />{t('settings.notifications')}</h2>
+        <div className="notification-choices">
+          {([
+            ['popupEnabled', t('settings.popupNotify')],
+            ['islandEnabled', t(isWindowsPlatform() ? 'settings.trayNotify' : 'settings.islandNotify')],
+            ['systemEnabled', t('settings.systemNotify')],
+          ] as const).map(([key, name]) => {
+            const system = key === 'systemEnabled'
+            return <label key={key}>
+              <input type="checkbox" disabled={system && blocked} checked={notifications[key] && !(system && blocked)}
+                aria-describedby={system ? 'notification-hint' : undefined}
+                onChange={e => setNotifications({ ...notifications, [key]: e.target.checked })} />
+              {name}
+            </label>
+          })}
+        </div>
+        <p id="notification-hint" role="status">{notificationHint()}</p>
+      </section>}
     </fieldset>}
     {(error || status === 'failed') && <p role="alert">{labels.failed}</p>}
+    {status === 'notifyFailed' && <p role="alert">{t('settings.notifySaveFailed')}</p>}
     <footer>
       <p role="status"><Icon name={status === 'saved' ? 'check_circle' : 'lock'} />
         {status === 'saved' ? labels.saved : labels.privacy}</p>
-      {onboarding ? <button type="button" disabled={busy} onClick={() => void update(empty)}>{labels.skip}</button>
+      {onboarding ? <button type="button" disabled={busy} onClick={() => void update('skip')}>{labels.skip}</button>
         : changed && <button type="button" disabled={busy} onClick={() => {
           setDraft(undefined)
           setStatus('idle')
         }}>{t('common.cancel')}</button>}
-      <button type="button" className="authorize" disabled={!data || busy || !changed}
-        onClick={() => void update(chosen)}>{onboarding ? labels.grant : t('common.save')}</button>
+      <button type="button" className="authorize" disabled={!data || busy || !changed || (onboarding && notifications.systemEnabled && !permission)}
+        onClick={() => void update('authorize')}>{onboarding ? labels.grant : t('common.save')}</button>
     </footer>
     {!onboarding && <ProviderGuides />}
   </div>

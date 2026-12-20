@@ -3,13 +3,13 @@ import { useTranslation } from 'react-i18next'
 import { isMacPlatform, useAppStore, ACCENT_PRESETS, type SettingsSection } from '../../stores/appStore'
 import AppUpdateButton from '../../components/AppUpdateButton'
 import { updateBusy, useAppUpdate } from '../../stores/appUpdateStore'
-import { isTauri, isWindowsPlatform, notificationPermission } from '../../lib/tauri'
+import { isTauri, isWindowsPlatform, notificationPermission, openExternalUrl } from '../../lib/tauri'
 import { useNotificationStore, type NotificationConfig, type NotificationFailure } from '../../stores/notificationStore'
 import './notifications.css'
 import Sources from '../Sources'
 import ShortcutsPanel from './ShortcutsPanel'
 import { useAgentDetection, quotaGuide, quotaPath } from '../../lib/detectedAgents'
-import { directory, hiddenAgentsKey, loadHiddenAgents, searchAgents } from '../../lib/agentDirectory'
+import { installedAgents, searchAgents } from '../../lib/agentDirectory'
 import { version as appVersion } from '../../../package.json'
 import { AgentMark } from '../../components/AgentMark'
 
@@ -20,7 +20,7 @@ const NAV: { id: Sect; labelKey: string }[] = [
   { id: 'sources',       labelKey: 'nav.sources' },
   { id: 'appearance',    labelKey: 'settings.appearance' },
   { id: 'shortcuts',     labelKey: 'settings.shortcuts' },
-  { id: 'agents-config', labelKey: 'nav.agents' },
+  { id: 'agents-config', labelKey: 'agents.localAgents' },
   { id: 'notifications', labelKey: 'settings.notifications' },
   { id: 'about',         labelKey: 'settings.about' },
 ]
@@ -153,6 +153,7 @@ function NotificationsPanel() {
   const islandLabel = t(windows ? 'settings.trayNotify' : 'settings.islandNotify')
 
   useEffect(() => {
+    if (!config.systemEnabled) return
     let active = true
     const refresh = () => {
       void notificationPermission().then(value => {
@@ -162,7 +163,7 @@ function NotificationsPanel() {
     refresh()
     window.addEventListener('focus', refresh)
     return () => { active = false; window.removeEventListener('focus', refresh) }
-  }, [])
+  }, [config.systemEnabled])
 
   function update(patch: Partial<NotificationConfig>) {
     setDraft(prev => ({
@@ -194,7 +195,7 @@ function NotificationsPanel() {
       }, config)
       setFailures(failed)
       setFeedback(failed.length ? 'failed' : 'sent')
-      if (config.popupEnabled) setPermission(await notificationPermission())
+      if (config.systemEnabled) setPermission(await notificationPermission())
     } finally { setPending(undefined) }
   }
 
@@ -203,13 +204,14 @@ function NotificationsPanel() {
     voice: t('settings.voiceNotify'), storage: t('windowChrome.notifCenter'),
   }
   const labels = {
-    popupEnabled: t('settings.popupNotify'), islandEnabled: islandLabel, voiceEnabled: methods.voice,
+    popupEnabled: t('settings.popupNotify'), systemEnabled: methods.system,
+    islandEnabled: islandLabel, voiceEnabled: methods.voice,
     planExpiry: t('settings.expiryReminder'), quotaWarning: t('settings.quotaWarning'),
-    quotaRefresh: t('settings.quotaRefresh'), taskDone: t('settings.taskDone'), taskFail: t('settings.taskFail'),
+    quotaRefresh: t('settings.quotaRefresh'),
   }
   function toggle(key: keyof typeof labels, desc?: string) {
-    const withControls = (key === 'planExpiry' || key === 'quotaWarning' || key === 'popupEnabled') && config[key]
-    return <Row key={key} label={labels[key]} desc={desc} divider={!withControls && key !== 'taskFail'}>
+    const withControls = (key === 'planExpiry' || key === 'quotaWarning' || key === 'systemEnabled') && config[key]
+    return <Row key={key} label={labels[key]} desc={desc} divider={!withControls && key !== 'quotaRefresh'}>
       <Toggle ariaLabel={labels[key]} checked={config[key]} onChange={value => update({ [key]: value })} />
     </Row>
   }
@@ -229,7 +231,8 @@ function NotificationsPanel() {
       <section>
         <h3>{t('settings.notificationMethods')}</h3>
         {toggle('popupEnabled', t('settings.popupNotifyDesc'))}
-        {config.popupEnabled && <div className="notification-permission">
+        {toggle('systemEnabled', t('settings.systemNotifyDesc'))}
+        {config.systemEnabled && <div className="notification-permission">
           <span role="status">{t('settings.permissionStatus.' + (permission ?? 'checking'))}</span>
           {permission === 'default' &&
             <button className="notification-action" type="button" disabled={!!pending} onClick={authorize}>
@@ -269,8 +272,6 @@ function NotificationsPanel() {
           <strong>{config.quotaThreshold}%</strong>
         </label>}
         {toggle('quotaRefresh', t('settings.quotaRefreshDesc'))}
-        {toggle('taskDone', t('settings.taskDoneDesc'))}
-        {toggle('taskFail', t('settings.taskFailDesc'))}
       </section>
     </div>
   </form>
@@ -280,53 +281,52 @@ function AgentConfigPanel() {
   const { t, i18n } = useTranslation()
   const guide = quotaGuide(i18n.language)
   const { installed, status, refresh } = useAgentDetection()
-  const [hidden, setHidden] = useState(loadHiddenAgents)
   const [search, setSearch] = useState('')
-  const [saveFailed, setSaveFailed] = useState(false)
-  const matches = searchAgents(directory, search, key => t(key))
-  const groups = [
-    { heading: 'agents.installed', agents: matches.filter(agent => installed[agent.key] === true), detected: true },
-    { heading: 'agents.undetected', agents: matches.filter(agent => installed[agent.key] === false), detected: false },
-    { heading: 'settings.agentCardsAvailable', agents: matches.filter(agent => installed[agent.key] == null), detected: false },
-  ]
-
-  function setVisible(key: string, visible: boolean) {
-    const next = new Set(hidden)
-    if (visible) next.delete(key)
-    else next.add(key)
-    try {
-      localStorage.setItem(hiddenAgentsKey, JSON.stringify([...next]))
-      setHidden(next)
-      setSaveFailed(false)
-    } catch { setSaveFailed(true) }
-  }
+  const detected = installedAgents(installed)
+  const matches = searchAgents(detected, search, key => t(key))
+  const [linkFailed, setLinkFailed] = useState(false)
+  const issue = new URL('https://github.com/Dreamfutura-Stephen/TokenTier/issues/new')
+  issue.searchParams.set('title', '[Agent integration] ')
+  issue.searchParams.set('body', [
+    '智能体名称与厂商 / Agent and vendor',
+    '官网与公开文档 / Website and public documentation',
+    '支持的系统与客户端类型 / Platforms and client type (CLI, IDE, desktop)',
+    '可提供的用量或额度接口 / Usage or quota API documentation',
+    '请勿提交密钥、账号或真实会话数据。Do not include secrets, accounts or private logs.',
+  ].join('\n\n'))
 
   return <div className="settings-agent-config">
     <header className="settings-agent-head">
-      <h2>{t('agents.manage')}</h2>
-      <p>{t('settings.agentCardSubtitle')}</p>
+      <div>
+        <h2>{t('agents.localAgents')}</h2>
+        <p>{t('settings.agentCardSubtitle')}</p>
+      </div>
+      <button type="button" className="agent-integration" onClick={() => {
+        setLinkFailed(false)
+        void openExternalUrl(issue.href).catch(() => setLinkFailed(true))
+      }}>{t('settings.agentIntegration')} <span aria-hidden="true">↗</span></button>
     </header>
-    <div className="settings-agent-toolbar">
+    {linkFailed && <p role="alert">GitHub · https://github.com/Dreamfutura-Stephen/TokenTier/issues/new</p>}
+    {status !== 'unavailable' && <div className="settings-agent-toolbar">
       <label className="settings-agent-search">
         <span className="material-symbols-outlined" aria-hidden="true">search</span>
         <input type="search" value={search} onChange={event => setSearch(event.target.value)}
           placeholder={t('agents.search')} aria-label={t('agents.search')} />
       </label>
-      {status !== 'unavailable' && <button type="button" disabled={status === 'loading'} onClick={refresh}>
+      <button type="button" disabled={status === 'loading'} onClick={refresh}>
         <span className="material-symbols-outlined" aria-hidden="true">refresh</span>
         {t(status === 'loading' ? 'common.loading' : 'agents.rescan')}
-      </button>}
-    </div>
-    {saveFailed && <p role="alert">{t('agents.failed')}</p>}
+      </button>
+    </div>}
     {status === 'error' && <p role="alert">{t('agents.scanFailed')}</p>}
     {status === 'unavailable' && <p role="status">{t('usage.desktop')}</p>}
-    {!matches.length && <p role="status">{t('agents.noMatch')}</p>}
-    {groups.map(({ heading, agents, detected }) => agents.length > 0 &&
-      <section key={heading} aria-label={t(heading)}>
-        <h3>{t(heading)} <span>{agents.length}</span></h3>
+    {status === 'ready' && !matches.length && <p role="status">
+      {t(detected.length ? 'agents.noMatch' : 'agents.noneInstalled')} {t('settings.agentIntegrationHint')}
+    </p>}
+    {matches.length > 0 && <section aria-label={t('agents.installed')}>
+        <h3>{t('agents.installed')} <span>{matches.length}{matches.length !== detected.length && ' / ' + detected.length}</span></h3>
         <div className="settings-agent-entries">
-          {agents.map(agent => {
-            const visible = !hidden.has(agent.key)
+          {matches.map(agent => {
             const description = 'descKey' in agent ? t(agent.descKey)
               : quotaPath(agent.key, guide) ?? agent.vendor + ' · ' + agent.kind
             return <div className="settings-agent-entry" key={agent.key}>
@@ -335,13 +335,10 @@ function AgentConfigPanel() {
                 <strong>{agent.name}</strong>
                 <p title={description}>{description}</p>
               </div>
-              {detected && <Toggle checked={visible} onChange={value => setVisible(agent.key, value)}
-                ariaLabel={t(visible ? 'settings.agentCardDisable' : 'settings.agentCardEnable', { name: agent.name })} />}
             </div>
           })}
         </div>
-      </section>
-    )}
+      </section>}
   </div>
 }
 

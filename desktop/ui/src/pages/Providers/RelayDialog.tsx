@@ -4,7 +4,8 @@ import type { Account, RelayQuota } from '../../lib/billingTypes'
 import { cleanApiAddress } from '../../lib/providerDetails'
 import { officialRelay, relayAddresses, relayPlatforms, type RelayPlatform } from '../../lib/relayPlatforms'
 import { relayHistoryId, saveQuotaReadings } from '../../lib/quotaHistory'
-import { invoke } from '../../lib/tauri'
+import { apiQuotaDraft, apiQuotaUnits, parseApiQuota } from '../../components/ApiQuotaValue'
+import { invoke, isTauri } from '../../lib/tauri'
 import { useAppStore } from '../../stores/appStore'
 import { useBillingStore } from '../../stores/billingStore'
 import { canQueryRelay, relayKeys, useSources } from '../../stores/sourceStore'
@@ -21,15 +22,15 @@ const errors: Record<string, [string,string]> = {
   save: ['无法保存，请重试。', 'Unable to save. Please try again.'],
 }
 
-export default function RelayDialog({ account, close }: { account?: Account; close: () => void }) {
+export default function RelayDialog({ account, platform, back, close }: { platform: RelayPlatform | 'auto'; back?: () => void; account?: Account; close: () => void }) {
   const { t, i18n } = useTranslation()
   const zh = i18n.language.startsWith('zh')
   const sources = useSources(s => s.data)
   const allowed = sources?.quota.enabled
   const dialog = useRef<HTMLDialogElement>(null)
-  const [customAddress, setCustomAddress] = useState('')
-  const [platform, setPlatform] = useState<RelayPlatform | 'auto'>(account?.relay?.platform ?? 'auto')
-  const fixedAddress = account?.apiUrl || (platform !== 'auto' && relayAddresses[platform])
+  const label = platform === 'auto' ? (zh ? '自定义中转站' : 'Custom relay') : relayPlatforms[platform].name
+  const [customAddress, setCustomAddress] = useState(account?.apiUrl ?? '')
+  const fixedAddress = platform === 'auto' ? undefined : relayAddresses[platform]
   const address = fixedAddress || customAddress
   const official = officialRelay(address)
   const selected = platform === 'auto' ? official : platform
@@ -37,7 +38,9 @@ export default function RelayDialog({ account, close }: { account?: Account; clo
     : relayKeys.some(id => (!address || !relayAddresses[id]) && canQueryRelay(sources, id))
   const denied = errors.relay_permission_denied[zh ? 0 : 1]
   const hint = selected && relayPlatforms[selected]?.[zh ? 'zh' : 'en']
-  const [name, setName] = useState(account?.name ?? '')
+  const [name, setName] = useState(account?.name ?? (platform === 'auto' ? '' : label))
+  const [query, setQuery] = useState(!!(isTauri && permitted && (!account?.apiQuota || account.relay)))
+  const [draft, setDraft] = useState(() => apiQuotaDraft(account?.relay ? undefined : account?.apiQuota))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -55,12 +58,27 @@ export default function RelayDialog({ account, close }: { account?: Account; clo
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (busy || !permitted) return
+    if (busy || (query && !permitted)) return
     const url = cleanApiAddress(address)
     if (!url || (!url.startsWith('https://') && !['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname))) return setError(errors.invalid_address[zh ? 0 : 1])
     if (!name.trim() || useBillingStore.getState().config.accounts.some(a =>
       a.id !== account?.id && a.name.trim().toLowerCase() === name.trim().toLowerCase())) {
       return setError(zh ? '请输入不重复的供应商名称。' : 'Enter a unique provider name.')
+    }
+    if (!query) {
+      const apiQuota = parseApiQuota(draft)
+      if (typeof apiQuota === 'string') return setError(apiQuota === 'limit'
+        ? (zh ? '总额度应大于零且不小于剩余额度。' : 'Total must be positive and cover the remaining quota.')
+        : (zh ? '请输入有效的剩余额度。' : 'Enter a valid remaining quota.'))
+      setBusy(true)
+      try {
+        await save({ ...account, id: account?.id ?? crypto.randomUUID(), name: name.trim(), mode: 'api',
+          rules: account?.rules ?? [], apiUrl: url, relayPlatform: platform, relay: undefined,
+          apiQuota, apiQuotaFrom: Math.floor(Date.now() / 1000) + 1 })
+        close()
+      } catch { setError(errors.save[zh ? 0 : 1]) }
+      finally { setBusy(false) }
+      return
     }
     const input = e.currentTarget.elements.namedItem('key') as HTMLInputElement
     const key = input.value.trim()
@@ -75,7 +93,7 @@ export default function RelayDialog({ account, close }: { account?: Account; clo
       const historyId = await relayHistoryId(id, url, key, result)
       if (!canQueryRelay(useSources.getState().data, result.platform)) throw 'relay_permission_denied'
       await save({ ...account, id, name: name.trim(), mode: 'api', rules: account?.rules ?? [],
-        apiUrl: url, relay: { ...result, checked, historyId } })
+        apiUrl: url, relayPlatform: result.platform, relay: { ...result, checked, historyId } })
       if (!result.unlimited && result.remaining != null && (!result.expiresAt || result.expiresAt > checked)) {
         saveQuotaReadings([{ id: historyId, point: [checked, result.remaining, null] }], checked)
       }
@@ -85,50 +103,44 @@ export default function RelayDialog({ account, close }: { account?: Account; clo
     } finally { setBusy(false) }
   }
 
-  async function manual() {
-    if (!account || busy) return
-    setBusy(true)
-    try {
-      await save({ ...account, relay: undefined })
-      close()
-    } catch { setError(errors.save[zh ? 0 : 1]) }
-    finally { setBusy(false) }
-  }
-
   return <dialog ref={dialog} className="billing-editor relay-dialog" aria-labelledby="relay-title"
     onCancel={e => { e.preventDefault(); if (!busy) close() }}>
-    <header><h2 id="relay-title">{zh ? '查询中转站额度' : 'Check relay quota'}</h2></header>
+    <header>
+      {back && <button type="button" disabled={busy} onClick={back} aria-label={zh ? '重选平台' : 'Change platform'}>
+        <span className="material-symbols-outlined">arrow_back</span>
+      </button>}
+      <h2 id="relay-title">{label}</h2>
+    </header>
     <form onSubmit={submit} autoComplete="off">
       <div className="be-body">
-        {allowed ? <>
+        <label>{zh ? '供应商名称' : 'Provider name'}<input required maxLength={80} value={name} readOnly={!!account} disabled={busy} onChange={e => setName(e.target.value)} /></label>
+        <label>{zh ? '中转站 API 地址' : 'Relay API URL'}<input type="url" required maxLength={500} placeholder="https://api.example.com/v1"
+          readOnly={!!fixedAddress || !!account?.apiUrl} value={address} disabled={busy} onChange={e => { setCustomAddress(e.target.value); setError('') }} /></label>
+        {isTauri && <div className="be-method">
+          <button type="button" disabled={busy} aria-pressed={query} onClick={() => { setQuery(true); setError('') }}>{zh ? '密钥查询' : 'API key'}</button>
+          <button type="button" disabled={busy} aria-pressed={!query} onClick={() => { setQuery(false); setError('') }}>{zh ? '手动填写' : 'Manual entry'}</button>
+        </div>}
+        {query ? <>
+          <p>{hint || (zh ? '根据站点地址自动识别平台。' : 'Detect the platform from the site URL.')}</p>
+          {permitted ? <label>{zh ? 'API 密钥' : 'API key'}<input key={address} name="key" required type="password" autoComplete="off" disabled={busy} placeholder="sk-…" />
+            <span>{zh ? '密钥仅发送至上方站点，不在本机保存。查询成功后暂停本机估算扣减。' : 'The key is sent only to this site and never saved. A successful check replaces local estimates.'}</span>
+          </label> : <p>{allowed ? denied : errors.permission_denied[zh ? 0 : 1]}</p>}
+          {(!permitted || error === denied) && <button type="button" className="be-inline" disabled={busy} onClick={() => { close(); useAppStore.getState().setPage('sources') }}>{t('nav.sources')} ↗</button>}
+        </> : <>
           <div className="be-fields">
-            <label>{zh ? '供应商名称' : 'Provider name'}<input required maxLength={80} value={name} readOnly={!!account} disabled={busy} onChange={e => setName(e.target.value)} /></label>
-            <label>{zh ? '平台' : 'Platform'}<select value={platform} disabled={busy} onChange={e => {
-              setPlatform(e.target.value as RelayPlatform | 'auto')
-              setError('')
-            }}>
-              <option value="auto">{zh ? '自动识别' : 'Auto-detect'}</option>
-              {Object.entries(relayPlatforms).map(([id, { name }]) =>
-                <option key={id} value={id} disabled={!!account?.apiUrl && (official ? id !== official : id in relayAddresses)}>{name}</option>)}
+            <label>{zh ? '剩余额度' : 'Remaining'}<input required inputMode="decimal" value={draft.remaining} onChange={e => setDraft({...draft, remaining:e.target.value})}/></label>
+            <label>{zh ? '总额度（选填）' : 'Total (optional)'}<input inputMode="decimal" value={draft.limit} onChange={e => setDraft({...draft, limit:e.target.value})}/></label>
+            <label>{zh ? '单位' : 'Unit'}<select value={draft.unit} onChange={e => setDraft({...draft, unit:e.target.value})}>
+              {apiQuotaUnits.map(unit => <option key={unit}>{unit}</option>)}
             </select></label>
           </div>
-          <label>{zh ? '中转站 API 地址' : 'Relay API URL'}<input type="url" required maxLength={500} placeholder="https://api.example.com/v1"
-            readOnly={!!fixedAddress} value={address} disabled={busy} onChange={e => { setCustomAddress(e.target.value); setError('') }} /></label>
-          <label>{zh ? 'API 密钥' : 'API key'}<input key={platform + ':' + address} name="key" required type="password" autoComplete="off" disabled={busy || !permitted} placeholder="sk-…" />
-            <span>{zh ? '密钥仅发送至上方站点，不在本机保存。' : 'Your key is sent only to the site above and is never saved.'}</span>
-          </label>
-          <p>{hint || (zh ? '无法自动识别时，请手动选择平台。' : 'Choose a platform if auto-detection fails.')}
-            {zh ? ' 查询成功后使用站点读数，不导入调用记录，暂停本机估算扣减。' : ' A successful check replaces local estimates with the site reading. No calls are imported.'}</p>
-        </> : <p>{errors.permission_denied[zh ? 0 : 1]}</p>}
-        {error ? <p role="alert">{error}</p> : allowed && !permitted && <p role="alert">{denied}</p>}
-        {(!permitted || error === denied) &&
-          <button type="button" className="be-inline" onClick={() => { close(); useAppStore.getState().setPage('sources') }}>{t('nav.sources')} ↗</button>
-        }
+          <p>{zh ? '保存后从当前余额开始估算扣减，无需 API 密钥。' : 'Local estimates start from this balance when saved. No key required.'}</p>
+        </>}
+        {error && <p role="alert">{error}</p>}
       </div>
       <footer>
-        {account?.relay && <button type="button" className="be-inline" disabled={busy} onClick={manual}>{zh ? '切回手动估算' : 'Use manual estimate'}</button>}
         <button type="button" disabled={busy} onClick={close}>{t('common.cancel')}</button>
-        {allowed && <button type="submit" disabled={busy || !permitted} className="be-primary">{busy ? t('common.loading') : zh ? '授权并查询' : 'Authorize and check'}</button>}
+        <button type="submit" disabled={busy || (query && !permitted)} className="be-primary">{busy ? t('common.loading') : query ? (zh ? '授权并查询' : 'Authorize and check') : (zh ? '保存' : 'Save')}</button>
       </footer>
     </form>
   </dialog>

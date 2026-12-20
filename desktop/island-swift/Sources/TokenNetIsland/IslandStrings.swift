@@ -39,6 +39,13 @@ final class IslandStrings: ObservableObject {
         return title + s(zh: "（\(number)号）", en: " (#\(number))", ja: "（\(number)番）")
     }
     func usagePlanTitle(_ group: String) -> String {
+        let inferred = "（推定）"
+        if group.hasSuffix(inferred) {
+            return usageAccountTitle(String(group.dropLast(inferred.count))) + s(zh: inferred, en: " (inferred)", ja: inferred)
+        }
+        return usageAccountTitle(group)
+    }
+    private func usageAccountTitle(_ group: String) -> String {
         guard let start = group.lastIndex(of: "（"), group.last == "）" else { return group }
         let title = String(group[..<start])
         let suffix = group[start...].dropFirst().dropLast()
@@ -193,8 +200,35 @@ final class IslandStrings: ObservableObject {
     var totalQuota: String { s(zh: "共", en: "Total", ja: "合計") }
     var balance: String { s(zh: "余额", en: "Balance", ja: "残高") }
     var credits: String { s(zh: "积分", en: "credits", ja: "クレジット") }
-    func creditUsage(_ value: Double, estimated: Bool) -> String {
-        let amount = value.formatted(.number.precision(.fractionLength(0...6)))
+    var creditBalance: String { s(zh: "积分余额", en: "Credit balance", ja: "クレジット残高") }
+    var creditLimit: String { s(zh: "积分上限", en: "Credit limit", ja: "クレジット上限") }
+    func weeklyCredits(_ estimated: Bool) -> String {
+        estimated ? s(zh: "近 7 天消耗（估算）", en: "7d spent (est.)", ja: "過去7日間の消費（推定）")
+                  : s(zh: "近 7 天消耗", en: "7d spent", ja: "過去7日間の消費")
+    }
+
+    func creditBreakdown(_ usage: SubscriptionCredits) -> String {
+        var lines = [weeklyCredits(usage.estimated)]
+        for (index, value) in usage.daily.reversed().enumerated() {
+            let range = "\(index * 24)–\((index + 1) * 24)"
+            let label = s(zh: "过去 \(range) 小时", en: "\(range) h ago", ja: "\(range) 時間前")
+            lines.append(label + "   " + value.formatted(.number.precision(.fractionLength(0...8))) + " " + credits)
+        }
+        if usage.fraction != nil {
+            lines.append(s(zh: "占比 = 近 7 天消耗 ÷（近 7 天消耗 + 当前剩余）",
+                           en: "Share = 7d spent ÷ (7d spent + remaining)",
+                           ja: "割合 = 7日間の消費 ÷（7日間の消費 + 残高）"))
+        }
+        if usage.estimated {
+            lines.append(s(zh: "余额减少可能包括积分到期，充值不计入消耗。",
+                           en: "Balance drops may include expired credits. Top-ups are excluded.",
+                           ja: "残高の減少には失効分を含む場合があります。チャージ分は除外します。"))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    func creditUsage(_ value: Double, estimated: Bool, limit: Double? = nil) -> String {
+        let amount = [value, limit].compactMap { $0?.formatted(.number.precision(.fractionLength(0...6))) }.joined(separator: " / ")
         return s(zh: (estimated ? "估算已用 " : "已用 ") + amount + " 积分",
                  en: (estimated ? "Estimated usage · " : "Used ") + amount + " credits",
                  ja: (estimated ? "推定使用量 " : "使用済み ") + amount + " クレジット")

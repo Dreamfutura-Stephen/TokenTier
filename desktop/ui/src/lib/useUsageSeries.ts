@@ -13,5 +13,5 @@ export function useUsageSeries(logs: RequestLog[]) {
     if (kind === 'relay') return t('logs.relay')
     if (kind === 'api') return 'API · ' + t('fees.unknown')
     return t('fees.' + kind)
-  }, zh), [logs, config, t, zh])
+  }, zh, key => t('quotaRules.' + key)), [logs, config, t, zh])
 }

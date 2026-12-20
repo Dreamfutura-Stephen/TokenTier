@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useId, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useBillingStore } from '../stores/billingStore'
 import { isValidRule, resolveBilling, summarizeBilling } from '../lib/billing'
@@ -8,16 +8,26 @@ import { localUsageAgents } from '../lib/usageMetrics'
 import { billingEditorCopy } from './billingEditorCopy'
 import { apiQuotaDraft, apiQuotaUnits, parseApiQuota } from './ApiQuotaValue'
 import { cleanApiAddress } from '../lib/providerDetails'
+import { subscriptionPlans } from '../lib/subscriptionRules'
 import { PROVIDERS } from '../lib/providerCatalog'
+import { officialApi } from '../lib/apiFunding'
+import { isTauri } from '../lib/tauri'
+import OfficialBalance, { type Balance } from './OfficialBalance'
+import ProviderPicker from './ProviderPicker'
+import CloudBalance from './CloudBalance'
+import { useSources } from '../stores/sourceStore'
 import './BillingEditor.css'
 
 type Props = {
+  chooseProvider?: boolean
+  startOnRelays?: boolean
+  onRelay?: (platform: import('../lib/relayPlatforms').RelayPlatform | 'auto') => void
   onClose: () => void
   accountId?: string
   onSaved?: (account: Account) => void
   eventId?: string
   initialMode?: Account['mode']
-  provider?: { name?: string; url?: string; agent?: string; vendor?: string; channelId?: number }
+  provider?: { unit?: string; name?: string; url?: string; agent?: string; vendor?: string; channelId?: number }
 }
 
 // Some desktop webviews do not expose crypto.randomUUID on custom origins.
@@ -139,6 +149,11 @@ function Preview({ before, after, logs }: { before: BillingConfig; after: Billin
 
 type FormProps = Props & { account?: Account; logs: RequestLog[] }
 
+function balanceDraft(quota: ReturnType<typeof apiQuotaDraft>, { currency, total }: Balance) {
+  const limit = quota.unit === currency && Number(quota.limit) >= Number(total) ? quota.limit : ''
+  return { unit: currency, remaining: total, limit }
+}
+
 function EditorForm({ account, logs, initialMode, onSaved, onClose, eventId, provider: preset }: FormProps) {
   const { t, i18n } = useTranslation()
   const c = billingEditorCopy(i18n.language)
@@ -147,19 +162,29 @@ function EditorForm({ account, logs, initialMode, onSaved, onClose, eventId, pro
   const [name, setName] = useState(account?.name ?? preset?.name ?? '')
   const [address, setAddress] = useState(account?.apiUrl ?? preset?.url ?? '')
   const [recalibrate, setRecalibrate] = useState(false)
-  const [quota, setQuota] = useState(() => apiQuotaDraft(account?.apiQuota))
+  const [quota, setQuota] = useState(() => {
+    const draft = apiQuotaDraft(account?.apiQuota)
+    if (!account && preset?.unit) draft.unit = preset.unit
+    return draft
+  })
   const units: Record<string, string> = { tokens: 'Token', requests: t('channelCard.requestUnit'), credits: t('channelCard.creditUnit') }
   const [mode, setMode] = useState(account?.mode ?? initialMode ?? 'api')
   const [monthly, setMonthly] = useState(account?.monthly ?? '')
   const [currency, setCurrency] = useState(account?.currency ?? 'CNY')
+  const planOptions = useId()
   const [plan, setPlan] = useState(account?.plan ?? '')
   const [now] = useState(currentTime)
   const event = eventId ? logs.find(log => log.eventId === eventId) : undefined
   const activeRule = account?.rules.filter(r => r.from <= (event?.timestampSecs ?? now)).sort((a, b) => b.from - a.from)[0]
   const [rule, setRule] = useState<Rule>(activeRule ?? account?.rules.at(-1) ?? (preset ? {
-    ...blankRule, kind: 'model', unit: 'CNY', paid: '1',
+    ...blankRule, kind: 'model', unit: preset.unit ?? 'CNY', currency: preset.unit ?? 'CNY', paid: '1',
   } : blankRule))
-  const [pricing, setPricing] = useState(!activeRule)
+  const [pricing, setPricing] = useState(!activeRule && !preset)
+  const api = isTauri && !account?.relayPlatform && officialApi(address)
+  const cloud = isTauri && !account?.relayPlatform && /^https:\/\/dashscope\.aliyuncs\.com(\/|$)/.test(address)
+  const allowed = useSources(s => s.data?.quota.enabled)
+  const [method, setMethod] = useState<'manual' | 'query'>(api && !account ? 'query' : 'manual')
+  const querying = !!preset && !account?.relay && (api || cloud) && method === 'query'
   const [agent, setAgent] = useState(preset?.agent ?? '-')
   const [provider, setProvider] = useState(preset?.vendor ?? '')
   const [historical, setHistorical] = useState(false)
@@ -180,6 +205,7 @@ function EditorForm({ account, logs, initialMode, onSaved, onClose, eventId, pro
 
   function prepare(e: FormEvent) {
     e.preventDefault()
+    if (querying) return
     setError('')
     if (!name.trim() || (eventId && !event) || !Number.isSafeInteger(begin) || begin > now || begin < 0 ||
       (addingLink && until && !(unixTime(until) > begin)) ||
@@ -250,20 +276,37 @@ function EditorForm({ account, logs, initialMode, onSaved, onClose, eventId, pro
           {(['subscription', 'api', 'trial', 'local'] as const).map(k => <option key={k} value={k}>{k === 'api' ? 'API' : c(k)}</option>)}
         </select></label>}
       </div>
-      {preset && account?.relay && <p>{zh ? '余额来自中转站。可在「查询额度」中切回手动估算后更改地址或额度。' : 'Balance supplied by the relay. Switch to manual in Check quota to edit the URL or balance.'}</p>}
-      {preset && !account?.relay && <div className="be-fields">
+      {preset && account?.relay && <p>{zh ? '余额来自中转站。可在「更新额度」中选择手动填写。' : 'Balance supplied by the relay. Choose manual entry in Update quota.'}</p>}
+      {preset && !account?.relay && (api || cloud) && <div className="be-method">
+        <button type="button" aria-pressed={!!querying} onClick={() => { setMethod('query'); setPending(null); setError('') }}>
+          {cloud ? (zh ? '查询云账户' : 'Cloud account') : (zh ? '密钥查询' : 'API key')}
+        </button>
+        <button type="button" aria-pressed={!querying} onClick={() => setMethod('manual')}>{zh ? '手动填写' : 'Manual entry'}</button>
+      </div>}
+      {querying && cloud && (allowed ? <CloudBalance zh={zh}/> : <p>{zh ? '请在数据源管理中开启额度查询。' : 'Enable quota checks in Data sources.'}</p>)}
+      {querying && api && <OfficialBalance key={api.platform} api={api} zh={zh}
+        apply={balance => {
+          setMethod('manual')
+          setQuota(balanceDraft(quota, balance))
+          setRecalibrate(true)
+          setPending(null)
+          setError('')
+        }}/>}
+      {preset && !account?.relay && !querying && <div className="be-fields">
         <label>{zh ? '额度单位' : 'Quota unit'}<select value={quota.unit} onChange={e => setQuota({ ...quota, unit: e.target.value })}>
           {apiQuotaUnits.map(u => <option key={u} value={u}>{units[u] ?? u}</option>)}
         </select></label>
         <label>{account?.apiQuota ? (zh ? '校准时剩余额度' : 'Opening balance') : (zh ? '剩余额度' : 'Remaining')}<input inputMode="decimal" placeholder="—" value={quota.remaining} onChange={e => setQuota({ ...quota, remaining: e.target.value })} /></label>
         <label>{zh ? '总额度（选填）' : 'Total (optional)'}<input inputMode="decimal" placeholder="—" value={quota.limit} onChange={e => setQuota({ ...quota, limit: e.target.value })} /></label>
       </div>}
-      {preset && !account?.relay && account?.apiQuotaFrom && <label className="be-check">
+      {preset && !account?.relay && !querying && account?.apiQuotaFrom && <label className="be-check">
         <input type="checkbox" checked={recalibrate} onChange={e => setRecalibrate(e.target.checked)} />
         {zh ? '按填写的余额重新起算' : 'Restart from the entered balance'} · {zh ? '上次校准' : 'Last set'} {displayTime(account.apiQuotaFrom - 1)}
       </label>}
       {mode === 'subscription' && <div className="be-fields">
-        <label>{c('plan')}<input value={plan} maxLength={80} onChange={e => setPlan(e.target.value)} /></label>
+        <label>{c('plan')}<input list={planOptions} value={plan} maxLength={80} onChange={e => setPlan(e.target.value)} />
+          <datalist id={planOptions}>{subscriptionPlans.map(name => <option key={name} value={name} />)}</datalist>
+        </label>
         <label>{c('monthly')}<input inputMode="decimal" maxLength={32} value={monthly} onChange={e => setMonthly(e.target.value)} /></label>
         <label>{c('currency')}<Currency value={currency} onChange={setCurrency} /></label>
       </div>}
@@ -312,7 +355,8 @@ function EditorForm({ account, logs, initialMode, onSaved, onClose, eventId, pro
     {error && <p role="alert">{error}</p>}
     <footer>
       <button type="button" onClick={onClose} disabled={saving}>{t('common.cancel')}</button>
-      {pending
+      {querying ? <p>{cloud ? (zh ? '请切换到手动填写，记录百炼额度。' : 'Use manual entry for the product balance.')
+        : (zh ? '查询后选择要填入的余额，或切换到手动填写。' : 'Choose a returned balance or switch to manual entry.')}</p> : pending
         ? <button key="apply" type="button" className="be-primary" disabled={saving} onClick={commit}>{t('workbench.apply')}</button>
         : <button key="preview" className="be-primary" type="submit">{c('preview')}</button>}
     </footer>
@@ -325,6 +369,9 @@ export default function BillingEditor(props: Props) {
   const { config, ready, error } = useBillingStore()
   const { logs, scanning } = useUsageLogs()
   const [id, setId] = useState(props.accountId ?? '')
+  const [choice, setChoice] = useState<Props['provider']>()
+  const picking = props.chooseProvider && !choice
+  const zh = i18n.language.startsWith('zh')
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const el = dialog.current!
@@ -334,15 +381,18 @@ export default function BillingEditor(props: Props) {
   const account = config.accounts.find(a => a.id === id)
   return <dialog className="billing-editor" ref={dialog} onCancel={props.onClose} aria-labelledby="be-title">
     <header>
-      <h2 id="be-title">{props.provider ? (i18n.language.startsWith('zh') ? 'API 供应商' : 'API provider') : c('title')}</h2>
+      {choice && <button type="button" onClick={() => setChoice(undefined)} aria-label={zh ? '重选厂商' : 'Change provider'}>
+        <span className="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+      </button>}
+      <h2 id="be-title">{props.chooseProvider ? [zh ? '添加 API 供应商' : 'Add API provider', choice?.name].filter(Boolean).join(' · ') : props.provider ? (i18n.language.startsWith('zh') ? 'API 供应商' : 'API provider') : c('title')}</h2>
       {!props.provider && <select value={id} aria-label={c('title')} onChange={e => setId(e.target.value)}>
         <option value="">{c('create')}</option>
         {config.accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
       </select>}
       <button type="button" title={t('common.close')} onClick={props.onClose}><span className="material-symbols-outlined">close</span></button>
     </header>
-    {!ready || scanning
+    {picking && props.onRelay ? <ProviderPicker zh={zh} select={setChoice} relay={props.onRelay} startOnRelays={props.startOnRelays}/> : !ready || scanning
       ? <p>{error ? t('usage.read_error') : t('common.loading')}</p>
-      : <EditorForm {...props} key={id} logs={logs} account={account} />}
+      : <EditorForm {...props} provider={choice ?? props.provider} key={id} logs={logs} account={account} />}
   </dialog>
 }
