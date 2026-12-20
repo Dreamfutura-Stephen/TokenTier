@@ -1,3 +1,5 @@
+import type { RelayPlatform, RelayScope } from './relayPlatforms'
+
 export type BillingMode = 'subscription' | 'api' | 'trial' | 'local' | 'unknown'
 export type Price = { model: string; input: string; output: string; read: string; write: string }
 export type Rule = {
@@ -12,7 +14,8 @@ export type Rule = {
   prices: Price[]
 }
 export type RelayQuota = {
-  platform: 'new-api' | 'one-api'
+  platform: RelayPlatform
+  scope?: RelayScope
   unit: 'USD' | 'CNY' | 'credits'
   remaining: number | null
   limit: number | null

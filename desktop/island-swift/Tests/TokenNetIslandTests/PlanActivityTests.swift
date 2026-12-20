@@ -1,0 +1,100 @@
+import XCTest
+@testable import TokenNetIsland
+
+final class PlanActivityTests: XCTestCase {
+    func testDimensionSwitchPreservesAllRangeTotals() {
+        let t = 1_800_000_000
+        let data: [String: Any] = [
+            "buckets": [[t, 200, 4], [t - 86400, 10, 1]],
+            "models": ["alpha": [[t, 200, 4], [t - 86400, 10, 1]]],
+            "plans": ["Plan A": [[t, 140, 3]], "": [[t, 60, 1], [t - 86400, 10, 1]]],
+            "agents": ["codex": [[t, 120, 2], [t - 86400, 10, 1]], "cursor": [[t, 80, 2]]]
+        ]
+        let usage = IslandUsage(data, now: Date(timeIntervalSince1970: Double(t)))
+        for range in UsageRange.allCases {
+            let points = usage.series(range)
+            let models = UsageTrendData(points)
+            let plans = UsageTrendData(points, dimension: .plan)
+            let agents = UsageTrendData(points, dimension: .agent)
+            XCTAssertEqual(models.order, ["alpha"])
+            XCTAssertEqual(plans.order, ["Plan A", ""])
+            XCTAssertEqual(agents.order, ["codex", "cursor"])
+            XCTAssertEqual(agents.total[.agent]["codex"]?.tokens, range == .today ? 120 : 130)
+            XCTAssertEqual(plans.total[.plan][""]?.calls, range == .today ? 1 : 2)
+            XCTAssertEqual(agents.points.first { $0.tokens == 200 }?[.agent]["cursor"]?.tokens, 80)
+            for series in [plans, agents, models] {
+                XCTAssertEqual(series.total.tokens, range == .today ? 200 : 210)
+                XCTAssertEqual(series.total.calls, range == .today ? 4 : 5)
+            }
+        }
+    }
+
+    func testActivityMatchesSourceAndResetAndMergesCallStates() throws {
+        let state = IslandState()
+        let now = Int(Date().timeIntervalSince1970)
+        let quota: [String: Any] = ["checked": now, "plan": "Pro", "windows": [
+            ["minutes": 300, "remaining": 90, "reset": now+200],
+            ["minutes": 10080, "remaining": 80, "reset": now+300]]]
+        let row: [String: Any] = ["agent": "codex", "source": "subscription/codex",
+            "recent": true, "seconds": 240, "tokens": 310, "calls": 3, "windows": [
+                ["minutes":300, "reset":now+200, "tokens":100, "calls":1, "seconds":50, "percent":2.5],
+                ["minutes":10080, "reset":now+300, "tokens":310, "calls":3, "seconds":240, "percent":5],
+                ["minutes":10080, "reset":now+301, "tokens":310, "calls":3, "seconds":240, "percent":6]
+            ]]
+        var recent = row
+        recent["agent"] = "cursor"
+        var other = row
+        other["source"] = "local/codex/openai"
+        let frame: [String: Any] = [
+            "usageAllowed": true, "localAllowed": true, "quotaAllowed": true, "quota": quota,
+            "localCalls": ["codex"], "recentLocalIds": ["cursor", "codex"],
+            "planActivity": [other, row, recent, row]]
+        state.applyData(try JSONSerialization.jsonObject(with: JSONSerialization.data(withJSONObject: frame)) as! [String: Any])
+        let callers = try XCTUnwrap(state.selection.plans.first?.callers)
+        XCTAssertEqual(callers.map(\.name), ["Codex", "Cursor"])
+        XCTAssertEqual(callers.map(\.status), [.active, .recent])
+        XCTAssertTrue(state.selection.recent.isEmpty)
+        XCTAssertEqual(callers[0].usage?.seconds, 240)
+        XCTAssertEqual(callers[0].usage?.windows.map(\.percent), [2.5, 5])
+        state.applyData(["localAllowed":false])
+        XCTAssertTrue(state.selection.plans[0].callers.isEmpty)
+        state.applyData(["localAllowed":true])
+        XCTAssertTrue(state.selection.plans[0].callers.isEmpty)
+        state.applyData(frame)
+        state.applyData(["usageAllowed":false])
+        XCTAssertTrue(state.selection.plans[0].callers.allSatisfy { $0.usage == nil })
+    }
+
+    func testPreviousCycleActivityDoesNotCarryOverAfterReset() {
+        let state = IslandState()
+        let now = Int(Date().timeIntervalSince1970)
+        let limit = ["minutes": 300, "reset": now+500, "remaining": 99]
+        let row: [String: Any] = [
+            "agent": "codex", "source": "subscription/codex", "recent": false,
+            "seconds": 120, "tokens": 200, "calls": 3, "windows": [
+                ["minutes":300, "reset":now-100, "tokens":200, "calls":3, "seconds":120, "percent":80]
+            ]]
+        state.applyData(["usageAllowed":true, "localAllowed":true, "quotaAllowed":true,
+                         "quota":["checked":now, "windows":[limit]], "planActivity":[row]])
+        XCTAssertEqual(state.selection.plans.count, 1)
+        XCTAssertTrue(state.selection.plans.allSatisfy { $0.callers.isEmpty })
+    }
+
+    func testLocalAPIMatchesBySourceNotAgentName() {
+        let state = IslandState()
+        let api = ["id":"codex", "name":"Codex", "mode":"api", "provider":"OpenAI", "target":"local/codex/openai"]
+        var row: [String: Any] = ["agent":"codex", "source":"subscription/codex", "recent":false,
+                                  "seconds":120, "tokens":200, "calls":3, "windows":[]]
+        state.applyData(["usageAllowed":true, "localAllowed":true, "quotaAllowed":true,
+                         "quota":["checked":Date().timeIntervalSince1970, "installed":[]],
+                         "agentPlans":[api], "planActivity":[row]])
+        XCTAssertEqual(state.selection.plans.count, 1)
+        XCTAssertTrue(state.selection.plans.allSatisfy { $0.callers.isEmpty })
+        row["source"] = api["target"]
+        state.applyData(["planActivity":[row]])
+        XCTAssertEqual(state.selection.plans[0].callers.first?.usage?.tokens, 200)
+        XCTAssertEqual(state.selection.plans[0].callers.first?.status, .history)
+        state.applyData(["quotaAllowed":false])
+        XCTAssertTrue(state.activity.records.isEmpty)
+    }
+}

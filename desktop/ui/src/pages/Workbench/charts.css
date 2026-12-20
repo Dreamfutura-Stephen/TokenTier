@@ -5,7 +5,7 @@
   position: relative;
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) 32px;
+  grid-template-rows: minmax(135px, 1fr) auto;
   column-gap: 13px;
   flex: 1;
   min-height: 190px;
@@ -62,16 +62,21 @@
   background: repeating-linear-gradient(to bottom, color-mix(in srgb, var(--color-text) 12%, transparent) 0 1px, transparent 1px calc(25% - .25px));
 }
 
-.workbench-bars-pair i {
+.workbench-bars-pair > i {
   width: min(26%, 18px);
   border-radius: 2.5px 2.5px 0 0;
 }
 
-.workbench-bars-pair:hover i,
-.workbench-bars-pair:focus-visible i {
+.workbench-bars-pair:hover > i,
+.workbench-bars-pair:focus-visible > i {
   filter: brightness(1.16);
 }
 
+.workbench-bars-pair > .usage-stack {
+  display: flex; flex-direction: column-reverse;
+  overflow: hidden; width: min(62%, 26px); opacity: .88;
+}
+.usage-stack > i { width:100%; flex-basis:0; min-height:1px }
 .workbench-usage-chart .input { background: var(--input-fill); }
 .workbench-usage-chart .output { background: var(--output-fill); }
 .workbench-usage-chart .total { background: var(--color-text-dim); }
@@ -81,7 +86,11 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  gap: 38px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+  max-height: 72px;
+  overflow: auto;
+  gap: 6px 18px;
   color: var(--color-text-dim);
 }
 
@@ -193,7 +202,7 @@
 
 .workbench-bars-pair[role="button"] { cursor: pointer }
 .workbench-usage-chart .workbench-chart-tooltip.is-visible {
-  width: min(350px, 100%);
+  width: min(418px, 100%);
   transform: translateY(-50%);
   gap: 5px;
   font-size: 12px;
@@ -202,17 +211,27 @@
 }
 .workbench-chart-tooltip .call-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 52px 56px 82px;
+  grid-template-columns: minmax(0, 1fr) 45px 53px 90px;
+  align-items: center;
   gap: 4px;
   text-align: right;
   color: var(--color-text);
 }
-.workbench-chart-tooltip .call-grid > div:first-child {
-  text-align: left;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
+.workbench-chart-tooltip .call-grid > div:first-child { text-align:left; overflow-wrap:anywhere }
+.workbench-chart-tooltip .call-grid i {
+  display:inline-block; width:9px; height:9px; margin-right:6px; border-radius:2px;
 }
+.workbench-chart-tooltip .call-grid small { display:block; padding-left:15px }
+.workbench-chart-tooltip .call-rows {
+  display:grid; gap:7px; max-height:min(180px,28vh);
+  overflow-y:auto; overscroll-behavior:contain;
+}
+.workbench-chart-tooltip[data-scroll=true] { pointer-events:auto }
+.workbench-chart-tooltip[data-stack=true] > span {grid-template-columns:1fr auto}
+.workbench-chart-tooltip[data-stack=true] > span > i {display:none}
+.workbench-chart-legend span {overflow-wrap:anywhere}
+.workbench-chart-legend i {flex:none}
+.workbench-usage-chart .workbench-bar-group {grid-template-rows:minmax(135px,1fr) var(--label-space)}
 .workbench-chart-tooltip .call-head {
   border-top: 1px solid var(--color-border);
   margin-top: 3px;

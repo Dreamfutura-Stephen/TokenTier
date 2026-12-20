@@ -1,4 +1,4 @@
-.overview-trend, .overview-ranking, .quota-insights {
+.workbench-usage-chart, .overview-trend, .overview-ranking, .quota-insights {
   --series-0:var(--color-primary);
   --series-1:#d6a36e;
   --series-2:#82b8a3;
@@ -7,7 +7,7 @@
   --series-5:#8c8c95;
   --series-lightness:68%;
 }
-html[data-theme="light"] :is(.overview-trend,.overview-ranking,.quota-insights) {
+html[data-theme="light"] :is(.workbench-usage-chart,.overview-trend,.overview-ranking,.quota-insights) {
   --series-lightness:42%;
   --series-1:#b26f2c;--series-2:#46836c;--series-3:#a85877;--series-4:#785e9e;
 }
@@ -59,11 +59,11 @@ html[data-theme="light"] :is(.overview-trend,.overview-ranking,.quota-insights) 
 .trend-slot span { position: absolute; top: calc(100% + 8px); white-space: nowrap; }
 .trend-slot:first-child span { left: max(0px, 50% - 16px); }
 .trend-legend {
-  display: flex; justify-content: center; gap: 16px; padding-top: 12px;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin-top: 36px; max-height: 66px; overflow: auto;
   color: var(--color-text-dim); font-size: 12px;
 }
 .trend-legend span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.trend-legend small { font: inherit; }
+
 .trend-detail i, .trend-legend i {
   display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px;
 }
@@ -78,8 +78,8 @@ html[data-theme="light"] :is(.overview-trend,.overview-ranking,.quota-insights) 
 .trend-detail b { font-weight: 550; color: var(--color-text); text-align: right; }
 .trend-models { margin: 8px 0; display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 6px 12px; }
 .trend-models[data-metric="calls"] { grid-template-columns: minmax(0, 1fr) auto auto; }
-.trend-detail:has(.trend-row:nth-child(7)) { pointer-events: auto; }
-.trend-models:has(.trend-row:nth-child(7)) { max-height: min(225px, 34vh); overflow-y: auto; overscroll-behavior: contain; }
+.trend-detail:has(.trend-row:nth-child(5)) { pointer-events: auto; }
+.trend-models:has(.trend-row:nth-child(5)) { max-height: min(225px, 34vh); overflow-y: auto; overscroll-behavior: contain; }
 .trend-row { display: contents; text-align: right; }
 .trend-row:first-child { font-size: 11px; }
 .trend-row:first-child > * { position: sticky; top: 0; background: var(--color-surface-high); }

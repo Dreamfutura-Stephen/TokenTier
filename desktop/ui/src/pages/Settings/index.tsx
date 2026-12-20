@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isMacPlatform, useAppStore, ACCENT_PRESETS, type SettingsSection } from '../../stores/appStore'
-import { isWindowsPlatform } from '../../lib/tauri'
+import AppUpdateButton from '../../components/AppUpdateButton'
+import { updateBusy, useAppUpdate } from '../../stores/appUpdateStore'
+import { isTauri, isWindowsPlatform } from '../../lib/tauri'
 import { loadNotificationConfig, useNotificationStore, type NotificationConfig } from '../../stores/notificationStore'
 import Sources from '../Sources'
 import ShortcutsPanel from './ShortcutsPanel'
@@ -64,6 +66,37 @@ function Group({ label, children }: { label: string; children: React.ReactNode }
       {children}
     </div>
   )
+}
+
+function AppUpdates() {
+  const { t } = useTranslation()
+  const automatic = useAppStore(s => s.checkOnStartup)
+  const setAutomatic = useAppStore(s => s.setCheckOnStartup)
+  const { phase, release, error, check, openRelease } = useAppUpdate()
+  const status = !isTauri ? t('usage.desktop')
+    : error ? t('updates.' + error)
+    : phase === 'current' ? t('settings.currentLatest')
+    : phase === 'checkFailed' ? t('updates.checkFailed')
+    : phase === 'installer' ? t('updates.installer')
+    : phase === 'checking' ? t('updates.checking')
+    : release ? t('updates.available', { version: release.version })
+    : t('updates.idle')
+  return <Group label={t('updates.title')}>
+    <Row label={t('updates.automatic')} desc={t('updates.hint')}>
+      <Toggle ariaLabel={t('updates.automatic')} checked={automatic} onChange={setAutomatic} />
+    </Row>
+    <Row label={status}>
+      <div className="app-update-actions">
+        <button type="button" className="app-update-link" onClick={openRelease} disabled={updateBusy(phase)}>
+          GitHub <span aria-hidden="true">↗</span>
+        </button>
+        {isTauri && <button type="button" className="app-update-check" disabled={updateBusy(phase)} onClick={() => check()}>
+          {t('settings.checkUpdate')}
+        </button>}
+        <AppUpdateButton />
+      </div>
+    </Row>
+  </Group>
 }
 
 function WindowsTraySettings() {
@@ -410,12 +443,6 @@ export default function Settings() {
                 </select>
               </Row>
             </Group>
-            <Group label={t('settings.checkUpdate')}>
-              <Row label={t('settings.checkUpdate')} desc={`${t('settings.version')} v${appVersion}`}><Toggle defaultOn /></Row>
-              <Row label={t('settings.checkUpdate')}>
-                <button style={{ padding: '6px 14px', borderRadius: 7, background: 'var(--color-surface)', border: '1px solid var(--color-border)', color: 'var(--color-text-dim)', fontFamily: 'var(--font-headline)', fontSize: 10, fontWeight: 700, cursor: 'pointer' }}>{t('settings.checkUpdate')}</button>
-              </Row>
-            </Group>
           </>
         )}
 
@@ -477,6 +504,7 @@ export default function Settings() {
                 <span style={{ fontFamily: 'var(--font-headline)', fontSize: 12, color: 'var(--color-text-dim)' }}>desktop-react-{appVersion}</span>
               </Row>
             </Group>
+            <AppUpdates />
           </>
         )}
 

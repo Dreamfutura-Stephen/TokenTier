@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Account, RelayQuota } from '../../lib/billingTypes'
 import { cleanApiAddress } from '../../lib/providerDetails'
-import { balanceHistoryPrefix, saveQuotaReadings } from '../../lib/quotaHistory'
+import { officialRelay, relayAddresses, relayPlatforms, type RelayPlatform } from '../../lib/relayPlatforms'
+import { relayHistoryId, saveQuotaReadings } from '../../lib/quotaHistory'
 import { invoke } from '../../lib/tauri'
 import { useAppStore } from '../../stores/appStore'
 import { useBillingStore } from '../../stores/billingStore'
@@ -13,6 +14,7 @@ const errors: Record<string, [string,string]> = {
   invalid_address: ['请输入 HTTPS 地址，本机可用 HTTP。地址不能包含密钥或查询参数。', 'Use HTTPS or local HTTP without credentials or query parameters.'],
   unauthorized: ['请检查 API 密钥及其查询权限。', 'Check your API key and its permissions.'],
   unsupported: ['无法识别额度接口，请检查地址或手动选择平台。', 'Check the address or select a platform manually.'],
+  no_budget: ['当前密钥没有可查询的预算，账户余额请到平台查看。', 'No budget is available for this key. Check the platform for account funds.'],
   invalid_response: ['站点未返回有效额度，请到站点核对。', 'No valid quota returned. Check with the site.'],
   unavailable: ['查询失败，请检查站点地址和网络后重试。', 'Check the URL and network, then try again.'],
   save: ['无法保存，请重试。', 'Unable to save. Please try again.'],
@@ -23,8 +25,13 @@ export default function RelayDialog({ account, close }: { account?: Account; clo
   const zh = i18n.language.startsWith('zh')
   const allowed = useSources(s => !!s.data?.quota.enabled)
   const dialog = useRef<HTMLDialogElement>(null)
-  const [address, setAddress] = useState(account?.apiUrl ?? '')
-  const [platform, setPlatform] = useState(account?.relay?.platform ?? 'auto')
+  const [customAddress, setCustomAddress] = useState('')
+  const [platform, setPlatform] = useState<RelayPlatform | 'auto'>(account?.relay?.platform ?? 'auto')
+  const fixedAddress = account?.apiUrl || (platform !== 'auto' && relayAddresses[platform])
+  const address = fixedAddress || customAddress
+  const official = officialRelay(address)
+  const selected = platform === 'auto' ? official : platform
+  const hint = selected && relayPlatforms[selected]?.[zh ? 'zh' : 'en']
   const [name, setName] = useState(account?.name ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -52,7 +59,7 @@ export default function RelayDialog({ account, close }: { account?: Account; clo
     }
     const input = e.currentTarget.elements.namedItem('key') as HTMLInputElement
     const key = input.value.trim()
-    if (!key || url.includes(key)) return setError(errors.invalid_address[zh ? 0 : 1])
+    if (!key || url.includes(key) || name.includes(key)) return setError(errors.invalid_address[zh ? 0 : 1])
     input.value = ''
     setBusy(true)
     setError('')
@@ -60,7 +67,7 @@ export default function RelayDialog({ account, close }: { account?: Account; clo
       const result = await invoke<RelayQuota>('query_relay_quota', { address: url, platform, key })
       const checked = Math.floor(Date.now() / 1000)
       const id = account?.id ?? crypto.randomUUID()
-      const historyId = await balanceHistoryPrefix(JSON.stringify([id, url, result.platform, key])) + result.unit
+      const historyId = await relayHistoryId(id, url, key, result)
       if (!useSources.getState().data?.quota.enabled) throw 'permission_denied'
       await save({ ...account, id, name: name.trim(), mode: 'api', rules: account?.rules ?? [],
         apiUrl: url, relay: { ...result, checked, historyId } })
@@ -91,16 +98,22 @@ export default function RelayDialog({ account, close }: { account?: Account; clo
         {allowed ? <>
           <div className="be-fields">
             <label>{zh ? '供应商名称' : 'Provider name'}<input required maxLength={80} value={name} readOnly={!!account} disabled={busy} onChange={e => setName(e.target.value)} /></label>
-            <label>{zh ? '平台' : 'Platform'}<select value={platform} disabled={busy} onChange={e => setPlatform(e.target.value)}>
+            <label>{zh ? '平台' : 'Platform'}<select value={platform} disabled={busy} onChange={e => {
+              setPlatform(e.target.value as RelayPlatform | 'auto')
+              setError('')
+            }}>
               <option value="auto">{zh ? '自动识别' : 'Auto-detect'}</option>
-              <option value="new-api">New API</option><option value="one-api">One API</option>
+              {Object.entries(relayPlatforms).map(([id, { name }]) =>
+                <option key={id} value={id} disabled={!!account?.apiUrl && (official ? id !== official : id in relayAddresses)}>{name}</option>)}
             </select></label>
           </div>
           <label>{zh ? '中转站 API 地址' : 'Relay API URL'}<input type="url" required maxLength={500} placeholder="https://api.example.com/v1"
-            readOnly={!!account?.apiUrl} value={address} disabled={busy} onChange={e => setAddress(e.target.value)} /></label>
-          <label>{zh ? 'API 密钥' : 'API key'}<input name="key" required type="password" autoComplete="off" disabled={busy} placeholder="sk-…" /></label>
-          <p>{zh ? '支持 New API 和 One API。请核对地址，密钥仅发送至上方站点，不在本机保存。' : 'Supports New API and One API. Verify the URL. The key is sent only to this site and is not stored.'}</p>
-          <p>{zh ? '仅保存额度快照，不导入调用记录。查询成功后以站点读数为准，暂停本机估算扣减。' : 'Saves a quota snapshot only. No calls are imported. A successful check replaces local balance estimates.'}</p>
+            readOnly={!!fixedAddress} value={address} disabled={busy} onChange={e => { setCustomAddress(e.target.value); setError('') }} /></label>
+          <label>{zh ? 'API 密钥' : 'API key'}<input key={platform + ':' + address} name="key" required type="password" autoComplete="off" disabled={busy} placeholder="sk-…" />
+            <span>{zh ? '密钥仅发送至上方站点，不在本机保存。' : 'Your key is sent only to the site above and is never saved.'}</span>
+          </label>
+          <p>{hint || (zh ? '无法自动识别时，请手动选择平台。' : 'Choose a platform if auto-detection fails.')}
+            {zh ? ' 查询成功后使用站点读数，不导入调用记录，暂停本机估算扣减。' : ' A successful check replaces local estimates with the site reading. No calls are imported.'}</p>
         </> : <>
           <p>{errors.permission_denied[zh ? 0 : 1]}</p>
           <button type="button" className="be-inline" onClick={() => { close(); useAppStore.getState().setPage('sources') }}>{t('nav.sources')} ↗</button>

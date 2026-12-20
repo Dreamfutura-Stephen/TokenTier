@@ -3,18 +3,20 @@ import SwiftUI
 struct UsagePanel: View {
     let usage: IslandUsage
     @Binding var range: UsageRange
+    @Binding var dimension: UsageDimension
     @ObservedObject private var L = IslandStrings.shared
 
     var body: some View {
         let noHistory = usage.days.allSatisfy { $0.calls == 0 }
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             if usage.failed && noHistory {
                 Text(L.usageError).frame(maxWidth: .infinity, minHeight: 86)
             } else if usage.checked == 0 || (usage.scanning && noHistory) {
                 Text(L.loadingUsage).frame(maxWidth: .infinity, minHeight: 86)
             } else {
-                UsageTrend(series: UsageTrendData(usage.series(range)), range: range, status: status) { range = $0 }
-                    .id(range)
+                UsageTrend(series: UsageTrendData(usage.series(range), dimension: dimension),
+                           range: $range, dimension: $dimension, status: status)
+                    .id(range).id(dimension)
                 Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
                 UsageHeatmap(usage: usage)
             }
@@ -35,9 +37,9 @@ struct UsagePanel: View {
 private struct UsageTrend: View {
     let series: UsageTrendData
     private var points: [UsagePoint] { series.points }
-    let range: UsageRange
+    @Binding var range: UsageRange
+    @Binding var dimension: UsageDimension
     let status: String?
-    let onChange: (UsageRange) -> Void
     @ObservedObject private var L = IslandStrings.shared
     @State private var hover: Int?
 
@@ -49,32 +51,33 @@ private struct UsageTrend: View {
         let calls = series.total.calls
         let peakIndex = points.indices.max { points[$0].tokens < points[$1].tokens } ?? 0
         let peak = max(1, points[peakIndex].tokens)
-        VStack(spacing: 9) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
+        VStack(spacing: 7) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .lastTextBaseline, spacing: 5) {
                         Text(tokens.formatted(.number.notation(.compactName).precision(.significantDigits(1...4))))
                             .font(.system(size: 22, weight: .semibold)).foregroundColor(.white)
                         Text("Token")
                     }
-                    Spacer()
-                    rangePicker
-                }
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(calls.formatted() + " " + L.calls).fixedSize()
+                    Text(calls.formatted() + " " + L.calls)
                     if let status {
-                        Text(status).font(.system(size: 10)).foregroundStyle(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Text(status).font(.system(size: 10)).foregroundStyle(.orange).help(status)
                     }
                 }
+                Spacer(minLength: 5)
+                VStack(alignment: .trailing, spacing: 4) {
+                    picker(UsageRange.allCases, $range, title: L.title)
+                    picker(UsageDimension.allCases, $dimension, title: L.title)
+                }.fixedSize()
             }
+            .lineLimit(1).minimumScaleFactor(0.8)
             .contentShape(Rectangle())
             .onHover { if $0 { hover = nil } }
             VStack(spacing: 6) {
                 HStack(alignment: .bottom, spacing: 0) {
                     ForEach(points.indices, id: \.self) { i in
                         let value = points[i].tokens
-                        ModelBar(point: points[i], order: series.order)
+                        UsageBar(point: points[i], order: series.order, dimension: dimension)
                             .opacity(hover == i ? 1 : 0.82)
                             .frame(maxWidth: 28)
                             .frame(height: value > 0 ? max(2, 68 * CGFloat(value) / CGFloat(peak)) : 0)
@@ -126,8 +129,8 @@ private struct UsageTrend: View {
                 }
             }
             if !series.order.isEmpty {
-                ModelTable(point: selection.map { points[$0] } ?? series.total,
-                           order: series.order, period: selection.map(label) ?? L.title(for: range))
+                UsageTable(point: selection.map { points[$0] } ?? series.total,
+                           order: series.order, dimension: dimension, period: selection.map(label) ?? L.title(for: range))
             }
         }
         // Keep the hovered period selected while the pointer moves down to scroll its rows.
@@ -135,20 +138,22 @@ private struct UsageTrend: View {
         .onHover { if !$0 { hover = nil } }
     }
 
-    private var rangePicker: some View {
+    private func picker<T: Hashable>(_ values: [T], _ selection: Binding<T>, title: @escaping (T) -> String) -> some View {
         HStack(spacing: 2) {
-            ForEach(UsageRange.allCases, id: \.self) { period in
-                Button { onChange(period) } label: {
-                    Text(L.title(for: period))
+            ForEach(values, id: \.self) { value in
+                let selected = selection.wrappedValue == value
+                let label = title(value)
+                Button { selection.wrappedValue = value } label: {
+                    Text(label)
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(period == range ? .white : .white.opacity(0.6))
-                        .padding(.horizontal, 9).frame(height: 23)
-                        .background(period == range ? Color.white.opacity(0.13) : .clear,
+                        .foregroundColor(selected ? .white : .white.opacity(0.6))
+                        .padding(.horizontal, 8).frame(height: 20)
+                        .background(selected ? Color.white.opacity(0.13) : .clear,
                                     in: RoundedRectangle(cornerRadius: 5))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityAddTraits(period == range ? .isSelected : [])
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .padding(3)
@@ -171,13 +176,14 @@ private func modelColor(_ index: Int) -> Color {
     return Color(hue: hue / 360, saturation: 0.411, brightness: 0.856)
 }
 
-private struct ModelBar: View {
+private struct UsageBar: View {
     let point: UsagePoint
     let order: [String]
+    let dimension: UsageDimension
 
     var body: some View {
         Canvas { context, size in
-            let layers = order.indices.filter { (point.models[order[$0]]?.tokens ?? 0) > 0 }
+            let layers = order.indices.filter { (point[dimension][order[$0]]?.tokens ?? 0) > 0 }
             guard !layers.isEmpty else {
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(islandAccent))
                 return
@@ -186,7 +192,7 @@ private struct ModelBar: View {
             let minimum = min(1, size.height / CGFloat(layers.count))
             var y = size.height
             for (offset, index) in layers.enumerated() {
-                let count = point.models[order[index]]?.tokens ?? 0
+                let count = point[dimension][order[index]]?.tokens ?? 0
                 let height = size.height * CGFloat(count) / CGFloat(max(1, point.tokens))
                 let reserve = minimum * CGFloat(layers.count - offset - 1)
                 let top = reserve == 0 ? 0 : max(reserve, y - max(minimum, height))
@@ -199,9 +205,10 @@ private struct ModelBar: View {
     }
 }
 
-private struct ModelTable: View {
+private struct UsageTable: View {
     let point: UsagePoint
     let order: [String]
+    let dimension: UsageDimension
     let period: String
     @ObservedObject private var L = IslandStrings.shared
 
@@ -209,7 +216,7 @@ private struct ModelTable: View {
         VStack(spacing: 3) {
             HStack(spacing: 6) {
                 HStack(spacing: 4) {
-                    Text(L.model + " · " + period)
+                    Text(L.title(for: dimension) + " · " + period)
                     if order.count > 4 {
                         Text("(\(order.count))")
                         Image(systemName: "arrow.up.arrow.down").font(.system(size: 9))
@@ -233,8 +240,8 @@ private struct ModelTable: View {
         VStack(spacing: 0) {
             ForEach(order.indices, id: \.self) { index in
                 let id = order[index]
-                let name = id.isEmpty ? L.unknownModel : id
-                let count = point.models[id]
+                let name = displayName(id)
+                let count = point[dimension][id]
                 HStack(spacing: 6) {
                     HStack(spacing: 6) {
                         RoundedRectangle(cornerRadius: 2).fill(modelColor(index)).frame(width: 8, height: 8)
@@ -253,7 +260,12 @@ private struct ModelTable: View {
         }
     }
 
-    private func share(_ count: ModelCount?) -> String {
+    private func displayName(_ id: String) -> String {
+        if id.isEmpty { return dimension == .model ? L.unknownModel : L.unassigned }
+        return dimension == .agent ? OpenAgents.names[id] ?? id : id
+    }
+
+    private func share(_ count: UsageCount?) -> String {
         guard let count, point.tokens > 0 else { return "—" }
         let percent = Double(count.tokens) * 100 / Double(point.tokens)
         return percent > 0 && percent < 0.1 ? "<0.1%" : String(format: "%.1f%%", percent)
@@ -264,12 +276,12 @@ private struct UsageHeatmap: View {
     let usage: IslandUsage
     @ObservedObject private var L = IslandStrings.shared
     @State private var hover: Int?
-    private let rowHeight: CGFloat = 13
+    private let rowHeight: CGFloat = 12
     private let colors = [Color.white.opacity(0.09), islandAccent.opacity(0.25),
                           islandAccent.opacity(0.48), islandAccent.opacity(0.73), islandAccent]
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             HStack(spacing: 4) {
                 Text(L.heatmap).font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
                 Text(L.months).foregroundStyle(.white.opacity(0.55)).padding(.leading, 4)

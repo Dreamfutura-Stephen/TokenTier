@@ -1,4 +1,5 @@
 import { currentWindows, type LocalChannels } from './localChannels.ts'
+import type { RelayQuota } from './billingTypes'
 import type { Channel } from '../stores/gatewayStore'
 
 export type Point = [at: number, remaining: number, reset: number | null]
@@ -43,6 +44,14 @@ export async function balancePrefix(channel: Channel) {
     const identity = JSON.stringify([channel.id, channel.billingAccountId, channel.apiKey.trim()])
     return await balanceHistoryPrefix(identity)
   } catch { return null }
+}
+
+export async function relayHistoryId(id: string, url: string, key: string, quota: RelayQuota) {
+  // Preserve existing New API and One API series. A Sub2API key may switch
+  // between a wallet, subscription and key budget without changing its URL.
+  const identity = [id, url, quota.platform, key]
+  if (quota.platform === 'sub2api' && quota.scope) identity.push(quota.scope)
+  return await balanceHistoryPrefix(JSON.stringify(identity)) + quota.unit
 }
 
 export async function balanceHistoryPrefix(identity: string) {

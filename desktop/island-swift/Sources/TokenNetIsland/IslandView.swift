@@ -21,10 +21,12 @@ struct IslandRootView: View {
                     // ── Compact pill — visible only when collapsed ─
                     if !state.expanded {
                         IslandCompactView(onTap: {
-                            state.tab = .quota
+                            state.selectDefaultTab()
                             withAnimation(openAnim) { state.expanded = true }
                         }, selection: state.quotaAllowed ? state.selection : nil, loading: state.quotaAllowed && state.quota.loading)
-                        .frame(height: 34)
+                        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                            state.compactSize = size
+                        }
                         .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .top)))
                     }
 
@@ -91,8 +93,14 @@ struct IslandCompactView: View {
 
     var body: some View {
         Group {
-            if let plan = selection?.plans.first {
-                QuotaView(plan: plan, compact: true, loading: loading)
+            if let plans = selection?.compactPlans, !plans.isEmpty {
+                CompactQuotaLayout {
+                    ForEach(plans) { plan in
+                        Color.white.opacity(0.24).accessibilityHidden(true)
+                        QuotaView(plan: plan, compact: true, multiple: plans.count > 1, loading: loading)
+                    }
+                }
+                .padding(.horizontal, 18)
             } else if loading || selection?.guides.isEmpty == false {
                 HStack(spacing: 8) {
                     if loading { QuotaSpinner().frame(width: 10, height: 10) }
@@ -295,7 +303,7 @@ struct IslandExpandedBodyView: View {
                 } else if state.tab == .quota {
                     QuotaPanel(state: state)
                 } else {
-                    UsagePanel(usage: state.usage, range: $state.range)
+                    UsagePanel(usage: state.usage, range: $state.range, dimension: $state.dimension)
                 }
             }
             .padding(.horizontal, 21)
@@ -539,9 +547,11 @@ extension IslandState {
             usageAllowed = allowed
             if !allowed { usage = IslandUsage() }
         }
-        if localAllowed, ["localCalls", "recentLocalIds", "activeAgentIds"].contains(where: { payload[$0] != nil }) {
+        if localAllowed && quotaAllowed, ["localCalls", "recentLocalIds", "activeAgentIds", "planActivity"].contains(where: { payload[$0] != nil }) {
             activity = IslandActivity(payload)
         }
+        if !quotaAllowed { activity = IslandActivity() }
+        if !usageAllowed { activity.records = [] }
         if quotaAllowed, let data = payload["quota"] as? [String: Any] {
             quota = DeviceQuota(data, plans: payload["agentPlans"] as? [[String: Any]] ?? [])
         }
@@ -567,4 +577,56 @@ private func intValue(_ value: Any?) -> Int {
     if let double = value as? Double { return Int(double) }
     if let string = value as? String { return Int(string) ?? 0 }
     return 0
+}
+
+// Each plan and its windows stay together. A leading separator collapses at
+// the start of each row. The 480 pt panel leaves room for hover scaling.
+struct CompactQuotaLayout: Layout {
+    static let maxWidth: CGFloat = 428
+    static let gap: CGFloat = 21
+    static let strideY: CGFloat = 22
+
+    struct Row {
+        var items: Range<Int>
+        var width: CGFloat
+    }
+
+    static func rows(_ widths: [CGFloat]) -> [Row] {
+        var rows: [Row] = []
+        for (index, width) in widths.enumerated() {
+            if let last = rows.last, last.width + gap + width <= maxWidth {
+                rows[rows.count - 1] = Row(items: last.items.lowerBound..<(index + 1), width: last.width + gap + width)
+            } else {
+                rows.append(Row(items: index..<(index + 1), width: min(width, maxWidth)))
+            }
+        }
+        return rows
+    }
+
+    func makeCache(subviews: Subviews) -> [CGFloat] {
+        stride(from: 1, to: subviews.count, by: 2).map {
+            min(Self.maxWidth, ceil(subviews[$0].sizeThatFits(.unspecified).width))
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGFloat]) -> CGSize {
+        let rows = Self.rows(cache)
+        return CGSize(width: rows.map(\.width).max() ?? 0, height: 34 + CGFloat(max(0, rows.count - 1)) * Self.strideY)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGFloat]) {
+        for (line, row) in Self.rows(cache).enumerated() {
+            var x = bounds.midX - row.width / 2
+            let y = bounds.minY + 17 + CGFloat(line) * Self.strideY
+            for i in row.items {
+                let first = i == row.items.lowerBound
+                if !first { x += Self.gap }
+                subviews[i * 2].place(at: CGPoint(x: x - Self.gap / 2, y: y), anchor: .center,
+                                      proposal: ProposedViewSize(width: first ? 0 : 1, height: 12))
+                subviews[i * 2 + 1].place(at: CGPoint(x: x, y: y), anchor: .leading,
+                                         proposal: ProposedViewSize(width: cache[i], height: nil))
+                x += cache[i]
+            }
+        }
+    }
 }

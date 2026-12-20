@@ -1,5 +1,6 @@
 import { useId, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { UsageSeries } from '../../lib/usageSeries'
 import { resolveBilling } from '../../lib/billing'
 import { billingDisplay } from '../../lib/billingDisplay'
 import { monthlyUsage, tokenBreakdown, type RequestLog } from '../../lib/usageMetrics'
@@ -13,12 +14,13 @@ import './overview-trend.css'
 type Period = 'hour' | 'day' | 'month'
 type Range = Pick<LogScope, 'start' | 'end'>
 type Props = {
+  breakdown: UsageSeries
   logs: RequestLog[]
   range: Range
   calendar?: ReactNode
   costsOnly?: boolean
   analysis?: boolean
-  logContext?: Pick<LogScope, 'source' | 'model' | 'billing'>
+  logContext?: Pick<LogScope, 'source' | 'model' | 'billing' | 'agent' | 'plan'>
 }
 
 const titles = {
@@ -72,7 +74,7 @@ function scaleTop(max: number, money: boolean) {
   return 4 * (money ? step : Math.ceil(step))
 }
 
-export default function OverviewTrend({ logs: sourceLogs, range: { start, end }, calendar, costsOnly, analysis, logContext }: Props) {
+export default function OverviewTrend({ breakdown, logs: sourceLogs, range: { start, end }, calendar, costsOnly, analysis, logContext }: Props) {
   const { t } = useTranslation()
   const lang = useAppStore(s => s.lang)
   const openLogs = useAppStore(s => s.openLogs)
@@ -90,16 +92,16 @@ export default function OverviewTrend({ logs: sourceLogs, range: { start, end },
   const money = metric === 'actual' || metric === 'equivalent'
   const [dimension, setDimension] = useState<Dimension>('model')
   const tooltipId = useId()
-  const modelOrder = useMemo(() => modelColorOrder(sourceLogs), [sourceLogs])
-  const models = useMemo(() => rankingData(logs, 'model', measure, config), [logs, measure, config])
+  const modelOrder = useMemo(() => modelColorOrder(sourceLogs, breakdown.modelKey), [sourceLogs, breakdown])
+  const models = useMemo(() => rankingData(logs, 'model', measure, config, breakdown), [logs, measure, config, breakdown])
   const groups = useMemo(() => dimension === 'model' ? models : rankingData(logs, dimension, measure, config),
     [models, logs, dimension, measure, config])
   const { covered, currencies } = models
   const unit = currencies.includes(currency) ? currency : currencies[0] ?? ''
   const legend = useMemo(() => topRanked(models, unit, models.rows.length), [models, unit])
   const series = useMemo(() => points.map(p =>
-    modelStack(rankingData(p.logs, 'model', measure, config), modelOrder, unit)
-  ), [points, measure, config, modelOrder, unit])
+    modelStack(rankingData(p.logs, 'model', measure, config, breakdown), modelOrder, unit)
+  ), [points, measure, config, modelOrder, unit, breakdown])
   const max = Math.max(...series.map(s => s.total ?? 0))
   const top = scaleTop(max, money)
   const [share,setShare] = useState(false)
@@ -175,7 +177,7 @@ export default function OverviewTrend({ logs: sourceLogs, range: { start, end },
                 <span>{t('dashboard.share')}</span>
               </div>
               {detail.rows.map(row => <div key={row.id} className="trend-row">
-                <span><i style={{ background: seriesColor(row.index) }} />{row.id || t('fees.unknown')}</span>
+                <span><i style={{ background: seriesColor(row.index) }} />{breakdown.label(row.id)}</span>
                 {metric !== 'calls' && <span>{row.calls.toLocaleString()}</span>}
                 <b>{row.value == null ? '—' : money ? compact.format(row.value) : row.value.toLocaleString()}</b>
                 <span>{percent(row.share)}</span>
@@ -190,10 +192,9 @@ export default function OverviewTrend({ logs: sourceLogs, range: { start, end },
         </div>
       </div>
       {legend.length > 0 && <div className="trend-legend">
-        {legend.slice(0, 3).map(row => <span key={row.id} title={row.id || t('fees.unknown')}>
-          <i style={{ background: seriesColor(modelOrder.get(row.id) ?? 5) }} />{row.id || t('fees.unknown')}
+        {legend.map(row => <span key={row.id} title={breakdown.label(row.id)}>
+          <i style={{ background: seriesColor(modelOrder.get(row.id) ?? 5) }} />{breakdown.label(row.id)}
         </span>)}
-        {legend.length > 3 && <small title={legend.slice(3).map(row => row.id || t('fees.unknown')).join(' · ')}>+{legend.length - 3}</small>}
       </div>}
     </>}
   </section>
@@ -201,7 +202,7 @@ export default function OverviewTrend({ logs: sourceLogs, range: { start, end },
   if (costsOnly || analysis) return chart
   return <>
     <div className="overview-charts">{chart}{calendar}</div>
-    {logs.length > 0 && <OverviewRanking data={groups} modelOrder={modelOrder} dimension={dimension} onDimension={setDimension}
+    {logs.length > 0 && <OverviewRanking series={breakdown} data={groups} modelOrder={modelOrder} dimension={dimension} onDimension={setDimension}
       metric={metric} onMetric={setMetric} unit={unit} range={{ start, end }} />}
   </>
 }

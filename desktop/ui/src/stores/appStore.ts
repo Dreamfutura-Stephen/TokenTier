@@ -30,6 +30,7 @@ export type LogScope = {
   end: string
   model?: string
   agent?: string
+  plan?: string
   vendor?: string
   source?: string
   billing?: Filter
@@ -43,6 +44,9 @@ interface AppState {
 
   settingsSection: SettingsSection
   setSettingsSection: (section: SettingsSection) => void
+
+  checkOnStartup: boolean
+  setCheckOnStartup: (v: boolean) => void
 
   islandVisible: boolean
   setIslandVisible: (v: boolean) => void
@@ -77,6 +81,9 @@ export const useAppStore = create<AppState>()(
       settingsSection: 'general',
       setSettingsSection: (settingsSection) => set({ settingsSection }),
 
+      checkOnStartup: true,
+      setCheckOnStartup: (checkOnStartup) => set({ checkOnStartup }),
+
       islandVisible: true,
       setIslandVisible: (v) => set({ islandVisible: v }),
       trayVisible: true,
@@ -105,6 +112,7 @@ export const useAppStore = create<AppState>()(
         return version === 1 && saved?.accent === 'iris' ? { ...saved, accent: DEFAULT_ACCENT } : saved
       },
       partialize: (s) => ({
+        checkOnStartup: s.checkOnStartup,
         theme: s.theme, lang: s.lang, accent: s.accent, islandVisible: s.islandVisible,
         trayVisible: s.trayVisible, startInTray: s.startInTray, closeToTray: s.closeToTray,
       }),
@@ -112,6 +120,7 @@ export const useAppStore = create<AppState>()(
         const saved = persisted as Partial<AppState> | undefined
         return {
           ...current,
+          checkOnStartup: saved?.checkOnStartup ?? true,
           theme: saved?.theme ?? current.theme,
           lang: saved?.lang ?? current.lang,
           accent: saved?.accent ?? DEFAULT_ACCENT,

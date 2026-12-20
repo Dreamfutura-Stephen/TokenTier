@@ -27,12 +27,10 @@
 }
 .log-chart {border-top:var(--edge);padding:14px 22px 18px}
 .log-chart h2,.log-dialog h2 {font-size:14px;font-weight:550}
-.log-chart .workbench-usage-chart {height:164px;min-height:0;grid-template-rows:1fr;font-size:12px;padding-top:20px}
-.log-chart .workbench-chart-legend {display:none}
-.log-chart .workbench-usage-chart .total {background:color-mix(in srgb,var(--color-primary) 76%,#64ae70)}
-.log-chart .workbench-bars-pair i {width:min(60%,33px)}
-.log-chart .workbench-bars-pair:hover {background-color:var(--color-surface-high)}
-.log-chart .workbench-empty-illustration {display:none}
+.log-page .stats-hero select {max-width:min(28cqw,245px);text-overflow:ellipsis}
+.log-chart .workbench-usage-chart {min-height:228px;font-size:12px;padding-top:20px}
+.log-chart .workbench-bars-pair:is(:hover,:focus-visible) {background-color:var(--color-surface-high)}
+.log-chart .workbench-bars-pair > .usage-stack {width:min(60%,33px)}
 .log-tools,.log-options,.log-list footer,.log-dialog header {display:flex;align-items:center;gap:14px}
 .log-tools {padding:0 18px;gap:22px;flex-wrap:wrap;border-bottom:var(--edge)}
 .log-tools > button {font-size:14px;min-height:54px;color:var(--muted);border-bottom:2px solid transparent}
@@ -72,7 +70,13 @@
 .log-messages article[data-focused=true] {background:color-mix(in srgb,var(--color-primary) 6%,transparent)}
 .log-messages article[data-focused=true] b {color:var(--color-primary)}
 .log-messages article > div {white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.7;margin-top:6px}
-@container (max-width:780px) {
+@container (min-width:640px) and (max-width:800px) {
+  .log-summary dl {padding:16px 0}
+  .log-summary dt {font-size:12px}
+  .log-summary dt small {display:block}
+  .log-summary dt {min-height:34px}
+}
+@container (max-width:639px) {
   .log-summary dl {grid-template-columns:1fr 1fr;row-gap:14px}
   .log-summary dl > div:nth-child(odd) {border:0}
   .log-tools {gap:8px}

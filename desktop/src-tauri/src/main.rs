@@ -6,6 +6,7 @@ mod tray_behavior;
 #[cfg(windows)]
 mod windows_tray;
 
+mod app_update;
 mod agent_channels;
 mod agent_installations;
 mod billing_config;
@@ -220,6 +221,7 @@ struct IslandSnapshot {
     local_calls: Vec<&'static str>,
     quota: island_quota::Quota,
     agent_plans: Vec<island_plans::Plan>,
+    plan_activity: Vec<local_usage::PlanActivity>,
     balances: Vec<channel_balance::IslandBalance>,
     #[serde(skip_serializing_if = "Option::is_none")]
     usage: Option<local_usage::IslandUsage>,
@@ -292,8 +294,8 @@ fn build_island_snapshot_from(
     system: &mut Option<(Instant, SystemStats)>,
     quota: island_quota::Quota,
     api_quotas: &island_plans::ApiQuotas,
-    usage: Option<local_usage::IslandUsage>,
-    active_at: std::collections::BTreeMap<&'static str, u64>,
+    current: &local_usage::IslandUsage,
+    send_usage: bool,
 ) -> Result<IslandSnapshot, String> {
     // Rapid start/finish events must not spawn new system probes for every request.
     let system_stats = match system {
@@ -308,19 +310,23 @@ fn build_island_snapshot_from(
         let agent_list = state.agents.lock().map_err(|e| e.to_string())?;
         api_quotas.rows(&list, &agent_list, &quota, now)
     } else { (vec![], vec![]) };
-    let recent = if local_allowed { island_active_ids(active_at, now) } else { vec![] };
+    let recent = if local_allowed { island_active_ids(current.active_at.clone(), now) } else { vec![] };
+    let usage_allowed = sources::usage_allowed();
     Ok(IslandSnapshot {
         cmd: "update_data",
         local_allowed,
         quota_allowed,
-        usage_allowed: sources::usage_allowed(),
+        usage_allowed,
         recent_local_ids: recent.clone(),
         local_calls: local_calls::current(),
         active_agent_ids: recent,
         quota: if quota_allowed { quota } else { Default::default() },
         agent_plans,
+        plan_activity: if quota_allowed && local_allowed {
+            current.activity.iter().map(|row| row.at(now)).collect()
+        } else { vec![] },
         balances,
-        usage,
+        usage: (usage_allowed && send_usage).then(|| current.clone()),
         system: IslandSystemSnapshot {
             cpu_pct: system_stats.cpu_usage.round().clamp(0.0, 100.0) as u32,
             mem_pct: system_stats.memory_usage.round().clamp(0.0, 100.0) as u32,
@@ -1143,6 +1149,8 @@ fn desktop_builder() -> tauri::Builder<tauri::Wry> {
 
 #[tokio::main]
 async fn main() {
+    #[cfg(target_os = "macos")]
+    app_update::macos::wait_for_previous_app();
     let initial_data = load_config();
     let channels_state = Arc::new(Mutex::new(initial_data.channels));
     let open_models_state = Arc::new(Mutex::new(initial_data.open_models));
@@ -1250,7 +1258,7 @@ async fn main() {
                 }
             });
 
-            let mut usage_rx = local_usage::island_updates(app_handle.clone());
+            let mut usage_rx = local_usage::island_updates(app_handle.clone(), quota_rx.clone());
             tauri::async_runtime::spawn(async move {
                 #[cfg(not(windows))]
                 tokio::time::sleep(Duration::from_secs(1)).await;
@@ -1281,20 +1289,18 @@ async fn main() {
                             continue;
                         }
                     }
-                    // A handful of timestamps is enough between full usage frames.
-                    let (usage, active_at) = {
+                    // Refresh recent badges on the small status frames as well.
+                    let result = {
                         let current = usage_rx.borrow_and_update();
-                        let usage = (retry || current.has_changed()).then(|| current.clone());
-                        (usage, current.active_at.clone())
-                    };
-                    let result = build_island_snapshot_from(
-                        &state,
-                        &mut system,
-                        quota_rx.borrow_and_update().clone(),
-                        &api_quotas,
-                        usage,
-                        active_at,
-                    )
+                        build_island_snapshot_from(
+                            &state,
+                            &mut system,
+                            quota_rx.borrow_and_update().clone(),
+                            &api_quotas,
+                            &current,
+                            retry || current.has_changed(),
+                        )
+                    }
                     .and_then(|snapshot| publish_island_snapshot(&app_handle, snapshot));
                     retry = result.is_err();
                     if let Err(e) = result {
@@ -1319,6 +1325,8 @@ async fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            app_update::check_app_update,
+            app_update::install_app_update,
             billing_config::load_billing_config,
             official_purchases::fetch_aliyun_purchases,
             price_sheet::fetch_price_sheet,

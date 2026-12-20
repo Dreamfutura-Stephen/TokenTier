@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { officialRelay, relayAddresses, relayLabel, relayPlatforms, unlimitedLabel } from '../src/lib/relayPlatforms.ts'
 import { apiDeductions } from '../src/lib/billing.ts'
 import { quotaRows } from '../src/lib/quota.ts'
-import { appendReadings, balanceHistoryPrefix, decodeHistory, subscriptionReadings } from '../src/lib/quotaHistory.ts'
+import { appendReadings, balanceHistoryPrefix, decodeHistory, relayHistoryId, subscriptionReadings } from '../src/lib/quotaHistory.ts'
 import { quotaData } from '../src/pages/Stats/quotaData.ts'
 import { agentSubscription } from '../src/pages/Agents/agentSubscription.ts'
 
@@ -17,7 +18,7 @@ const log = { eventId: 'magpie:42', status: '200', sources: ['local','magpie','c
 
 test('a relay snapshot never creates calls or reapplies a merged debit, even on repeated checks', () => {
   const logs = [log]
-  for (const platform of ['one-api','new-api']) {
+  for (const [platform, { name }] of Object.entries(relayPlatforms)) {
     const cfg = { ...config, accounts: [{ ...account, relay: { ...relay, platform } }] }
     assert.equal(apiDeductions(logs, cfg, now).size, 0)
     const [row] = quotaRows(undefined, [], logs, cfg, now)
@@ -25,6 +26,7 @@ test('a relay snapshot never creates calls or reapplies a merged debit, even on 
     assert.equal(row.quota.remaining, 0)
     assert.equal(row.quota.percent, 0)
     assert.equal(row.relay.platform, platform)
+    assert.equal(quotaData(undefined,{},now,[],cfg,new Map()).rows[0].plan, name)
     assert.equal(quotaRows(undefined, [], [], cfg, now)[0].tokens, undefined)
   }
   const manual = { ...config, accounts: [{...account, relay: undefined}] }
@@ -78,4 +80,37 @@ test('signed-out sources retain historical charts but not an active balance', ()
   const { rows } = quotaData(snapshot,history,now,[],{accounts:[],assignments:[]},new Map())
   assert.equal(rows.length,2)
   assert.ok(rows.every(r=>r.current === undefined && r.status === 'missing' && r.points.length===1))
+})
+
+test('official profiles accept only canonical gateway URLs and approved path aliases', () => {
+  for (const [id, url] of Object.entries(relayAddresses)) assert.equal(officialRelay(url), id)
+  for (const path of ['', '/v1/', '/api', '/api/v1/']) assert.equal(officialRelay('https://openrouter.ai' + path), 'openrouter')
+  for (const path of ['', '/v1/']) assert.equal(officialRelay('https://ai-gateway.vercel.sh' + path), 'vercel')
+  for (const url of ['https://openrouter.ai.example.org', 'http://openrouter.ai/api/v1', 'https://ai-gateway.vercel.sh/api',
+    'https://openrouter.ai:3000/v1', 'https://openrouter.ai/path', 'https://openrouter.ai?key=example']) {
+    assert.equal(officialRelay(url), undefined)
+  }
+})
+
+test('scope labels distinguish a key from shared funds and keep legacy snapshots readable', () => {
+  assert.equal(unlimitedLabel('subscription', true), '订阅不限额')
+  assert.equal(unlimitedLabel('key', true), '令牌不限额')
+  assert.equal(unlimitedLabel(undefined, false), 'Unlimited key')
+  assert.equal(relayLabel(relay, true), 'New API')
+  assert.equal(relayLabel({ platform:'openrouter', scope:'key' }, true), 'OpenRouter · 密钥额度')
+  assert.equal(relayLabel({ platform:'vercel', scope:'team' }, false), 'Vercel AI Gateway · Team balance')
+  assert.equal(relayLabel({ platform:'sub2api', scope:'account' }, true), 'Sub2API · 账户余额')
+  const cfg = { ...config, accounts: [{ ...account, relay: { ...relay, platform:'sub2api', scope:'subscription' } }] }
+  assert.equal(quotaData(undefined,{},now,[],cfg,new Map()).rows[0].relayScope, 'subscription')
+})
+
+test('same Sub2API key cannot join wallet and subscription trends, older gateway histories keep their IDs', async () => {
+  const args = ['account', 'https://relay.test/v1', 'private-key']
+  const id = (platform, scope) => relayHistoryId(...args, { ...relay, platform, scope })
+  const wallet = await id('sub2api', 'account')
+  assert.notEqual(wallet, await id('sub2api', 'subscription'))
+  assert.notEqual(wallet, await id('sub2api', 'key'))
+  assert.doesNotMatch(wallet, /private-key/)
+  const legacy = JSON.stringify([args[0], args[1], 'new-api', args[2]])
+  assert.equal(await id('new-api', 'key'), await balanceHistoryPrefix(legacy) + relay.unit)
 })

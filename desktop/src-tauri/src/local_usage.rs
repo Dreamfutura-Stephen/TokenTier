@@ -1,7 +1,10 @@
 //! Read-only history import. Persist counters and cursors together, never transcript paths or lines.
 mod cc_switch;
 mod dsh;
+mod island;
 mod magpie;
+pub(crate) use island::PlanActivity;
+use island::{Breakdown, Logins};
 mod merge;
 pub(crate) mod sources;
 use merge::{External, Provenance};
@@ -75,6 +78,8 @@ struct History {
     locations: HashMap<String, Location>,
     #[serde(default)]
     projects: HashMap<String, Project>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    codex_clients: HashMap<u64, island::Client>,
     #[serde(default)]
     projects_indexed: bool,
     #[serde(default)]
@@ -98,6 +103,8 @@ struct LocalLog {
     timestamp_secs: u64,
     agent_id: usize,
     agent_type: Cow<'static, str>,
+    #[serde(skip)]
+    client: Option<island::Client>,
     agent_name: Cow<'static, str>,
     provider: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -148,6 +155,12 @@ pub struct IslandUsage {
     // A breakdown of the same counters, only for the selectable trend ranges.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     models: BTreeMap<String, Vec<[u64; 3]>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    agents: BTreeMap<String, Vec<[u64; 3]>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    plans: BTreeMap<String, Vec<[u64; 3]>>,
+    #[serde(skip)]
+    pub(super) activity: Vec<PlanActivity>,
 }
 
 fn add_bucket(buckets: &mut Vec<[u64; 3]>, start: u64, tokens: u64) {
@@ -179,12 +192,19 @@ fn island_model(model: &str) -> &str {
 }
 
 impl Snapshot {
+    #[cfg(test)]
     fn island_usage(&self, checked: u64) -> IslandUsage {
+        self.island_summary(checked, &Default::default())
+    }
+
+    fn island_summary(&self, checked: u64, quota: &crate::island_quota::Quota) -> IslandUsage {
         let since = checked.saturating_sub(190 * 86_400);
         let mut active_at = std::collections::BTreeMap::new();
         let mut buckets: Vec<[u64; 3]> = Vec::new();
-        let mut models: BTreeMap<&str, Vec<[u64; 3]>> = BTreeMap::new();
-        let mut model_rows = 0;
+        let mut models = Breakdown::default();
+        let mut agents = Breakdown::default();
+        let mut plans = Breakdown::default();
+        let mut logins = Logins::new(quota, checked);
         // History::snapshot sorts newest first, so each bucket is contiguous.
         for log in &self.logs {
             if log.timestamp_secs < since {
@@ -193,35 +213,27 @@ impl Snapshot {
             if log.timestamp_secs > checked {
                 continue;
             }
-            if checked - log.timestamp_secs <= crate::ISLAND_ACTIVITY_SECS {
-                if let Some(id) = crate::island_agent_id(&log.agent_type) {
-                    active_at.entry(id).or_insert(log.timestamp_secs);
-                }
+            let agent = log
+                .client
+                .map_or_else(|| island::agent_id(&log.agent_type), island::Client::id);
+            if checked - log.timestamp_secs <= crate::ISLAND_ACTIVITY_SECS
+                && !agent.is_empty()
+                && !log.origin.as_ref().is_some_and(|m| m.routed)
+            {
+                active_at.entry(agent).or_insert(log.timestamp_secs);
             }
             let start = log.timestamp_secs / 900 * 900;
             add_bucket(&mut buckets, start, log.total_tokens);
             // Include the whole first local day across time zones and DST. Bound
             // the detail well below the 2 MB IPC frame limit, preserving totals.
             if checked - log.timestamp_secs <= 31 * 86_400 {
-                let id = island_model(&log.model);
-                let current = models.get(id);
-                let new_row = current.and_then(|rows| rows.last()).map(|r| r[0]) != Some(start);
-                let overflow =
-                    (models.len() >= 256 && current.is_none()) || (model_rows >= 16_000 && new_row);
-                let rows = models.entry(if overflow { "" } else { id }).or_default();
-                let before = rows.len();
-                add_bucket(rows, start, log.total_tokens);
-                model_rows += rows.len() - before;
+                let plan = logins.record(agent, log);
+                models.add(island_model(&log.model), start, log.total_tokens, 12_000);
+                agents.add(agent, start, log.total_tokens, 5_000);
+                plans.add(plan, start, log.total_tokens, 5_000);
             }
         }
         buckets.reverse();
-        let models = models
-            .into_iter()
-            .map(|(id, mut rows)| {
-                rows.reverse();
-                (id.to_owned(), rows)
-            })
-            .collect();
         // Missing optional tools and unknown input/output splits do not reduce total tokens.
         let partial = !self.excluded.is_empty()
             || self.warnings.iter().any(|warning| {
@@ -235,7 +247,10 @@ impl Snapshot {
             partial,
             active_at,
             buckets,
-            models,
+            models: models.finish(),
+            agents: agents.finish(),
+            plans: plans.finish(),
+            activity: logins.finish(),
         }
     }
 }
@@ -332,6 +347,13 @@ impl History {
                     if row["type"] == "session_meta" {
                         cursor.session_start = cursor.offset;
                         cursor.session = row["payload"]["id"].as_str().map(fingerprint);
+                        if let Some(session) = cursor.session {
+                            if let Some(client) = island::Client::from_header(&row["payload"]) {
+                                self.codex_clients.insert(session, client);
+                            } else {
+                                self.codex_clients.remove(&session);
+                            }
+                        }
                     }
                     if row["type"] == "session_meta" || row["type"] == "turn_context" {
                         if let Some(project) = Project::from_cwd(&row["payload"]["cwd"]) {
@@ -600,10 +622,12 @@ impl History {
             if source != "media" && e.media.is_none() && (e.input.is_none() || e.output.is_none()) {
                 warnings.insert("incomplete");
             }
-            let session_id = self
-                .locations
-                .get(key)
-                .map(|loc| format!("{source}:{:016x}", loc.session));
+            let location = self.locations.get(key);
+            let session_id = location.map(|loc| format!("{source}:{:016x}", loc.session));
+            let client = location
+                .filter(|_| source == "codex")
+                .and_then(|loc| self.codex_clients.get(&loc.session))
+                .copied();
             let project = session_id.as_ref().and_then(|id| self.projects.get(id));
             // MiniMax Code stores the route separately from the model in the cache.
             // Restore it for DeepSeek here so old sessions group apart from direct calls.
@@ -622,6 +646,7 @@ impl History {
                 timestamp_secs: e.timestamp_secs,
                 agent_id,
                 agent_type: source.into(),
+                client,
                 agent_name: agent_name.into(),
                 event_id: key.clone(),
                 session_id,
@@ -755,7 +780,10 @@ pub async fn get_local_usage(
     .await
 }
 
-pub fn island_updates(app: tauri::AppHandle) -> tokio::sync::watch::Receiver<IslandUsage> {
+pub fn island_updates(
+    app: tauri::AppHandle,
+    mut quotas: tokio::sync::watch::Receiver<crate::island_quota::Quota>,
+) -> tokio::sync::watch::Receiver<IslandUsage> {
     use tauri::Manager;
     let (tx, rx) = tokio::sync::watch::channel(IslandUsage {
         scanning: true,
@@ -775,14 +803,21 @@ pub fn island_updates(app: tauri::AppHandle) -> tokio::sync::watch::Receiver<Isl
                     ..Default::default()
                 });
             }
+            // A permission change can arrive before the quota poller clears its old value.
+            let quota = if sources::quota_allowed() && sources::local_allowed() {
+                quotas.borrow_and_update().clone()
+            } else {
+                quotas.mark_unchanged();
+                Default::default()
+            };
             let result = read_usage(
                 &app,
                 &store,
                 Duration::from_secs(55),
-                Snapshot::island_usage,
+                move |snapshot, checked| snapshot.island_summary(checked, &quota),
             )
             .await;
-            if changes.has_changed().unwrap_or(false) {
+            if changes.has_changed().unwrap_or(false) || quotas.has_changed().unwrap_or(false) {
                 continue;
             }
             let next = match result {
@@ -802,6 +837,7 @@ pub fn island_updates(app: tauri::AppHandle) -> tokio::sync::watch::Receiver<Isl
             }
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(60)) => {},
+                result = quotas.changed() => if result.is_err() { break },
                 _ = changes.changed() => {},
             }
         }
@@ -944,7 +980,9 @@ mod tests {
             serde_json::json!({
                 "checked": now, "scanning": false, "failed": false, "partial": false,
                 "buckets": [[now - 190 * 86_400, 1, 1], [now - 1800, 8, 1], [now - 900, 40, 2]],
-                "models": {"": [[now - 1800, 8, 1], [now - 900, 40, 2]]}
+                "models": {"": [[now - 1800, 8, 1], [now - 900, 40, 2]]},
+                "agents": {"codex": [[now - 900, 13, 1]], "dsh": [[now - 900, 27, 1]], "claude": [[now - 1800, 8, 1]]},
+                "plans": {"": [[now - 1800, 8, 1], [now - 900, 40, 2]]}
             })
         );
     }
@@ -987,9 +1025,9 @@ mod tests {
         assert_eq!(usage.buckets, vec![[0, 0, 1]]);
     }
 
-    struct Fixture(PathBuf);
+    pub(super) struct Fixture(pub(super) PathBuf);
     impl Fixture {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             use std::sync::atomic::{AtomicUsize, Ordering};
             static NEXT: AtomicUsize = AtomicUsize::new(0);
             let path = std::env::temp_dir().join(format!(

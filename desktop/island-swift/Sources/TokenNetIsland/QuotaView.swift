@@ -121,6 +121,9 @@ struct SubscriptionQuota {
         var unit: String?
 
         func duration(_ strings: IslandStrings) -> String {
+            Self.duration(minutes, strings)
+        }
+        static func duration(_ minutes: Int, _ strings: IslandStrings) -> String {
             if minutes == 10080 { return strings.weeklyQuota }
             if minutes == 1440 { return strings.dailyQuota }
             if minutes % 1440 == 0 { return "\(minutes / 1440)" + strings.dayUnit }
@@ -170,14 +173,22 @@ struct SubscriptionQuota {
 struct QuotaView: View {
     let plan: QuotaPlan
     var compact = false
+    var multiple = false
     var loading = false
     @ObservedObject private var L = IslandStrings.shared
 
     var body: some View {
         if compact {
-            HStack(spacing: 9) {
-                Text(plan.title).foregroundColor(.white).truncationMode(.middle)
-                if plan.cached { Text(L.lastReading).foregroundStyle(.white.opacity(0.7)) }
+            HStack(spacing: multiple ? 5 : 9) {
+                Text(plan.title).foregroundColor(.white).truncationMode(.middle).layoutPriority(-1)
+                if plan.cached {
+                    if multiple {
+                        Image(systemName: "clock.arrow.circlepath").accessibilityLabel(L.lastReading)
+                            .foregroundStyle(.white.opacity(0.7))
+                    } else {
+                        Text(L.lastReading).foregroundStyle(.white.opacity(0.7))
+                    }
+                }
                 if let balance = plan.balance {
                     Text(L.remaining + " " + balance.formatted(L)).foregroundStyle(balance.tint)
                 } else if plan.windows.isEmpty {
@@ -191,7 +202,7 @@ struct QuotaView: View {
                 }
             }
             .font(.system(size: 11, weight: .semibold)).monospacedDigit()
-            .lineLimit(1).padding(.horizontal, 18).frame(maxWidth: 464, minHeight: 34)
+            .lineLimit(1).minimumScaleFactor(0.9)
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
@@ -258,24 +269,83 @@ private struct QuotaCallersView: View {
     @ObservedObject private var L = IslandStrings.shared
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            HStack(spacing: 6) {
-                if matched { Circle().fill(islandAccent).frame(width: 5, height: 5) }
-                Text(matched ? L.calling : L.unmatchedQuota).fixedSize()
-            }
-            Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 6) {
-                ForEach(callers) { caller in
-                    HStack(spacing: 7) {
-                        Text(caller.name).fontWeight(.medium).foregroundStyle(.white)
-                        Text(L.taskActive).fixedSize()
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(callers) { caller in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(caller.name).fontWeight(.semibold).foregroundStyle(.white)
+                            .truncationMode(.middle).layoutPriority(1)
+                        if caller.status == .active {
+                            Circle().fill(islandAccent).frame(width: 5, height: 5)
+                            Text(L.calling)
+                        } else if caller.status == .recent {
+                            Text(L.recentCalls)
+                        }
+                        Spacer(minLength: 0)
+                        if let usage = caller.usage {
+                            Text(summary(usage)).layoutPriority(1)
+                        } else if !matched {
+                            Text(L.unmatchedQuota)
+                        }
                     }
-                    .lineLimit(1).minimumScaleFactor(0.85)
-                    .accessibilityElement(children: .combine)
+                    if let usage = caller.usage {
+                        HStack(spacing: 12) {
+                            Text(period(usage))
+                            Spacer(minLength: 0)
+                            ForEach(usage.windows.indices, id: \.self) { index in
+                                let window = usage.windows[index]
+                                HStack(spacing: 4) {
+                                    Text(L.used(SubscriptionQuota.Window.duration(window.minutes, L)))
+                                    Text(share(window)).foregroundStyle(.white)
+                                }
+                            }
+                        }
+                    }
                 }
+                .accessibilityElement(children: .combine)
+                .help(caller.usage.map(tooltip) ?? caller.name)
             }
         }
-        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.68))
+        .font(.system(size: 11)).monospacedDigit().foregroundStyle(.white.opacity(0.68))
+        .lineLimit(1).minimumScaleFactor(0.8)
+    }
+
+    private func period(_ usage: PlanActivity) -> String {
+        guard let window = usage.longest else { return L.lastDay }
+        return L.cycle(SubscriptionQuota.Window.duration(window.minutes, L))
+    }
+
+    private func share(_ window: PlanActivity.Window) -> String {
+        if window.tokens == 0 && window.calls > 0 { return "—" }
+        if window.percent > 0 && window.percent < 0.01 { return "<0.01%" }
+        return "≈" + window.percent.formatted(.number.precision(.fractionLength(0...2))) + "%"
+    }
+
+    private func duration(_ seconds: Int) -> String {
+        guard seconds >= 60 else { return seconds == 0 ? "—" : "<1" + L.minuteUnit }
+        let hours = seconds / 3600
+        let minutes = seconds / 60 % 60
+        var parts = [String]()
+        if hours > 0 { parts.append(String(hours) + L.hourUnit) }
+        if minutes > 0 { parts.append(String(minutes) + L.minuteUnit) }
+        return "≈" + parts.joined(separator: " ")
+    }
+
+    private func summary(_ usage: PlanActivity) -> String {
+        let window = usage.longest
+        let tokens = (window?.tokens ?? usage.tokens).formatted(.number.notation(.compactName).precision(.significantDigits(1...4)))
+        let calls = (window?.calls ?? usage.calls).formatted()
+        return duration(window?.seconds ?? usage.seconds) + " · " + calls + " " + L.calls + " · " + tokens + " Token"
+    }
+
+    private func tooltip(_ usage: PlanActivity) -> String {
+        let periods = usage.windows.sorted { $0.minutes > $1.minutes }
+        let details = periods.map { window in
+            SubscriptionQuota.Window.duration(window.minutes, L) + " · " + duration(window.seconds)
+                + " · " + window.calls.formatted() + " " + L.calls + " · " + window.tokens.formatted() + " Token"
+        }
+        let rows = details.isEmpty ? [L.lastDay + " · " + summary(usage)] : details
+        return (rows + [L.estimatedUsage]).joined(separator: "\n")
     }
 }
 

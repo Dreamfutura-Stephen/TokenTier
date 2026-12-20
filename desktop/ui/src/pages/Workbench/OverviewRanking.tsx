@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAppStore, type LogScope } from '../../stores/appStore'
 import { usePricingConfig } from '../../stores/pricingStore'
+import type { UsageSeries } from '../../lib/usageSeries'
 import { tokenBreakdown } from '../../lib/usageMetrics'
 import { summarizeBilling } from '../../lib/billing'
 import { priceText, seriesColor, type rankingData, type Dimension, type Metric } from './rankingData'
@@ -13,6 +14,7 @@ const percent = (share: number | null) => share == null ? '—' : share > 0 && s
 
 type Props = {
   data: ReturnType<typeof rankingData>
+  series: UsageSeries
   modelOrder: Map<string, number>
   dimension: Dimension
   onDimension: (next: Dimension) => void
@@ -22,7 +24,7 @@ type Props = {
   range: Pick<LogScope, 'start' | 'end'>
 }
 
-export default function OverviewRanking({ data, modelOrder, dimension, onDimension, metric, onMetric, unit, range }: Props) {
+export default function OverviewRanking({ series, data, modelOrder, dimension, onDimension, metric, onMetric, unit, range }: Props) {
   const { t } = useTranslation()
   const setPage = useAppStore(s => s.setPage)
   const openLogs = useAppStore(s => s.openLogs)
@@ -39,14 +41,14 @@ export default function OverviewRanking({ data, modelOrder, dimension, onDimensi
       const cost = summarizeBilling(items, config, 8)
       const scope = dimension === 'project' ? { projectId: items[0].projectId ?? '' }
         : dimension === 'provider' ? { vendor: id || '—' }
-        : dimension === 'agent' ? { agent: id } : { model: id }
+        : dimension === 'agent' ? { agent: id } : series.models.get(id)
       return {
         id, label, scope, tokens, calls: items.length, cost,
         total: items.some(r => r.usageAvailable !== false) ? tokens.total : null,
         share: value == null || !total ? null : value / total * 100,
       }
     })
-  }, [data, dimension, unit, config, expanded])
+  }, [data, dimension, unit, config, expanded, series])
 
   function column(key: Metric) {
     const selected = key === metric

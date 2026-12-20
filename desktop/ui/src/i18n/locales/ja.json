@@ -119,6 +119,9 @@
     "permission": "データソースを許可"
   },
   "logs": {
+    "plan": "プラン / 注文",
+    "plans": "すべてのプランと注文",
+    "relay": "中継サービス",
     "unknownProject": "不明なプロジェクト",
     "messages": "メッセージ {{count}} 件",
     "beginning": "先頭",
@@ -299,6 +302,27 @@
     "anthropicPool": "Anthropic プール",
     "googlePool": "Google プール",
     "backupPool": "バックアッププール"
+  },
+  "updates": {
+    "title": "ソフトウェアの更新",
+    "automatic": "起動時に更新を確認",
+    "hint": "GitHub で最新の安定版を確認します。更新を選ぶとダウンロードを開始します。",
+    "idle": "GitHub で新しいバージョンを確認",
+    "checking": "更新を確認中…",
+    "checkFailed": "更新を確認できません。後で再試行するか、GitHub で確認してください。",
+    "available": "バージョン v{{version}} が利用可能です",
+    "now": "今すぐ更新",
+    "viewRelease": "新版を表示",
+    "downloading": "ダウンロード中 {{progress}}%",
+    "verifying": "検証中…",
+    "restarting": "再起動中…",
+    "installer": "インストーラの指示に従って更新を完了してください。",
+    "opened": "インストーラを起動済み",
+    "retry": "更新失敗・再試行",
+    "network": "ダウンロードに失敗しました。接続を確認して再試行してください。",
+    "verify": "検証に失敗したため、更新を中止しました。再度ダウンロードしてください。",
+    "install": "インストールに失敗しました。再試行するか GitHub からダウンロードしてください。",
+    "unavailable": "インストーラが利用できません。再度更新を確認するか GitHub を開いてください。"
   },
   "settings": {
     "title": "設定",

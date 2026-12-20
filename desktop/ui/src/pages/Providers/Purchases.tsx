@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { mergePurchases, parsePurchases, purchaseRecord, type Purchase } from '../../lib/purchases'
+import { mergePurchases, parsePurchases, purchaseRecord, purchaseUsage, type Purchase } from '../../lib/purchases'
 import { invoke, isTauri } from '../../lib/tauri'
 import { useSources } from '../../stores/sourceStore'
 import { useAppStore } from '../../stores/appStore'
@@ -10,6 +10,10 @@ import './purchases.css'
 
 type Edit = 'add' | 'import' | 'fetch' | Purchase
 type OfficialOrder = Omit<Purchase, 'id'> & { product: string }
+
+function localDate(date: Date) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
+}
 
 function PurchaseDialog({ edit, close }: { edit: Edit; close: () => void }) {
   const { i18n, t } = useTranslation()
@@ -21,6 +25,8 @@ function PurchaseDialog({ edit, close }: { edit: Edit; close: () => void }) {
   const [batch, setBatch] = useState<Purchase[]>([])
   const [fileName, setFileName] = useState('')
   const current = typeof edit === 'object' ? edit : undefined
+  const accounts = useBillingStore(s => s.config.accounts)
+  const [accountId, setAccountId] = useState(current?.usage?.accountId ?? '')
   const official = edit === 'fetch'
   const allowed = useSources(s => !!s.data?.quota.enabled)
   const importing = edit === 'import' || official
@@ -29,8 +35,7 @@ function PurchaseDialog({ edit, close }: { edit: Edit; close: () => void }) {
   const [querying, setQuerying] = useState(false)
   const [message, setMessage] = useState('')
   const pending = official ? batch.filter(row => allowed && selected.has(row.id)) : batch
-  const now = new Date()
-  const today = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
+  const today = localDate(new Date())
   const [cycle, setCycle] = useState(today.slice(0, 7))
   const [product, setProduct] = useState('sfm')
   const title = official ? (zh ? '获取订单 · 阿里云百炼' : 'Fetch orders · Alibaba Cloud Model Studio')
@@ -107,13 +112,19 @@ function PurchaseDialog({ edit, close }: { edit: Edit; close: () => void }) {
       const form = new FormData(event.currentTarget)
       const field = (name: string) => String(form.get(name) ?? '')
       try {
+        if (accountId && !config.accounts.some(a => a.id === accountId)) {
+          return setError(zh ? '原计费账号已移除，请重新选择或解除关联。' : 'Choose another account or remove the link to the missing account.')
+        }
         const rows = importing ? pending : [purchaseRecord({
           date: field('date'), provider: field('provider'), orderId: field('orderId'),
           amount: field('amount'), currency: field('currency'),
+          usage: purchaseUsage(accountId, field('start'), field('end')),
         }, current?.id)]
         purchases = mergePurchases(prior, rows)
         if (purchases.length === prior.length) return setError(zh ? '已存在相同记录，请核对订单号。' : 'Duplicate purchase. Check the order ID.')
       } catch (e) {
+        if (e instanceof Error && e.message === 'interval') return setError(zh ? '请填写生效日期，结束日期不能早于生效日期。' : 'Enter a start date and check that the end date is not earlier.')
+        if (e instanceof Error && e.message === 'overlap') return setError(zh ? '该账号在此期间已关联其他订单，请调整日期范围。' : 'This account is linked to another order during these dates. Adjust the date range.')
         if (e instanceof Error && e.message === 'conflict') return setError(zh ? '该供应商已有相同订单号。' : 'This order ID already exists for the provider.')
         return setError(zh ? '请核对日期、供应商和币种。金额须大于 0，最多 12 位整数和 6 位小数。' : 'Check date, provider and currency. Enter a positive amount with up to 12 integer and 6 decimal digits.')
       }
@@ -177,6 +188,25 @@ function PurchaseDialog({ edit, close }: { edit: Edit; close: () => void }) {
             <datalist id="purchase-currencies"><option>USD</option><option>CNY</option><option>EUR</option></datalist>
           </div>
           <label>{zh ? '订单号（选填）' : 'Order ID (optional)'}<input name="orderId" maxLength={120} defaultValue={current?.orderId} /></label>
+          {(accounts.length > 0 || current?.usage) && <section>
+            <label>{zh ? '关联计费账号（选填）' : 'Link billing account (optional)'}
+              <select value={accountId} onChange={e => { setAccountId(e.target.value); setError('') }}>
+                <option value="">{zh ? '不关联' : 'None'}</option>
+                {accountId && !accounts.some(a => a.id === accountId) &&
+                  <option value={accountId} disabled>{zh ? '账号已移除' : 'Account removed'}</option>}
+                {accounts.map(a => <option key={a.id} value={a.id}>{a.name} · {t('fees.' + a.mode)}</option>)}
+              </select>
+            </label>
+            {accountId && <>
+              <div className="be-fields">
+                <label>{zh ? '生效日期' : 'Start date'}<input type="date" name="start" required
+                  defaultValue={current?.usage && localDate(new Date(current.usage.from * 1000))} /></label>
+                <label>{zh ? '结束日期（含当天，选填）' : 'Last day (optional)'}<input type="date" name="end"
+                  defaultValue={current?.usage?.until != null ? localDate(new Date(current.usage.until * 1000 - 1)) : ''} /></label>
+              </div>
+              <p>{zh ? '所选期间内该账号的调用计入此订单，留空结束日期将持续统计。' : 'Calls on this account in this period count toward this order. Leave the last day blank to continue tracking.'}</p>
+            </>}
+          </section>}
         </>}
         {error && <p role="alert">{error}</p>}
       </div>
@@ -196,6 +226,7 @@ export default function Purchases() {
   const { i18n } = useTranslation()
   const zh = i18n.language.startsWith('zh')
   const purchases = useBillingStore(s => s.config.purchases)
+  const accounts = useBillingStore(s => s.config.accounts)
   const [edit, setEdit] = useState<Edit>()
   const [expanded, setExpanded] = useState(false)
   const rows = [...(purchases ?? [])].sort((a, b) => b.date.localeCompare(a.date))
@@ -212,7 +243,8 @@ export default function Purchases() {
         <table>
           <thead><tr>{(zh ? ['购买日期', '供应商', '实付金额', '订单号', '操作'] : ['Date', 'Provider', 'Amount paid', 'Order ID', 'Action']).map(label => <th key={label}>{label}</th>)}</tr></thead>
           <tbody>{rows.slice(0, expanded ? rows.length : 5).map(row => <tr key={row.id}>
-            <td>{row.date}</td><td>{row.provider}</td><td>{row.currency} {row.amount}</td><td>{row.orderId || '—'}</td>
+            <td>{row.date}</td><td>{row.provider}</td><td>{row.currency} {row.amount}</td>
+            <td>{row.orderId || '—'}{row.usage && <small>{accounts.find(a => a.id === row.usage?.accountId)?.name ?? (zh ? '账号已移除' : 'Account removed')}</small>}</td>
             <td><button type="button" onClick={() => setEdit(row)}>{zh ? '编辑' : 'Edit'}</button></td>
           </tr>)}</tbody>
         </table>

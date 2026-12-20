@@ -8,7 +8,11 @@ enum UsageRange: Int, CaseIterable {
     case today = 1, week = 7, month = 30
 }
 
-struct ModelCount {
+enum UsageDimension: String, CaseIterable {
+    case model = "models", plan = "plans", agent = "agents"
+}
+
+struct UsageCount {
     var tokens = 0
     var calls = 0
 }
@@ -17,13 +21,19 @@ struct UsagePoint {
     let date: Date
     var tokens = 0
     var calls = 0
-    var models: [String: ModelCount] = [:]
+    private var breakdown: [UsageDimension: [String: UsageCount]] = [:]
 
-    // Per-model rows split the same requests. Only aggregate rows affect the chart total.
-    mutating func add(tokens: Int, calls: Int, model: String? = nil) {
-        if let model {
-            models[model, default: ModelCount()].tokens += tokens
-            models[model, default: ModelCount()].calls += calls
+    init(date: Date) { self.date = date }
+
+    subscript(_ dimension: UsageDimension) -> [String: UsageCount] {
+        breakdown[dimension] ?? [:]
+    }
+
+    // All breakdowns split the same requests. Only aggregate rows affect the chart total.
+    mutating func add(tokens: Int, calls: Int, group: (UsageDimension, String)? = nil) {
+        if let (dimension, id) = group {
+            breakdown[dimension, default: [:]][id, default: UsageCount()].tokens += tokens
+            breakdown[dimension, default: [:]][id, default: UsageCount()].calls += calls
         } else {
             self.tokens += tokens
             self.calls += calls
@@ -36,18 +46,21 @@ struct UsageTrendData {
     let total: UsagePoint
     let order: [String]
 
-    init(_ points: [UsagePoint]) {
+    let dimension: UsageDimension
+
+    init(_ points: [UsagePoint], dimension: UsageDimension = .model) {
+        self.dimension = dimension
         self.points = points
         var sum = UsagePoint(date: points[0].date)
         for point in points {
             sum.add(tokens: point.tokens, calls: point.calls)
-            for (id, count) in point.models {
-                sum.add(tokens: count.tokens, calls: count.calls, model: id)
+            for (id, count) in point[dimension] {
+                sum.add(tokens: count.tokens, calls: count.calls, group: (dimension, id))
             }
         }
         total = sum
-        // Match the dashboard: each model keeps one color for the entire range.
-        order = sum.models.sorted { a, b in
+        // Match the dashboard: each group keeps one color for the entire range.
+        order = sum[dimension].sorted { a, b in
             if a.value.tokens != b.value.tokens { return a.value.tokens > b.value.tokens }
             return a.key.localizedCompare(b.key) == .orderedAscending
         }.map(\.key)
@@ -92,21 +105,23 @@ struct IslandUsage {
         }
         months = labels
         var hourly = Array(repeating: UsagePoint(date: today), count: 24)
-        func collect(_ buckets: [[Int]], model: String? = nil) {
+        func collect(_ buckets: [[Int]], group: (UsageDimension, String)? = nil) {
             for row in buckets where row.count == 3 && row[0] > 0 && row[1] >= 0 && row[2] > 0 {
                 let stamp = Date(timeIntervalSince1970: TimeInterval(row[0]))
                 guard stamp >= first, stamp <= now else { continue }
                 let day = calendar.startOfDay(for: stamp)
                 guard let i = indexes[day] else { continue }
-                dates[i].add(tokens: row[1], calls: row[2], model: model)
+                dates[i].add(tokens: row[1], calls: row[2], group: group)
                 if day == today {
-                    hourly[calendar.component(.hour, from: stamp)].add(tokens: row[1], calls: row[2], model: model)
+                    hourly[calendar.component(.hour, from: stamp)].add(tokens: row[1], calls: row[2], group: group)
                 }
             }
         }
         collect(data["buckets"] as? [[Int]] ?? [])
-        for (id, rows) in data["models"] as? [String: [[Int]]] ?? [:] {
-            collect(rows, model: id)
+        for dimension in UsageDimension.allCases {
+            for (id, rows) in data[dimension.rawValue] as? [String: [[Int]]] ?? [:] {
+                collect(rows, group: (dimension, id))
+            }
         }
         hours = hourly
         days = dates

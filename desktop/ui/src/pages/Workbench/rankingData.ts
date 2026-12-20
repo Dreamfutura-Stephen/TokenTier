@@ -1,16 +1,17 @@
 import { summarizeBilling } from '../../lib/billing.ts'
 import type { BillingConfig } from '../../lib/billingTypes'
-import type { RequestLog } from '../../lib/usageMetrics'
+import type { UsageSeries } from '../../lib/usageSeries'
+import { usageAgent, type RequestLog } from '../../lib/usageMetrics.ts'
 
 export type Dimension = 'model' | 'agent' | 'project' | 'provider'
 export type Metric = 'tokens' | 'calls' | 'equivalent' | 'actual'
 
-export function rankingData(logs: RequestLog[], dimension: Dimension, metric: Metric | 'apiCost' | 'official', config: BillingConfig) {
+export function rankingData(logs: RequestLog[], dimension: Dimension, metric: Metric | 'apiCost' | 'official', config: BillingConfig, series?: UsageSeries) {
   const groups = new Map<string, RequestLog[]>()
   for (const log of logs) {
     const id = dimension === 'project' ? log.projectId || log.projectName
       : dimension === 'provider' ? (log.provider?.toLowerCase() === 'unknown' ? '' : log.provider)
-      : dimension === 'agent' ? log.agentName : log.model
+      : dimension === 'agent' ? usageAgent(log) : series ? series.modelKey(log) : log.model
     const key = id?.trim() || ''
     const items = groups.get(key)
     if (items) items.push(log)
@@ -20,7 +21,7 @@ export function rankingData(logs: RequestLog[], dimension: Dimension, metric: Me
   const currencies = new Set<string>()
   let covered = 0
   const rows = Array.from(groups, ([id, items]) => {
-    const label = dimension === 'project' ? items[0].projectName : id
+    const label = dimension === 'project' ? items[0].projectName : dimension === 'model' && series ? series.label(id) : id
     const values: Record<string, number> = {}
     if (metric === 'calls') {
       covered += items.length
@@ -55,10 +56,10 @@ export function topRanked(data: ReturnType<typeof rankingData>, currency: string
 
 // Rank once across the date range so changing the metric or hovering a different
 // period never reassigns the same model to another color.
-export function modelColorOrder(logs: RequestLog[]) {
+export function modelColorOrder(logs: RequestLog[], modelKey?: (log: RequestLog) => string) {
   const totals = new Map<string, number>()
   for (const log of logs) {
-    const id = log.model?.trim() || ''
+    const id = modelKey ? modelKey(log) : log.model?.trim() || ''
     const tokens = log.usageAvailable === false ? 0 : log.totalTokens ?? 0
     totals.set(id, (totals.get(id) ?? 0) + tokens)
   }

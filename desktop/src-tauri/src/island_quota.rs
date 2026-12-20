@@ -22,9 +22,9 @@ const MCODE_TIMEOUT: Duration = Duration::from_secs(60);
 #[derive(Clone, serde::Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Window {
-    minutes: u64,
-    remaining: u64,
-    reset: Option<u64>,
+    pub(crate) minutes: u64,
+    pub(crate) remaining: u64,
+    pub(crate) reset: Option<u64>,
 }
 
 #[derive(Clone, Default, Serialize)]
@@ -47,6 +47,43 @@ pub struct Quota {
     windows: Vec<Window>,
     #[serde(skip_serializing_if = "Option::is_none")]
     installed: Option<Vec<local::Agent>>,
+}
+
+impl Quota {
+    #[cfg(test)]
+    pub(crate) fn test_subscription(
+        id: &'static str,
+        tier: &'static str,
+        windows: Vec<Window>,
+    ) -> Self {
+        if id == "codex" {
+            return Self {
+                plan: Some(tier),
+                windows,
+                ..Self::default()
+            };
+        }
+        let mut agent = local::Agent::new(id, id);
+        agent.plan = Some(tier.into());
+        agent.windows = windows;
+        Self {
+            installed: Some(vec![agent]),
+            ..Self::default()
+        }
+    }
+
+    // Keep login identity separate from the plan title and provider name.
+    pub(crate) fn subscription(&self, id: &str) -> (Option<&str>, &[Window]) {
+        if id == "codex" {
+            return (self.plan, &self.windows);
+        }
+        self.installed
+            .iter()
+            .flatten()
+            .find(|a| a.id == id)
+            .map(|a| (a.plan.as_deref(), a.windows.as_slice()))
+            .unwrap_or_default()
+    }
 }
 
 fn parse(result: &Value, now: u64) -> Quota {

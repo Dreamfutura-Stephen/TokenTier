@@ -1,3 +1,4 @@
+import AppUpdateButton from '../AppUpdateButton'
 import { useState, useRef, useEffect, type MouseEvent as ReactMouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isMacPlatform, useAppStore } from '../../stores/appStore'
@@ -83,6 +84,7 @@ function WindowActions() {
 
   return (
     <div data-no-window-drag ref={actionsRef} className="chrome-actions">
+      <AppUpdateButton />
       <div>
         <button className="chrome-icon" title={t('windowChrome.switchLang')} aria-expanded={menu === 'language'} onClick={() => toggle('language')}>
           <span className="material-symbols-outlined">translate</span>

@@ -60,6 +60,27 @@ final class IslandStrings: ObservableObject {
     }
 
     var model: String { s(zh: "模型", en: "Model", ja: "モデル") }
+    func title(for dimension: UsageDimension) -> String {
+        switch dimension {
+        case .model: return model
+        case .plan: return s(zh: "套餐", en: "Plan", ja: "プラン")
+        case .agent: return s(zh: "智能体", en: "Agent", ja: "エージェント")
+        }
+    }
+    var unassigned: String { s(zh: "未归类", en: "Unassigned", ja: "未分類") }
+    var lastDay: String { s(zh: "近 24 小时", en: "Last 24h", ja: "過去24時間") }
+    func used(_ window: String) -> String {
+        s(zh: window + "已用", en: window + " used", ja: window + "使用率")
+    }
+    func cycle(_ window: String) -> String {
+        s(zh: (window == weeklyQuota || window == dailyQuota ? "本" : "") + window + "周期",
+          en: window + " cycle", ja: window + "の集計期間")
+    }
+    var estimatedUsage: String {
+        s(zh: "按有调用的分钟估算时长，同一分钟只计一次。各周期占用按本机 Token 占比分摊已用额度，百分比相对于该周期总额度。",
+          en: "Each minute with local calls counts once. Used quota is split by local token share and shown as a percentage of each period’s total limit.",
+          ja: "呼び出しがある分を重複なく数えて稼働時間を推定します。使用済みの枠を端末のトークン比率で按分し、各期間の総枠に対する割合を表示します。")
+    }
     var unknownModel: String { s(zh: "未识别模型", en: "Unknown model", ja: "不明なモデル") }
     var requestCount: String { s(zh: "请求", en: "Calls", ja: "回数") }
     var share: String { s(zh: "占比", en: "Share", ja: "割合") }

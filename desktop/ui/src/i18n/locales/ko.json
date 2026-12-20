@@ -119,6 +119,9 @@
     "permission": "데이터 소스 허용"
   },
   "logs": {
+    "plan": "요금제 / 주문",
+    "plans": "모든 요금제 및 주문",
+    "relay": "중계",
     "unknownProject": "알 수 없는 프로젝트",
     "messages": "메시지 {{count}}개",
     "beginning": "처음",
@@ -299,6 +302,27 @@
     "anthropicPool": "Anthropic 풀",
     "googlePool": "Google 풀",
     "backupPool": "백업 풀"
+  },
+  "updates": {
+    "title": "소프트웨어 업데이트",
+    "automatic": "시작 시 업데이트 확인",
+    "hint": "GitHub에서 최신 정식 버전을 확인합니다. 업데이트를 선택해야 다운로드가 시작됩니다.",
+    "idle": "GitHub에서 새 버전 확인",
+    "checking": "업데이트 확인 중…",
+    "checkFailed": "업데이트를 확인할 수 없습니다. 나중에 다시 시도하거나 GitHub에서 확인하세요.",
+    "available": "새 버전 v{{version}} 사용 가능",
+    "now": "지금 업데이트",
+    "viewRelease": "새 버전 보기",
+    "downloading": "다운로드 중 {{progress}}%",
+    "verifying": "확인 중…",
+    "restarting": "다시 시작 중…",
+    "installer": "설치 프로그램의 안내에 따라 업데이트를 완료하세요.",
+    "opened": "설치 프로그램 열림",
+    "retry": "업데이트 실패, 재시도",
+    "network": "다운로드 실패. 네트워크 연결을 확인하고 다시 시도하세요.",
+    "verify": "설치 파일 검증에 실패하여 업데이트를 중단했습니다. 다시 다운로드하세요.",
+    "install": "설치 실패. 다시 시도하거나 GitHub에서 다운로드하세요.",
+    "unavailable": "설치 파일을 사용할 수 없습니다. 업데이트를 다시 확인하거나 GitHub를 방문하세요."
   },
   "settings": {
     "title": "설정",

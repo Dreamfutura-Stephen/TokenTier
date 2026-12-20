@@ -98,19 +98,19 @@ final class IslandUsageTests: XCTestCase {
         XCTAssertEqual(today.total.tokens, 163)
         XCTAssertEqual(today.total.calls, 8)
         XCTAssertEqual(today.order, ["DeepSeek-Flash", route, ""])
-        XCTAssertEqual(today.total.models[route]?.tokens, 41)
-        XCTAssertEqual(today.points[0].models[route]?.calls, 3)
-        XCTAssertEqual(today.points[0].models[route]?.tokens, 40)
-        XCTAssertEqual(today.points[1].models[route]?.tokens, 1)
-        XCTAssertEqual(today.points[0].models[""]?.tokens, 2)
-        XCTAssertTrue(today.points[2].models.isEmpty)
+        XCTAssertEqual(today.total[.model][route]?.tokens, 41)
+        XCTAssertEqual(today.points[0][.model][route]?.calls, 3)
+        XCTAssertEqual(today.points[0][.model][route]?.tokens, 40)
+        XCTAssertEqual(today.points[1][.model][route]?.tokens, 1)
+        XCTAssertEqual(today.points[0][.model][""]?.tokens, 2)
+        XCTAssertTrue(today.points[2][.model].isEmpty)
         for period in [UsageRange.week, .month] {
             let series = UsageTrendData(usage.series(period))
             XCTAssertEqual(series.order.first, route)
             XCTAssertEqual(series.total.tokens, 763)
-            XCTAssertEqual(series.total.models[route]?.tokens, 641)
-            XCTAssertEqual(series.total.models.values.map(\.tokens).reduce(0, +), series.total.tokens)
-            XCTAssertEqual(series.total.models.values.map(\.calls).reduce(0, +), series.total.calls)
+            XCTAssertEqual(series.total[.model][route]?.tokens, 641)
+            XCTAssertEqual(series.total[.model].values.map(\.tokens).reduce(0, +), series.total.tokens)
+            XCTAssertEqual(series.total[.model].values.map(\.calls).reduce(0, +), series.total.calls)
         }
     }
 

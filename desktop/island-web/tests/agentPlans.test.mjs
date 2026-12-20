@@ -11,12 +11,20 @@ const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1]
 // Load the real HTML entrypoint with just the Tauri bridge and DOM used by the quota tab.
 async function tray(windows = true) {
   const calls = [], events = {}, elements = {}
+  const chart = { querySelector() { return { focus() {} } }, querySelectorAll() { return [] } }
   const getElementById = id => elements[id] ??= {
-    before() {}, setAttribute() {}, removeAttribute() {}, querySelector() {}, style: {},
+    before() {}, setAttribute() {}, removeAttribute() {}, querySelector(selector) {
+      if (selector === '.usage-trend') return chart
+      if (selector === '.usage-calendar') return { ...chart }
+    }, style: {},
     addEventListener(type, handler) { this[type] = handler },
   }
   await runInNewContext('(async () => {' + script + '})()', {
     isWindowsPlatform: () => windows,
+    matchMedia: () => ({ matches: true }),
+    usageCalendar: () => ({ days: [], weeks: 0 }),
+    modelColorOrder: rows => new Map(rows.sort((a,b) => b.totalTokens - a.totalTokens).map((row, i) => [row.model, i])),
+    seriesColor: i => 'color' + i,
     window: { __TAURI_IPC__: true },
     document: {
       documentElement: { classList: { toggle() {} } }, getElementById,
@@ -29,6 +37,14 @@ async function tray(windows = true) {
   return {
     calls,
     open(id) { elements[id].onclick() },
+    expand() { events['island-expand'](); return elements.content.innerHTML },
+    collapse() { events['island-collapse']() },
+    chart,
+    select(key, value) {
+      chart.onclick({ target: { closest: selector => selector === '[data-' + key + ']'
+        ? { dataset: { [key]: value } } : null } })
+      return chart.innerHTML
+    },
     reset() { events['tray-reset']({}); return elements.content.innerHTML },
     show(payload, permissions = { quotaAllowed: true, usageAllowed: true, localAllowed: true }) {
       events['island-data']({ payload: { ...payload, ...permissions } })
@@ -273,4 +289,108 @@ test('cached plans on cold start survive a closed client with no live activity',
   assert.doesNotMatch(html,/42%|正在调用/)
   assert.match(html,/Relay.*0 USD/)
   assert.doesNotMatch(view.show({quota:cached},{quotaAllowed:false}),/Relay|14%|68%/)
+})
+
+test('each plan keeps its own recent or live callers and matching cycle estimates', async () => {
+  const view = await tray()
+  const mini = { id: 'minimax', name: 'MiniMax Code', plan: 'M Plan · Build',
+    windows: [{ minutes: 300, remaining: 93, reset: now + 2000 }, { minutes: 10080, remaining: 35, reset: now + 3000 }] }
+  const stats = { source: 'subscription/minimax', agent: 'minimax', recent: true,
+    calls: 54, tokens: 10000, seconds: 3730, windows: [
+      { minutes: 300, reset: now + 1999, percent: 99 },
+      { minutes: 300, reset: now + 2000, percent: 6.25, tokens: 700, calls: 3, seconds: 75 },
+      { minutes: 10080, reset: now + 3000, percent: 65, tokens: 10000, calls: 54, seconds: 3730 },
+    ] }
+  const frame = {quota: {...quota, installed: [codex, mini]}, recentLocalIds: ['minimax','codex'],
+    localCalls: ['codex'], planActivity: [stats, {...stats, agent:'codex', source:'subscription/codex', tokens:500, windows:[]} ] }
+  const html = view.show(frame)
+  const [pro, build] = cards(html)
+  assert.match(pro, /Codex.*500 Token/)
+  assert.doesNotMatch(pro, /MiniMax|近 5 分钟/)
+  assert.match(build, /MiniMax Code.*近 5 分钟.*1 小时 2 分.*54 次.*10K Token/)
+  assert.match(build, /5 小时.*≈6.25%.*周额度.*≈65%/)
+  assert.doesNotMatch(build, /≈99%|Codex/)
+  assert.equal(html.match(/MiniMax Code/g)?.length, 1)
+  const rotated = view.show({ ...frame, quota: { ...quota, installed: [codex, {
+    ...mini, windows: [mini.windows[0], { ...mini.windows[1], reset: now + 4000 }] }] } })
+  assert.match(rotated, /MiniMax Code.*3 次.*700 Token/)
+  assert.doesNotMatch(rotated, /10K Token|≈65%/)
+  const swapped = view.show({...frame,agentPlans:[local]})
+  assert.doesNotMatch(swapped, /500 Token/)
+  assert.doesNotMatch(view.show(frame,{quotaAllowed:true,localAllowed:false,usageAllowed:true}), /10K Token|近 5 分钟/)
+  assert.doesNotMatch(view.show(frame,{quotaAllowed:true,localAllowed:true,usageAllowed:false}), /10K Token/)
+})
+
+test('usage tabs repartition one total, retaining the time range and unassigned rows', async () => {
+  const view = await tray()
+  const yesterday = new Date()
+  yesterday.setDate(yesterday.getDate() - 1)
+  const old = [Math.floor(yesterday.getTime() / 1000), 50, 1]
+  const usage = { checked: now, buckets: [[now,100,3],old],
+    models: { demo: [[now,100,3],old] },
+    plans: { 'Plus <team>': [[now,100,3]], '': [old] },
+    agents: { codex: [[now,80,2]], gemini: [[now,20,1]], '': [old] } }
+  view.show({ usage }, { usageAllowed: true })
+  view.open('usage')
+  assert.match(view.chart.innerHTML, /data-dimension="models" aria-pressed="true".*demo/)
+  const agents = view.select('dimension', 'agents')
+  assert.match(agents, /<strong>100<.*flex-grow:80.*flex-grow:20.*Codex.*Gemini CLI/)
+  assert.doesNotMatch(agents, /demo|未识别智能体/)
+  assert.match(view.select('days', '7'), /<strong>150<.*未识别智能体/)
+  const plans = view.select('dimension', 'plans')
+  assert.match(plans, /<strong>150<.*data-days="7" aria-pressed="true".*Plus &lt;team&gt;.*未识别套餐/)
+  assert.doesNotMatch(plans, /<team>|Codex|Gemini/)
+  view.show({ usage: { checked: now + 1, buckets: usage.buckets } }, { usageAllowed: true })
+  assert.match(view.chart.innerHTML, /暂无套餐分组数据/)
+  assert.doesNotMatch(view.chart.innerHTML, /Plus/)
+})
+
+test('the same agent in two sources does not transfer recent activity to a new login', async () => {
+  const view = await tray()
+  const item = { source: 'subscription/codex', agent:'codex', calls: 2, seconds:60, tokens:80, recent:false }
+  const channel = { ...local, channelId: 8, target: 'channel/8', provider: 'Shared' }
+  const result = view.show({ quota, agentPlans:[channel], recentLocalIds:['codex'],
+    planActivity:[item, {...item, source:channel.target, tokens: 20, recent:true}] })
+  const [pro, api] = cards(result)
+  assert.match(pro, /ChatGPT Plus.*80 Token/)
+  assert.doesNotMatch(pro, /近 5 分钟|20 Token/)
+  assert.match(api, /API · Shared.*近 5 分钟.*20 Token/)
+  assert.equal(result.match(/近 5 分钟/g).length, 1)
+})
+
+test('compact quota groups readable plans and all windows, followed by standalone balances', async () => {
+  const view = await tray(false)
+  const mini = { id:'minimax', name:'MiniMax Code', plan:'M Plan · Build',
+    windows:[{minutes:300,remaining:100},{minutes:10080,remaining:35},{minutes:1440,remaining:0},
+      {minutes:60,remaining:99,reset:now-1}] }
+  const team = { id:'cursor', mode:'api', provider:'Team', channelId:3, target:'channel/3',
+    balance:{remaining:0,unit:'credits'} }
+  const missing = { id:'claude', mode:'api', provider:'No balance', target:'local/claude/anthropic' }
+  const data = {quota:{...quota,installed:[codex,mini]},localCalls:['claude'],
+    agentPlans:[missing, team, {...team,id:'codex'}], balances:[{name:'Relay <B>',remaining:0.000001,unit:'CNY',checked:now-30}]}
+  const html = view.show(data)
+  assert.match(html,/API · Team.*0积分.*ChatGPT Plus.*14%.*MiniMax Build.*5 小时.*100%.*周额度.*35%.*日额度.*0%.*Relay &lt;B&gt;.*0\.000001CNY/)
+  assert.doesNotMatch(html,/99%|No balance|<B>/)
+  assert.equal(html.match(/API · Team/g).length,1)
+  assert.equal(html.match(/MiniMax Build/g).length,1)
+  assert.doesNotMatch(view.show(data,{}),/Team|Plus|Build|Relay/)
+})
+
+test('compact quota distinguishes cached values and can show an API balance alone', async () => {
+  const view = await tray(false)
+  assert.match(view.show({quota:{...quota,cached:true,checked:now-3600}}), /ChatGPT Plus.*上次读取.*14%/)
+  assert.match(view.show({quota:{},balances:[{name:'Single',remaining:0,unit:'USD'}]}),/Single.*0USD/)
+  assert.match(view.show({quota:{},balances:[],agentPlans:[local]}), /API · OpenAI.*配置额度或金额/)
+})
+
+test('reopening defaults to quota unless only usage is enabled', async () => {
+  const view = await tray(false)
+  view.show({ quota })
+  assert.match(view.expand(), /ChatGPT Plus/)
+  view.open('usage')
+  view.collapse()
+  assert.match(view.expand(), /ChatGPT Plus/)
+  view.collapse()
+  view.show({}, { usageAllowed: true })
+  assert.match(view.expand(), /正在读取本机用量/)
 })

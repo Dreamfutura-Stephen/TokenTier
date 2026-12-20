@@ -119,6 +119,9 @@
     "permission": "Autorizar fuentes de datos"
   },
   "logs": {
+    "plan": "Plan / pedido",
+    "plans": "Todos los planes y pedidos",
+    "relay": "Intermediario",
     "unknownProject": "Proyecto desconocido",
     "messages": "Mensajes · {{count}}",
     "beginning": "Inicio",
@@ -299,6 +302,27 @@
     "anthropicPool": "Pool de Anthropic",
     "googlePool": "Pool de Google",
     "backupPool": "Pool de respaldo"
+  },
+  "updates": {
+    "title": "Actualizaciones",
+    "automatic": "Buscar actualizaciones al iniciar",
+    "hint": "Consulta la última versión estable en GitHub. La descarga solo comienza al elegir actualizar.",
+    "idle": "Buscar nuevas versiones en GitHub",
+    "checking": "Buscando actualizaciones…",
+    "checkFailed": "No se pudo verificar la versión. Reinténtalo más tarde o visita GitHub.",
+    "available": "Disponible la versión v{{version}}",
+    "now": "Actualizar",
+    "viewRelease": "Ver versión",
+    "downloading": "Descargando {{progress}}%",
+    "verifying": "Verificando…",
+    "restarting": "Reiniciando…",
+    "installer": "Sigue las instrucciones del instalador para finalizar la actualización.",
+    "opened": "Instalador abierto",
+    "retry": "Error. Reintentar",
+    "network": "Error de descarga. Comprueba tu conexión y reinténtalo.",
+    "verify": "Verificación fallida. Se detuvo la actualización. Vuelve a descargar el archivo.",
+    "install": "Error de instalación. Reinténtalo o descarga desde GitHub.",
+    "unavailable": "Instalador no disponible. Busca actualizaciones o visita GitHub."
   },
   "settings": {
     "title": "Ajustes",

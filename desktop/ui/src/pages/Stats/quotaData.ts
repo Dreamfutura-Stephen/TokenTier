@@ -1,3 +1,4 @@
+import { relayName, type RelayScope } from '../../lib/relayPlatforms.ts'
 import type { ApiDeductions } from '../../lib/billing'
 import type { BillingConfig } from '../../lib/billingTypes'
 import type { LocalChannels, QuotaIssue } from '../../lib/localChannels'
@@ -26,6 +27,7 @@ type Row = {
   checked?: number
   subscription: boolean
   unlimited?: boolean
+  relayScope?: RelayScope
   status: 'live' | 'last' | 'expired' | 'missing' | 'channel' | 'manual'
   issue?: QuotaIssue
   forecast?: ReturnType<typeof quotaForecast>
@@ -96,7 +98,7 @@ export function quotaData(snapshot: LocalChannels | undefined, history: History,
       const { historyId: id, unit, checked, expiresAt, unlimited, platform } = item.relay
       const points = merged[id] ?? []
       others.push({ id, name, unit, checked, points, subscription: false, expires: expiresAt ?? undefined,
-        plan: platform === 'new-api' ? 'New API' : 'One API', unlimited: !quota?.expired && unlimited,
+        plan: relayName(platform), relayScope: item.relay.scope, unlimited: !quota?.expired && unlimited,
         current: quota?.remaining, percent: quota?.percent, status: quota?.expired ? 'expired' : 'manual' })
       continue
     }

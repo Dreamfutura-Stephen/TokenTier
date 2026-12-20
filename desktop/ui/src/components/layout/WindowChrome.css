@@ -93,3 +93,52 @@
   background: color-mix(in srgb, var(--color-primary) 9%, transparent);
   color: var(--color-primary);
 }
+
+.app-update-actions,
+button.app-update-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.app-update-actions button,
+.chrome-actions .app-update-button {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  font: 600 12px var(--font-headline);
+}
+
+.app-update-check {
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+
+.app-update-link {
+  color: var(--color-text-dim);
+}
+
+.app-update-link:hover,
+.app-update-check:hover {
+  color: var(--color-primary);
+}
+
+.chrome-actions .app-update-button,
+.app-update-actions .app-update-button {
+  color: var(--color-on-primary);
+  background: var(--color-primary);
+  font-variant-numeric: tabular-nums;
+  gap: 6px;
+}
+
+.chrome-actions .app-update-button { margin-right: 7px }
+.app-update-button .material-symbols-outlined { font-size: 16px }
+.app-update-button:hover { filter: brightness(0.94) }
+.app-update-actions button:disabled,
+.chrome-actions .app-update-button:disabled {
+  opacity: .75;
+  cursor: progress;
+}

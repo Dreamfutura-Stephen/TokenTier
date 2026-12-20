@@ -6,6 +6,23 @@ export type Purchase = {
   amount: string
   currency: string
   orderId: string
+  usage?: { accountId: string; from: number; until?: number } // Unix seconds, exclusive end
+}
+
+function validDate(date: string) {
+  const day = new Date(date)
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === date
+}
+
+export function purchaseUsage(accountId: string, start: string, end: string): Purchase['usage'] {
+  if (!accountId) return
+  if (!validDate(start) || (end && (!validDate(end) || end < start))) throw new Error('interval')
+  const from = new Date(start + 'T00:00:00').getTime() / 1000
+  if (!end) return { accountId, from }
+  const last = new Date(end + 'T00:00:00')
+  // Advancing one local day also handles daylight-saving transitions.
+  const until = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1).getTime() / 1000
+  return { accountId, from, until }
 }
 
 export function purchaseRecord(input: Omit<Purchase, 'id'>, id?: string): Purchase {
@@ -14,12 +31,11 @@ export function purchaseRecord(input: Omit<Purchase, 'id'>, id?: string): Purcha
   const currency = input.currency.trim().toUpperCase()
   const amount = input.amount.trim()
   const orderId = input.orderId.trim()
-  const day = new Date(date)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== date
+  if (!validDate(date)
     || !provider || provider.length > 80 || orderId.length > 120 || !/^[A-Z]{3}$/.test(currency)
     || !/^\d{1,12}(?:\.\d{1,6})?$/.test(amount) || Number(amount) <= 0) throw new Error('invalid')
   const key = id ?? Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
-  return { id: key, date, provider, amount, currency, orderId }
+  return { id: key, date, provider, amount, currency, orderId, ...(input.usage && { usage: input.usage }) }
 }
 
 export function mergePurchases(existing: Purchase[], incoming: Purchase[]) {
@@ -33,6 +49,9 @@ export function mergePurchases(existing: Purchase[], incoming: Purchase[]) {
     const prior = seen.get(key)
     if (prior && prior !== fingerprint) throw new Error('conflict')
     if (prior) continue
+    const link = row.usage
+    if (link && result.some(({ usage }) => usage?.accountId === link.accountId
+      && usage.from < (link.until ?? Infinity) && link.from < (usage.until ?? Infinity))) throw new Error('overlap')
     result.push(row)
     seen.set(key, fingerprint)
   }

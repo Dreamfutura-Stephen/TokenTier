@@ -1,10 +1,29 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parsePurchases, purchaseRecord, mergePurchases } from '../src/lib/purchases.ts'
+import { parsePurchases, purchaseRecord, mergePurchases, purchaseUsage } from '../src/lib/purchases.ts'
 
 const header = 'date,provider,amount,currency,orderId\n'
 const raw = { date: '2026-12-10', provider: 'OpenAI', amount: '9.90', currency: 'USD', orderId: 'abc' }
 const saved = purchaseRecord(raw)
+test('only explicitly linked orders receive local calendar windows, with the end day included', () => {
+  assert.equal(purchaseUsage('', '2026-03-08', ''), undefined)
+  for (const start of ['', '2026-02-30', '2026-03-10']) {
+    assert.throws(() => purchaseUsage('a', start, '2026-03-08'), /interval/)
+  }
+  const usage = purchaseUsage('a', '2026-03-08', '2026-03-08')
+  assert.deepEqual(usage, { accountId: 'a', from: new Date(2026,2,8).getTime()/1000, until: new Date(2026,2,9).getTime()/1000 })
+  const linked = purchaseRecord({ ...raw, usage })
+  assert.deepEqual(mergePurchases([linked], [saved])[0].usage, usage)
+})
+test('distinct orders cannot claim overlapping usage on one account', () => {
+  const row = (orderId, account, start, end) => purchaseRecord({ ...raw, orderId, usage: purchaseUsage(account, start, end) })
+  const first = row('1', 'a', '2026-12-01', '2026-12-10')
+  const next = row('2', 'a', '2026-12-11', '')
+  const other = row('3', 'b', '2026-12-10', '')
+  assert.equal(mergePurchases([first], [next, other]).length, 3)
+  assert.throws(() => mergePurchases([first], [row('4', 'a', '2026-12-10', '')]), /overlap/)
+  assert.throws(() => mergePurchases([next], [row('4', 'a', '2027-12-01', '')]), /overlap/)
+})
 test('CSV accepts Chinese and English headings, quoted fields, UTF8 BOM, optional order IDs and decimals', () => {
   const [row] = parsePurchases('\ufeff日期,供应商,金额,币种,订单号\r\n2024-02-29,"A, ""B""",2.890001,cny,0012\r\n')
   assert.equal(row.provider, 'A, "B"')

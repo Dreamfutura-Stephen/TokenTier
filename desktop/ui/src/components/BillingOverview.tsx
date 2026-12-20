@@ -1,3 +1,4 @@
+import { relayLabel, unlimitedLabel } from '../lib/relayPlatforms.ts'
 import { apiDeductions } from '../lib/billing'
 import { balanceReadings, saveQuotaReadings } from '../lib/quotaHistory'
 import { mediaText } from '../lib/mediaUsage'
@@ -146,14 +147,14 @@ function QuotaEntry({ row, now }: { row: QuotaRow; now: number }) {
         {!i && <th scope="rowgroup" rowSpan={periods.length}>
           {row.name}{row.detail && <small>{row.detail}</small>}
           {row.cachedAt && <small>{locale.startsWith('zh') ? '上次读取' : 'Last seen'} {when(row.cachedAt * 1000)}</small>}
-          {row.relay && <small>{row.relay.platform === 'new-api' ? 'New API' : 'One API'} · {when(row.relay.checked * 1000)}</small>}
+          {row.relay && <small>{relayLabel(row.relay, locale.startsWith('zh'))} · {when(row.relay.checked * 1000)}</small>}
         </th>}
         <td>{w ? duration(w.minutes) : check?.values || row.query ? t('channelCard.balanceUnit') : unit || (credit ? t('channelCard.creditUnit') : '—')}</td>
         <td aria-live="polite">
           {check?.values ? check.values.map(value => <div className="quota-balance" key={value.currency}>
             <strong>{value.currency} {value.total}</strong>
             <small>{grant} {value.granted} · {topUp} {value.topUp}</small>
-          </div>) : row.relay?.unlimited && !quota?.expired ? (locale.startsWith('zh') ? '令牌不限额' : 'Unlimited key')
+          </div>) : row.relay?.unlimited && !quota?.expired ? unlimitedLabel(row.relay.scope, locale.startsWith('zh'))
             : credit ? <CreditBalance now={now} /> : remaining == null ? <span className="quota-muted">
             {row.issue === 'loading' ? t('common.loading') : row.issue ? source[row.issue] : t('fees.noQuota')}
           </span> :

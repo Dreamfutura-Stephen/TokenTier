@@ -1,4 +1,5 @@
-import type { RequestLog } from '../../lib/usageMetrics'
+import { usageAgent, type RequestLog } from '../../lib/usageMetrics.ts'
+import type { UsageSeries } from '../../lib/usageSeries'
 import { sessionGroups } from '../Logs/groups.ts'
 
 export type Level = 'projectId' | 'agent' | 'model'
@@ -20,19 +21,19 @@ type Totals = ReturnType<typeof totals>
 const byUsage = (a: Totals, b: Totals) => (b.tokens ?? -1) - (a.tokens ?? -1)
 
 // Match the keys used by Logs, including the empty project filter for unassigned rows.
-export function usageBranches(logs: RequestLog[], level: Level) {
+export function usageBranches(logs: RequestLog[], level: Level, series?: UsageSeries) {
   const groups = new Map<string, RequestLog[]>()
   for (const log of logs) {
     const id = level === 'projectId' ? log.projectId ?? ''
-      : level === 'agent' ? log.agentName || log.agentType || `Agent ${log.agentId}`
-      : log.model || '—'
+      : level === 'agent' ? usageAgent(log)
+      : series ? series.modelKey(log) : log.model || '—'
     const items = groups.get(id)
     if (items) items.push(log)
     else groups.set(id, [log])
   }
   const names = new Map<string, number>()
   const rows = Array.from(groups, ([id, items]) => {
-    const name = level === 'projectId' ? (id && items.find(log => log.projectName)?.projectName) || '' : id
+    const name = level === 'model' && series ? series.label(id) : level === 'projectId' ? (id && items.find(log => log.projectName)?.projectName) || '' : id
     names.set(name, (names.get(name) ?? 0) + 1)
     return { id, name, ...totals(items) }
   })

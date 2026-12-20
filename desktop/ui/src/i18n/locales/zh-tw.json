@@ -119,6 +119,9 @@
     "permission": "前往資料來源管理授權"
   },
   "logs": {
+    "plan": "方案 / 訂單",
+    "plans": "全部方案與訂單",
+    "relay": "中轉站",
     "unknownProject": "未識別專案",
     "messages": "共 {{count}} 則訊息",
     "beginning": "回到開頭",
@@ -299,6 +302,27 @@
     "anthropicPool": "Anthropic 池",
     "googlePool": "Google 池",
     "backupPool": "備份池"
+  },
+  "updates": {
+    "title": "軟體更新",
+    "automatic": "啟動時自動檢查更新",
+    "hint": "啟動後向 GitHub 查詢最新正式版，點選更新後才下載安裝檔。",
+    "idle": "手動檢查 GitHub 上的新版本",
+    "checking": "正在檢查更新…",
+    "checkFailed": "無法檢查更新，請稍後重試或前往 GitHub 查看。",
+    "available": "發現新版本 v{{version}}",
+    "now": "立即更新",
+    "viewRelease": "查看新版",
+    "downloading": "下載中 {{progress}}%",
+    "verifying": "正在驗證…",
+    "restarting": "正在重新啟動…",
+    "installer": "已開啟安裝檔，請依照系統提示完成更新。",
+    "opened": "已開啟安裝檔",
+    "retry": "更新失敗，重試",
+    "network": "下載失敗，請檢查網路連線後重試。",
+    "verify": "安裝檔驗證失敗，已停止更新。請重新下載。",
+    "install": "安裝失敗，請重試或前往 GitHub 下載。",
+    "unavailable": "目前安裝檔無法使用，請重新檢查更新或前往 GitHub。"
   },
   "settings": {
     "title": "設定",

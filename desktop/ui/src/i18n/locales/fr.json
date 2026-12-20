@@ -119,6 +119,9 @@
     "permission": "Autoriser les sources de données"
   },
   "logs": {
+    "plan": "Forfait / commande",
+    "plans": "Tous les forfaits et commandes",
+    "relay": "Relais",
     "unknownProject": "Projet inconnu",
     "messages": "Messages · {{count}}",
     "beginning": "Début",
@@ -299,6 +302,27 @@
     "anthropicPool": "Pool Anthropic",
     "googlePool": "Pool Google",
     "backupPool": "Pool de secours"
+  },
+  "updates": {
+    "title": "Mises à jour",
+    "automatic": "Vérifier les mises à jour au démarrage",
+    "hint": "Vérifie la dernière version stable sur GitHub. Le téléchargement ne démarre que sur demande.",
+    "idle": "Rechercher de nouvelles versions sur GitHub",
+    "checking": "Recherche de mises à jour…",
+    "checkFailed": "Vérification impossible. Réessayez plus tard ou consultez GitHub.",
+    "available": "Version v{{version}} disponible",
+    "now": "Mettre à jour",
+    "viewRelease": "Voir la version",
+    "downloading": "Téléchargement {{progress}}%",
+    "verifying": "Vérification…",
+    "restarting": "Redémarrage…",
+    "installer": "Suivez les instructions du programme d’installation pour terminer la mise à jour.",
+    "opened": "Installation ouverte",
+    "retry": "Échec. Réessayer",
+    "network": "Échec du téléchargement. Vérifiez votre connexion et réessayez.",
+    "verify": "Vérification échouée. Mise à jour interrompue. Téléchargez à nouveau le fichier.",
+    "install": "Échec de l’installation. Réessayez ou téléchargez depuis GitHub.",
+    "unavailable": "Programme d’installation indisponible. Recherchez les mises à jour ou consultez GitHub."
   },
   "settings": {
     "title": "Paramètres",

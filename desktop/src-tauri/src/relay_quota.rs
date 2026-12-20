@@ -1,5 +1,9 @@
 //! Read-only relay balances. A balance is a snapshot, never a billable call:
 //! Magpie and CC Switch remain the only importers of relay request logs.
+mod hosted;
+mod litellm;
+mod sub2api;
+
 use crate::local_usage::sources;
 use reqwest::{Client, Url};
 use serde::Serialize;
@@ -10,6 +14,7 @@ use std::time::Duration;
 #[serde(rename_all = "camelCase")]
 pub struct RelayQuota {
     platform: &'static str,
+    scope: &'static str,
     unit: &'static str,
     remaining: Option<f64>,
     limit: Option<f64>,
@@ -88,7 +93,26 @@ async fn get(client: &Client, url: String, key: Option<&str>) -> Result<Value, &
 }
 
 fn detect(status: &Value) -> Result<&'static str, &'static str> {
-    // A site may be rebranded, so prefer metadata over a product name.
+    // Done Hub and One Hub share the legacy billing API, including sites
+    // that have changed the default product name.
+    let name = status["system_name"]
+        .as_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let hub = status["PaymentUSDRate"].is_number()
+        && status["UptimeEnabled"].is_boolean()
+        && status["display_in_currency"].is_boolean()
+        && status["quota_per_unit"].is_number();
+    if matches!(name.as_str(), "done hub" | "donehub" | "done-hub")
+        || (hub
+            && status["GeminiAPIEnabled"].is_boolean()
+            && status["ClaudeAPIEnabled"].is_boolean())
+    {
+        return Ok("done-hub");
+    }
+    if hub || matches!(name.as_str(), "one hub" | "onehub" | "one-hub") {
+        return Ok("one-hub");
+    }
     if status["quota_display_type"].is_string()
         || status["linuxdo_oauth"].is_boolean()
         || status["usd_exchange_rate"].is_number()
@@ -116,32 +140,58 @@ async fn query(address: &str, key: &str, platform: &str) -> Result<RelayQuota, &
         builder = builder.no_proxy(); // Loopback requests never leave the machine.
     }
     let client = builder.build().map_err(|_| "unavailable")?;
+    if let Some(official) = hosted::platform(&base) {
+        if platform != "auto" && platform != official {
+            return Err("invalid_address");
+        }
+        return hosted::query(&client, &base, key).await;
+    }
+    let selected = match platform {
+        "openrouter" | "vercel" => return Err("invalid_address"),
+        "sub2api" => return sub2api::query(&client, &base, key).await,
+        "litellm" => return litellm::query(&client, &base, key).await,
+        "auto" => None,
+        "one-api" => Some("one-api"),
+        "one-hub" => Some("one-hub"),
+        "done-hub" => Some("done-hub"),
+        "new-api" => Some("new-api"),
+        _ => return Err("unsupported"),
+    };
+    // Identification requests never carry a key. Only the selected protocol
+    // may receive it, even when authorization or parsing fails.
     let status = match get(&client, format!("{base}/api/status"), None).await {
         Ok(mut body) if body["success"] == true => body["data"].take(),
         Err("unavailable") => return Err("unavailable"),
-        _ => Value::Null, // Manually selected deployments may hide site metadata.
+        _ => Value::Null,
     };
-    let platform = if platform == "auto" {
-        detect(&status)?
-    } else {
-        platform
-    };
-    match platform {
-        "new-api" => {
-            let usage = get(&client, format!("{base}/api/usage/token/"), Some(key)).await?;
-            new_api(&status, &usage)
-        }
-        "one-api" => {
-            let billing = format!("{base}/v1/dashboard/billing");
-            let sub = get(&client, format!("{billing}/subscription"), Some(key)).await?;
-            if sub["object"] != "billing_subscription" {
-                return Err("invalid_response");
+    let platform = match selected {
+        Some(id) => id,
+        None if status.is_null() => {
+            let settings = get(&client, format!("{base}/api/v1/settings/public"), None).await;
+            if settings.as_ref().is_ok_and(sub2api::matches_settings) {
+                return sub2api::query(&client, &base, key).await;
             }
-            let usage = get(&client, format!("{billing}/usage"), Some(key)).await?;
-            one_api(&status, &sub, &usage)
+            if get(&client, format!("{base}/"), None)
+                .await
+                .is_ok_and(|body| body == "LiteLLM: RUNNING")
+            {
+                return litellm::query(&client, &base, key).await;
+            }
+            return Err("unsupported");
         }
-        _ => Err("unsupported"),
+        None => detect(&status)?,
+    };
+    if platform == "new-api" {
+        let usage = get(&client, format!("{base}/api/usage/token/"), Some(key)).await?;
+        return new_api(&status, &usage);
     }
+    let billing = format!("{base}/v1/dashboard/billing");
+    let sub = get(&client, format!("{billing}/subscription"), Some(key)).await?;
+    if sub["object"] != "billing_subscription" {
+        return Err("invalid_response");
+    }
+    let usage = get(&client, format!("{billing}/usage"), Some(key)).await?;
+    one_api(platform, &status, &sub, &usage)
 }
 
 fn expiry(value: &Value) -> Result<Option<u64>, &'static str> {
@@ -192,6 +242,7 @@ fn new_api(status: &Value, body: &Value) -> Result<RelayQuota, &'static str> {
     };
     Ok(RelayQuota {
         platform: "new-api",
+        scope: "key",
         unit,
         remaining,
         limit,
@@ -204,7 +255,12 @@ fn new_api(status: &Value, body: &Value) -> Result<RelayQuota, &'static str> {
     })
 }
 
-fn one_api(status: &Value, sub: &Value, usage: &Value) -> Result<RelayQuota, &'static str> {
+fn one_api(
+    platform: &'static str,
+    status: &Value,
+    sub: &Value,
+    usage: &Value,
+) -> Result<RelayQuota, &'static str> {
     if usage["object"] != "list" {
         return Err("invalid_response");
     }
@@ -219,9 +275,10 @@ fn one_api(status: &Value, sub: &Value, usage: &Value) -> Result<RelayQuota, &'s
         .filter(|v| *v >= 0.)
         .ok_or("invalid_response")?
         / 100.;
-    let unlimited = limit == 100_000_000.;
+    let unlimited = platform == "one-api" && limit == 100_000_000.;
     Ok(RelayQuota {
-        platform: "one-api",
+        platform,
+        scope: "billing",
         unit: if status["display_in_currency"] == true {
             "USD"
         } else {
@@ -299,20 +356,33 @@ mod tests {
     fn one_api_distinguishes_unlimited_from_zero_and_malformed_usage() {
         let mut sub = json!({"hard_limit_usd":100000000,"access_until":0});
         let usage = json!({"object":"list","total_usage":500});
-        let snapshot = one_api(&Value::Null, &sub, &usage).unwrap();
+        let snapshot = one_api("one-api", &Value::Null, &sub, &usage).unwrap();
         assert!(snapshot.unlimited && snapshot.remaining.is_none() && snapshot.limit.is_none());
         sub["hard_limit_usd"] = json!(5);
-        let snapshot = one_api(&json!({"display_in_currency":false}), &sub, &usage).unwrap();
+        let snapshot = one_api(
+            "one-api",
+            &json!({"display_in_currency":false}),
+            &sub,
+            &usage,
+        )
+        .unwrap();
         assert_eq!(snapshot.remaining, Some(0.));
         assert_eq!(snapshot.unit, "credits");
         assert_eq!(
-            one_api(&Value::Null, &sub, &json!({"object":"list"})).unwrap_err(),
+            one_api("one-api", &Value::Null, &sub, &json!({"object":"list"})).unwrap_err(),
             "invalid_response"
         );
     }
 
     // Verify the exact requests; usage logs must not be queried or imported.
     async fn mock(responses: Vec<(&'static str, u16, Value)>) -> Result<RelayQuota, &'static str> {
+        mock_platform("auto", responses).await
+    }
+
+    async fn mock_platform(
+        platform: &str,
+        responses: Vec<(&'static str, u16, Value)>,
+    ) -> Result<RelayQuota, &'static str> {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}/proxy/v1/", listener.local_addr().unwrap());
         let server = tokio::spawn(async move {
@@ -328,7 +398,7 @@ mod tests {
                     request
                         .to_lowercase()
                         .contains("authorization: bearer sk-demo"),
-                    path != "/api/status"
+                    !matches!(path, "/api/status" | "/api/v1/settings/public" | "/")
                 );
                 let body = body.to_string();
                 let location = if status == 302 {
@@ -340,7 +410,7 @@ mod tests {
                 socket.write_all(response.as_bytes()).await.unwrap();
             }
         });
-        let result = query(&base, "sk-demo", "auto").await;
+        let result = query(&base, "sk-demo", platform).await;
         tokio::time::timeout(Duration::from_secs(2), server)
             .await
             .unwrap()
@@ -356,7 +426,7 @@ mod tests {
         ]).await.unwrap();
         assert_eq!(
             json!(result),
-            json!({"platform":"new-api","unit":"CNY","remaining":3.5,"limit":14.0,"unlimited":false,"expiresAt":1900000000})
+            json!({"platform":"new-api","scope":"key","unit":"CNY","remaining":3.5,"limit":14.0,"unlimited":false,"expiresAt":1900000000})
         );
     }
 
@@ -369,7 +439,7 @@ mod tests {
         ]).await.unwrap();
         assert_eq!(
             json!(result),
-            json!({"platform":"one-api","unit":"USD","remaining":28.5,"limit":32.0,"unlimited":false,"expiresAt":null})
+            json!({"platform":"one-api","scope":"billing","unit":"USD","remaining":28.5,"limit":32.0,"unlimited":false,"expiresAt":null})
         );
     }
 
@@ -402,5 +472,114 @@ mod tests {
             .unwrap_err();
             assert_eq!(result, expected);
         }
+    }
+
+    #[tokio::test]
+    async fn hosted_gateways_bind_the_key_to_the_correct_origin() {
+        for (url, platform) in [
+            ("https://openrouter.ai/api/v1/", "openrouter"),
+            ("https://openrouter.ai", "openrouter"),
+            ("https://ai-gateway.vercel.sh/v1", "vercel"),
+        ] {
+            assert_eq!(hosted::platform(&root(url).unwrap()), Some(platform));
+        }
+        for (url, platform) in [
+            ("https://openrouter.ai.example.org/api/v1", "openrouter"),
+            ("https://ai-gateway.vercel.sh/other", "vercel"),
+            ("https://ai-gateway.vercel.sh", "openrouter"),
+            ("https://openrouter.ai/api/v1", "litellm"),
+        ] {
+            assert_eq!(
+                query(url, "sk-demo", platform).await.unwrap_err(),
+                "invalid_address"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn hub_forks_share_billing_math_but_keep_their_identities() {
+        for (platform, status) in [
+            (
+                "one-hub",
+                json!({"system_name":"My Hub","PaymentUSDRate":7,"UptimeEnabled":false,"quota_per_unit":500000,"display_in_currency":true}),
+            ),
+            (
+                "done-hub",
+                json!({"system_name":"Done Hub","display_in_currency":true}),
+            ),
+        ] {
+            let q = mock(vec![
+                ("/api/status", 200, json!({"success":true,"data":status})),
+                (
+                    "/v1/dashboard/billing/subscription",
+                    200,
+                    json!({"object":"billing_subscription","hard_limit_usd":100000000}),
+                ),
+                (
+                    "/v1/dashboard/billing/usage",
+                    200,
+                    json!({"object":"list","total_usage":350}),
+                ),
+            ])
+            .await
+            .unwrap();
+            assert_eq!(
+                (q.platform, q.remaining, q.scope),
+                (platform, Some(99999996.5), "billing")
+            );
+            assert!(!q.unlimited);
+        }
+    }
+
+    #[tokio::test]
+    async fn only_identified_gateways_receive_the_key_and_manual_selection_skips_detection() {
+        let settings = json!({"code":0,"data":{"purchase_subscription_enabled":true,"hide_ccs_import_button":true,"api_base_url":"https://untrusted.example"}});
+        let q = mock(vec![
+            ("/api/status", 404, Value::Null),
+            ("/api/v1/settings/public", 200, settings),
+            (
+                "/v1/usage",
+                200,
+                json!({"mode":"unrestricted","isValid":true,"unit":"USD","balance":12}),
+            ),
+        ])
+        .await
+        .unwrap();
+        assert_eq!(
+            (q.platform, q.scope, q.remaining),
+            ("sub2api", "account", Some(12.))
+        );
+        let q = mock(vec![
+            ("/api/status", 404, Value::Null),
+            ("/api/v1/settings/public", 404, Value::Null),
+            ("/", 200, json!("LiteLLM: RUNNING")),
+            (
+                "/key/info",
+                200,
+                json!({"info":{"max_budget":10,"spend":3}}),
+            ),
+        ])
+        .await
+        .unwrap();
+        assert_eq!(
+            (q.platform, q.scope, q.remaining),
+            ("litellm", "key", Some(7.))
+        );
+        for (platform, path) in [("litellm", "/key/info"), ("sub2api", "/v1/usage")] {
+            let err = mock_platform(platform, vec![(path, 401, json!({"message":"private"}))])
+                .await
+                .unwrap_err();
+            assert_eq!(err, "unauthorized");
+        }
+        assert_eq!(
+            mock(vec![
+                ("/api/status", 404, Value::Null),
+                ("/api/v1/settings/public", 404, Value::Null),
+                ("/", 200, json!("Some other gateway")),
+            ])
+            .await
+            .unwrap_err(),
+            "unsupported"
+        );
     }
 }

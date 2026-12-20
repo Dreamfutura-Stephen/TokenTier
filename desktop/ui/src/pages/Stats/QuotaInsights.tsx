@@ -1,3 +1,4 @@
+import { relayScope, unlimitedLabel } from '../../lib/relayPlatforms'
 import { apiDeductions } from '../../lib/billing'
 import type { RequestLog } from '../../lib/usageMetrics'
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
@@ -149,9 +150,9 @@ export default function QuotaInsights({ allLogs, range, config, snapshot, observ
                 onClick={() => setSelected(active?.id === row.id && hasSubscriptions ? '' : row.id)}>
                 <i className="qi-key"/>{row.label}
               </button> : row.label}
-                {!!row.plan && <small>{row.plan}</small>}
+                {!!row.plan && <small>{[row.plan, relayScope(row.relayScope, zh)].filter(Boolean).join(' · ')}</small>}
               </th>
-              <td className={previous ? 'qi-old' : ''}>{row.unlimited ? (zh ? '令牌不限额' : 'Unlimited key') : row.current != null ? <>
+              <td className={previous ? 'qi-old' : ''}>{row.unlimited ? unlimitedLabel(row.relayScope, zh) : row.current != null ? <>
                 <strong>{row.current.toLocaleString(locale, {maximumFractionDigits:8})} {row.unit}</strong>
                 {row.percent != null && <progress aria-label={row.label} max={100} value={row.percent}/>}
               </> : row.status === 'expired' ? (zh ? '已过期' : 'Expired') : (zh ? '暂未获取' : 'Unavailable')}

@@ -54,7 +54,7 @@
 .report .workbench-usage-chart:not(.is-monthly) .workbench-bar-stage:has(:nth-child(9)) .workbench-bar-group:not(:nth-child(5n+3)) > span { visibility: hidden }
 .report .workbench-bars-pair { gap: 2px }
 .report .workbench-usage-chart.is-monthly .workbench-bar-group > span { max-width: 100%; overflow: hidden }
-.report .workbench-chart-legend { gap: 20px }
+.report .workbench-chart-legend { gap: 6px 18px }
 .report .workbench-chart-legend i { width: 9px; height: 9px; border-radius: 2px }
 .report .workbench-usage-chart .total { background: var(--color-primary) }
 .report .workbench-bars-pair .total { width: min(62%, 26px) }

@@ -2,7 +2,7 @@
 
 TokenTier 根据你授权的数据源，在本机汇总 AI 智能体的 Token 用量、订阅额度和可核算的 API 费用。你可以从用量高峰追溯到具体项目、会话和调用记录。
 
-[下载 v1.3.1](https://github.com/Dreamfutura-Stephen/TokenTier/releases/tag/v1.3.1) · [核心功能图解](docs/features.md) · [从源码运行](#从源码运行) · [更新说明](VERSION_1.3.1.md) · [MIT 许可证](LICENSE)
+[下载 v1.3.2](https://github.com/Dreamfutura-Stephen/TokenTier/releases/tag/v1.3.2) · [核心功能图解](docs/features.md) · [从源码运行](#从源码运行) · [更新说明](VERSION_1.3.2.md) · [MIT 许可证](LICENSE)
 
 > **升级提醒**　v1.3.0 已移除内置网关，曾将智能体指向 `127.0.0.1:18080` 的用户请先[手动迁移连接](docs/features.md#从旧版网关迁移)。
 
@@ -23,13 +23,13 @@ TokenTier 根据你授权的数据源，在本机汇总 AI 智能体的 Token �
 
 ![用量看板，按小时展示四个模型的 Token 用量、近六个月热力图与模型占比](docs/images/dashboard.png)
 
-看板默认按小时展示今天的用量。把鼠标移到柱子上即可查看每个模型的消耗，切换到「项目」可以找出用量最高的项目。
+看板默认按小时展示今天的用量。同一模型的订阅、官方 API 和中转站用量分色显示，悬停可查看明细，切换到「项目」可以找出用量最高的项目。
 
 ## 供应商与 API 余额
 
 同一套餐的 5 小时和每周额度并排显示。手动填写 API 余额后，在「关联本机用量」选择智能体和供应商。TokenTier 会根据成功调用、当时生效的单价和倍率估算余额，优先使用记录里的实际扣费。
 
-使用 New API 或 One API 时，可在「供应商列表 → API 额度与费率」点击「查询中转站额度」。查询只更新额度，密钥不会保存。
+在「供应商列表 → API 额度与费率」点击「查询中转站额度」。查询只更新额度，密钥不会保存。支持 New API、One API、One Hub、Done Hub、Sub2API、LiteLLM、OpenRouter 和 Vercel AI Gateway。[网关接入与额度说明](docs/gateway-quotas.md)
 
 ![供应商列表演示，展示多周期额度、按调用扣减的余额和购买记录](docs/images/providers.png)
 

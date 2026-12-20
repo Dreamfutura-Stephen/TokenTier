@@ -68,6 +68,12 @@ export function logsForRange(logs: RequestLog[], start: Date, end: Date) {
   return logs.filter((log) => log.timestampSecs >= from && log.timestampSecs < until)
 }
 
+export function usageAgent(log: RequestLog) {
+  const agent = log.agentName || log.agentType || 'Agent ' + log.agentId
+  // A collector can supply a fallback tag when the calling app was not recorded.
+  return /^(magpie|cc[ _-]?switch)$/i.test(agent) ? '—' : agent
+}
+
 export function hasTranscript(log: RequestLog) {
   return log.agentType !== 'media' && (!log.sources || log.sources.includes('local'))
 }

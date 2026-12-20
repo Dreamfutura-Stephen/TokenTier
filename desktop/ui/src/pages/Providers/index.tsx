@@ -1,3 +1,4 @@
+import { relayLabel, unlimitedLabel } from '../../lib/relayPlatforms.ts'
 import { useMemo, useState, type ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import BillingEditor from '../../components/BillingEditor'
@@ -158,11 +159,11 @@ export default function Providers() {
                 {account && !deduction?.counted && !row.channel && !config.assignments.some(a => a.accountId === account.id) &&
                   <small>{zh ? '未关联本机用量' : 'No usage linked'}</small>}</th>
               <td>{row.relay && !allowed ? (zh ? '未授权' : 'Access disabled') : quota?.expired ? (zh ? '已到期' : 'Expired')
-                : row.relay?.unlimited ? (zh ? '令牌不限额' : 'Unlimited key') : quota?.remaining == null ? '—' : <>{number(quota.remaining)}
+                : row.relay?.unlimited ? unlimitedLabel(row.relay.scope, zh) : quota?.remaining == null ? '—' : <>{number(quota.remaining)}
                 {quota.limit != null && ' / ' + number(quota.limit)} {unit(code)}</>}
                 {allowed && !quota?.expired && row.relay?.accountRemaining != null &&
                   <small>{zh ? '账户余额' : 'Account balance'} {number(row.relay.accountRemaining)} {unit(code)}</small>}
-                {allowed && row.relay && <small>{row.relay.platform === 'new-api' ? 'New API' : 'One API'} · {stamp(row.relay.checked, i18n.language)}</small>}
+                {allowed && row.relay && <small>{relayLabel(row.relay, zh)}<br/>{stamp(row.relay.checked, i18n.language)}</small>}
                 {deduction && <small title={account?.apiQuotaFrom ? stamp(account.apiQuotaFrom - 1, i18n.language) : undefined}>
                   {!usage.usageAllowed ? (zh ? '未授权用量' : 'Usage disabled') : usage.scanning ? t('common.loading')
                     : (zh ? '已扣 ' : 'Used ') + number(deduction.spent) + (deduction.skipped ? (zh ? ' · 未计价 ' : ' · Unpriced ') + deduction.skipped : '')}

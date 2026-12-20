@@ -31,7 +31,7 @@ pub(super) struct Provenance {
     #[serde(skip_serializing_if = "Option::is_none")]
     excluded_reason: Option<&'static str>,
     #[serde(skip)]
-    routed: bool,
+    pub(super) routed: bool,
 }
 
 impl External {
@@ -55,6 +55,7 @@ impl External {
             agent_id: if source == "magpie" { 6 } else { 7 },
             agent_name: name.to_owned().into(),
             agent_type: self.agent.clone().into(),
+            client: None,
             provider: e.provider.clone().unwrap_or_else(|| "Unknown".into()),
             plan_type: e.plan_type.clone(),
             plan_label: e.plan_label,
@@ -98,6 +99,11 @@ impl External {
         meta.first_token_ms = self.first_token;
         meta.requested_model = self.requested_model.clone();
         meta.route_account = self.account.map(|id| format!("{source}:{id:016x}"));
+        // Fill missing billing evidence on a matched transcript, preserving
+        // explicit local attribution and the original single usage event.
+        if log.plan_type.is_none() {
+            log.plan_type.clone_from(&self.event.plan_type);
+        }
         log.latency_ms = self.latency;
         log.status = self.status.to_string().into();
         if let Some(provider) = self.event.provider.as_ref() {
@@ -316,6 +322,25 @@ mod tests {
         );
         assert_eq!(snapshot.island_usage(105).buckets, [[0, 20, 1]]);
     }
+    #[test]
+    fn merged_calls_keep_explicit_billing_without_guessing_from_gateway() {
+        let mut proxy = call(1, 102);
+        let mut local = proxy.log("local");
+        local.origin = None;
+        proxy.event.plan_type = Some("api".into());
+        let mut snapshot = Snapshot {
+            logs: vec![local.clone()],
+            ..Default::default()
+        };
+        combine(&mut snapshot, std::slice::from_ref(&proxy), &[]);
+        assert_eq!(snapshot.logs.len(), 1);
+        assert_eq!(snapshot.logs[0].plan_type.as_deref(), Some("api"));
+
+        local.plan_type = Some("subscription".into());
+        proxy.enrich(&mut local, "magpie");
+        assert_eq!(local.plan_type.as_deref(), Some("subscription"));
+    }
+
     #[test]
     fn repeated_equal_requests_survive_and_conflicts_stay_out_of_totals() {
         let mut s = Snapshot::default();

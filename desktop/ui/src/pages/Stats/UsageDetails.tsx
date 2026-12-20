@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { UsageSeries } from '../../lib/usageSeries'
 import type { RequestLog } from '../../lib/usageMetrics'
 import { useAppStore, type LogScope } from '../../stores/appStore'
 import Conversation from '../Logs/Conversation'
@@ -18,6 +19,7 @@ const labels = {
 }
 
 type Props = { logs: RequestLog[]; context: LogScope }
+type TreeProps = Props & { series: UsageSeries }
 type Branch = ReturnType<typeof usageBranches>[number]
 const short = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 })
 const initial = 5
@@ -45,11 +47,11 @@ function Amounts({ group }: { group: Pick<Branch, 'tokens' | 'items' | 'measured
   </>
 }
 
-function BranchRow({ row, level, context }: { row: Branch; level: Level; context: LogScope }) {
+function BranchRow({ row, level, context, series }: { row: Branch; level: Level; context: LogScope; series: UsageSeries }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const openLogs = useAppStore(state => state.openLogs)
-  const scope = { ...context, [level]: row.id }
+  const scope = { ...context, ...(level === 'model' ? series.models.get(row.id) : { [level]: row.id }) }
   const name = row.name || t('logs.unknownProject')
   const next = level === 'projectId' ? 'agent' : level === 'agent' ? 'model' : null
   return <li>
@@ -63,16 +65,16 @@ function BranchRow({ row, level, context }: { row: Branch; level: Level; context
         <Amounts group={row} />
       </button>
     </div>
-    {expanded && next && <ProjectTree logs={row.items} context={scope} level={next} />}
+    {expanded && next && <ProjectTree series={series} logs={row.items} context={scope} level={next} />}
   </li>
 }
 
-function ProjectTree({ logs, context, level = 'projectId' }: Props & { level?: Level }) {
+function ProjectTree({ logs, context, series, level = 'projectId' }: TreeProps & { level?: Level }) {
   const [limit, setLimit] = useState(initial)
-  const rows = useMemo(() => usageBranches(logs, level), [logs, level])
+  const rows = useMemo(() => usageBranches(logs, level, series), [logs, level, series])
   return <div className="ud-tree">
     <ul>{rows.slice(0, limit).map(row =>
-      <BranchRow key={row.id} row={row} context={context} level={level} />)}</ul>
+      <BranchRow series={series} key={row.id} row={row} context={context} level={level} />)}</ul>
     <More size={rows.length} limit={limit} change={setLimit} />
   </div>
 }
@@ -115,7 +117,7 @@ function Distribution({ logs, coverage }: Pick<Props, 'logs'> & { coverage: stri
   </>
 }
 
-export default function UsageDetails({ logs, context }: Props) {
+export default function UsageDetails({ logs, context, series }: TreeProps) {
   const { t, i18n } = useTranslation()
   const [view, setView] = useState(0)
   const words = labels[i18n.language.toLowerCase() as keyof typeof labels] ?? labels.en
@@ -127,7 +129,7 @@ export default function UsageDetails({ logs, context }: Props) {
       </div>
     </div>
     <div key={JSON.stringify(context)}>
-      {view === 0 ? <ProjectTree logs={logs} context={context} /> :
+      {view === 0 ? <ProjectTree series={series} logs={logs} context={context} /> :
         view === 1 ? <TopSessions logs={logs} context={context} empty={words[3]} /> :
         <Distribution logs={logs} coverage={words[4]} />}
     </div>

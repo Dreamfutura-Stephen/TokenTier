@@ -6,7 +6,10 @@ import { useAppStore, type LogScope } from '../../stores/appStore'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { localUsageAgents, selectUsage, tokenBreakdown } from '../../lib/usageMetrics'
+import UsageFilters from '../../components/UsageFilters'
+import { useUsageSeries } from '../../lib/useUsageSeries'
+import type { UsageSeries } from '../../lib/usageSeries'
+import { tokenBreakdown } from '../../lib/usageMetrics'
 import { logsForRange, useUsageLogs, type RequestLog } from '../../lib/usage'
 import UsageStatus from '../../lib/UsageStatus'
 import { BillingFilters } from '../../components/BillingOverview'
@@ -299,12 +302,12 @@ export function StatsDateRangeControl({
   )
 }
 
-type Dimension = 'model' | 'agent' | 'provider' | 'project' | 'account' | 'date'
+type Dimension = 'plan' | 'model' | 'agent' | 'provider' | 'project' | 'account' | 'date'
 type ReportTab = 'overview' | 'usage' | 'cost' | 'quota' | 'activity'
 const count = (n: number | null) => n == null ? '—' : compact(n)
 const pct = (n: number, total: number) => total ? (100 * n / total).toFixed(1) + '%' : '—'
 
-function Activity({ logs, range, context }: { logs: RequestLog[]; range: DateRange; context: Pick<LogScope, 'source' | 'model' | 'billing'> }) {
+function Activity({ logs, range, context }: { logs: RequestLog[]; range: DateRange; context: Pick<LogScope, 'source' | 'model' | 'billing' | 'agent' | 'plan'> }) {
   const { t } = useTranslation()
   const hours = [0, 0, 0, 0]
   for (const log of logs) {
@@ -324,12 +327,13 @@ function Activity({ logs, range, context }: { logs: RequestLog[]; range: DateRan
 
 const logDate = (log: RequestLog) => toDateInputValue(new Date(toRequestMs(log)))
 
-function groupRows(logs: RequestLog[], dimension: Dimension, config: BillingConfig) {
+function groupRows(logs: RequestLog[], dimension: Dimension, config: BillingConfig, series: UsageSeries) {
   const groups = new Map<string, RequestLog[]>()
   for (const log of logs) {
     let id: string
     switch (dimension) {
-      case 'model': id = resolveLogModel(log); break
+      case 'model': id = series.modelKey(log); break
+      case 'plan': id = series.planKey(log); break
       case 'agent': id = resolveLogAgent(log); break
       case 'date': id = logDate(log); break
       case 'project': id = log.projectId ?? ''; break
@@ -344,7 +348,8 @@ function groupRows(logs: RequestLog[], dimension: Dimension, config: BillingConf
   const names = new Set<string>()
   const duplicates = new Set<string>()
   const grouped = Array.from(groups, ([id, items]) => {
-    const name = dimension === 'project' ? items[0].projectName :
+    const name = dimension === 'model' ? series.label(id) : dimension === 'plan' ? series.plans.get(id) :
+      dimension === 'project' ? items[0].projectName :
       dimension === 'account' ? config.accounts.find(a => a.id === id)?.name : id
     if (name && names.has(name)) duplicates.add(name)
     if (name) names.add(name)
@@ -380,14 +385,17 @@ function activityTotals(logs: RequestLog[]) {
 export default function Stats() {
   const { t, i18n } = useTranslation()
   const copy = useMemo(() => reportCopy(i18n.language), [i18n.language])
-  const [source, setSource] = useState('local')
+  const [agent, setAgent] = useState('')
+  const [plan, setPlan] = useState('')
   const config = usePricingConfig()
   const [billingFilter, setBillingFilter] = useState(allBilling)
   const openLogs = useAppStore(state => state.openLogs)
   const [tab, setTab] = useState<ReportTab>('overview')
   const [report,setReport] = useState<React.ComponentProps<typeof ReportGuide> | null>(null)
   const usage = useUsageLogs(0, tab === 'quota')
-  const requestLogs = useMemo(() => selectUsage(source, usage.logs), [source, usage.logs])
+  const series = useUsageSeries(usage.logs)
+  const requestLogs = useMemo(() => usage.logs.filter(log =>
+    (!agent || resolveLogAgent(log) === agent) && (!plan || series.planKey(log) === plan)), [agent, plan, series, usage.logs])
   const [dateRange, setDateRange] = useState<DateRange>(() => ({
     start: toDateInputValue(addDays(new Date(), -29)),
     end: toDateInputValue(new Date()),
@@ -408,23 +416,24 @@ export default function Stats() {
   const [view, setView] = useState<'io' | 'total' | 'cache'>('total')
   const [dimension, setDimension] = useState<Dimension>('model')
   const dimensions = {
-    model: t('workbench.model'), agent: t('workbench.configAgents'), project: t('stats.project'),
+    plan: t('logs.plan'), model: t('workbench.model'), agent: t('workbench.configAgents'), project: t('stats.project'),
     provider: t('workbench.configProviders'), account: copy('account'), date: copy('date'),
   }
   const tabs = { overview:copy('overview'), usage: copy('usage'), cost: t('stats.costAnalysis'), quota:copy('quota'), activity: copy('activity') }
-  const filterCount = [source !== 'local', selected, billingFilter.mode !== 'all', billingFilter.account].filter(Boolean).length
-  const logContext = { source, model: selected, billing: billingFilter }
+  const filterCount = [agent, plan, selected, billingFilter.mode !== 'all', billingFilter.account].filter(Boolean).length
+  const logContext = { agent, plan, model: selected, billing: billingFilter }
+  const groupBy = tab==='overview' ? 'model' : dimension
   const showLogs = (id?: string) => openLogs({
     ...logContext, ...dateRange,
-    ...(dimension === 'date' && id && { start: id, end: id }),
-    ...(dimension === 'account' && id && { billing: { ...billingFilter, account: id } }),
-    model: dimension === 'model' && id ? id : selected,
-    agent: dimension === 'agent' ? id : undefined,
-    vendor: dimension === 'provider' ? id : undefined,
-    projectId: dimension === 'project' ? id : undefined,
+    ...(groupBy === 'date' && id && { start: id, end: id }),
+    ...(groupBy === 'account' && id && { billing: { ...billingFilter, account: id } }),
+    ...(groupBy === 'model' && id && series.models.get(id)),
+    ...(groupBy === 'plan' && id && { plan: id }),
+    ...(groupBy === 'agent' && id && { agent: id }),
+    vendor: groupBy === 'provider' ? id : undefined,
+    projectId: groupBy === 'project' ? id : undefined,
   })
-  const groupBy = tab==='overview' ? 'model' : dimension
-  const groups = useMemo(() => tab==='quota' ? [] : groupRows(filteredLogs, groupBy, config), [tab,filteredLogs, groupBy, config])
+  const groups = useMemo(() => tab==='quota' ? [] : groupRows(filteredLogs, groupBy, config, series), [tab,filteredLogs, groupBy, config, series])
   const totals = useMemo(() => tokenBreakdown(filteredLogs), [filteredLogs])
   const calls = filteredLogs.length
   const costs = useMemo(() => tab === 'cost'
@@ -495,18 +504,14 @@ export default function Stats() {
       </>}
     </header>
     {tab!=='quota' && filtersOpen && <div className="fee-filters">
-      <select aria-label={t('usage.source')} value={source} onChange={e => setSource(e.target.value)}>
-        <option value="local">{t('usage.combined')}</option>
-        {Object.entries(localUsageAgents).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        <option value="magpie">Magpie</option>
-        <option value="cc_switch">CC Switch</option>
-      </select>
+      <UsageFilters logs={usage.logs} series={series} agent={agent} plan={plan}
+        onAgent={value => { setAgent(value); setPlan('') }} onPlan={setPlan} />
       <select value={selected} aria-label={t('workbench.model')} onChange={e => setModel(e.target.value)}>
         <option value="">{t('stats.allModels')}</option>
         {models.map(name => <option key={name} value={name}>{name}</option>)}
       </select>
       <BillingFilters value={billingFilter} onChange={setBillingFilter} />
-      <button onClick={() => { setBillingFilter(allBilling); setSource('local'); setModel('') }}>{t('common.reset')}</button>
+      <button onClick={() => { setBillingFilter(allBilling); setAgent(''); setPlan(''); setModel('') }}>{t('common.reset')}</button>
     </div>}
     <div className="report-tabs">
       {(Object.keys(tabs) as ReportTab[]).map(key => <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{tabs[key]}</button>)}
@@ -517,12 +522,12 @@ export default function Stats() {
     {(usage.scanning || usage.warnings.length > 0 || !calls) && <UsageStatus {...usage} />}
     {!calls && costs && <><PriceInfo /><CostInsights data={costs} range={dateRange} /></>}
     {!calls ? <p className="report-empty">{t(usage.scanning ? 'usage.scanning' : 'workbench.emptyUsageDesc')}</p> : tab==='overview'
-      ? <InsightOverview logs={filteredLogs} previous={previous} config={config} context={{...logContext,...dateRange}} range={dateRange} />
+      ? <InsightOverview series={series} logs={filteredLogs} previous={previous} config={config} context={{...logContext,...dateRange}} range={dateRange} />
       : <>
       {costs ? <CostOverview data={costs} /> : <dl>{summary.map(([label,value,hint]) => <div key={label} title={hint}><dt>{label}</dt><dd>{(value ?? '—').split(' · ').map(line => <div key={line}>{line}</div>)}</dd></div>)}</dl>}
       <div className={'report-charts is-' + tab}>
         {tab === 'activity' ? <Activity logs={filteredLogs} range={dateRange} context={logContext} />
-          : tab === 'cost' ? <OverviewTrend logs={filteredLogs} range={dateRange} costsOnly logContext={logContext} />
+          : tab === 'cost' ? <OverviewTrend breakdown={series} logs={filteredLogs} range={dateRange} costsOnly logContext={logContext} />
           : <section>
             <div className="report-line">
               <h2>{t('workbench.usageTrend')}</h2>
@@ -534,10 +539,10 @@ export default function Stats() {
                 <option value="month">{t('workbench.byMonth')}</option>
               </select>
             </div>
-            <UsageChart logContext={logContext} key={[view,granularity,selected,dateRange.start,dateRange.end,source,billingFilter.mode,billingFilter.account].join()} range={dateRange} logs={filteredLogs} view={view} granularity={granularity} />
+            <UsageChart series={series} logContext={logContext} key={[view,granularity,selected,dateRange.start,dateRange.end,agent,plan,billingFilter.mode,billingFilter.account].join()} range={dateRange} logs={filteredLogs} view={view} granularity={granularity} />
           </section>}
       </div>
-      {tab==='usage' && <UsageDetails logs={filteredLogs} context={{...logContext,...dateRange}}/>}
+      {tab==='usage' && <UsageDetails series={series} logs={filteredLogs} context={{...logContext,...dateRange}}/>}
       {costs && <><PriceInfo /><CostInsights data={costs} range={dateRange}/></>}
       {tab==='activity' && <Behavior key={JSON.stringify([dateRange,logContext])} logs={filteredLogs} range={dateRange} local/>}
       <div className="report-line">

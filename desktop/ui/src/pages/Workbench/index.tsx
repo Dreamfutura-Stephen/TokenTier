@@ -10,7 +10,10 @@ import { usePricingConfig } from '../../stores/pricingStore'
 import { billingDisplay } from '../../lib/billingDisplay'
 import { invoke } from '../../lib/tauri'
 import { logsForRange, useUsageLogs, type RequestLog } from '../../lib/usage'
-import { modelCalls, monthlyUsage, tokenBreakdown } from '../../lib/usageMetrics'
+import { modelColorOrder, modelStack, rankingData, seriesColor } from './rankingData'
+import { useUsageSeries } from '../../lib/useUsageSeries'
+import type { UsageSeries } from '../../lib/usageSeries'
+import { monthlyUsage, tokenBreakdown } from '../../lib/usageMetrics'
 import OverviewTrend from './OverviewTrend'
 import { priceText } from './rankingData'
 import './dashboard.css'
@@ -187,6 +190,7 @@ function niceScaleTop(value: number) {
 }
 
 export function UsageChart({
+  series,
   onRecords,
   logContext,
   view,
@@ -197,8 +201,9 @@ export function UsageChart({
   range: DateRange
   logs: RequestLog[]
   view: ChartView
+  series: UsageSeries
   granularity: ChartGranularity
-  logContext?: Pick<LogScope, 'source' | 'model' | 'billing'>
+  logContext?: Pick<LogScope, 'source' | 'model' | 'billing' | 'agent' | 'plan'>
   onRecords?: (logs: RequestLog[]) => void
 }) {
   const { t, i18n } = useTranslation()
@@ -211,7 +216,11 @@ export function UsageChart({
   const hasCosts = costs.some(cost => cost.apiCount > 0)
   const activeCost = hover && monthly ? costs[points.findIndex(point => point.label === hover.key)] : undefined
   const active = points.find(point => point.label === hover?.key)
-  const calls = useMemo(() => active ? modelCalls(active.logs) : [], [active])
+  const colors = useMemo(() => modelColorOrder(logs, series.modelKey), [logs, series])
+  const stacks = useMemo(() => points.map(point => modelStack(
+    rankingData(point.logs, 'model', 'tokens', config, series), colors, ''
+  )), [points, config, colors, series])
+  const calls = active ? stacks[points.indexOf(active)].rows : []
   const hourly = granularity === 'hour'
   const first = t(view === 'cache' ? 'usage.cacheRead' : 'usage.uncached')
   const second = t(view === 'cache' ? 'usage.cacheWrite' : 'workbench.outputToken')
@@ -229,9 +238,10 @@ export function UsageChart({
     if (!(chart instanceof HTMLElement)) return
     const chartRect = chart.getBoundingClientRect()
     const barRect = target.getBoundingClientRect()
-    const width = Math.min(350, chartRect.width)
+    const width = Math.min(418, chartRect.width)
     const center = barRect.left + barRect.width / 2 - chartRect.left
-    const left = center < chartRect.width / 2 ? center + 14 : center - width - 14
+    const offset = Math.min(20, barRect.width / 2)
+    const left = center < chartRect.width / 2 ? center + offset : center - width - offset
     const mid = chartRect.top + chartRect.height / 2
     const inset = Math.min(155, window.innerHeight / 2)
     setHover({
@@ -256,7 +266,7 @@ export function UsageChart({
   }
 
   return (
-    <div className={`workbench-usage-chart${hourly ? ' is-hourly' : monthly ? ' is-monthly' : ''}`} role="group" aria-label={monthly ? t('workbench.usageTrend') + ' · ' + t('workbench.byMonth') : hourly ? t('workbench.hourlyUsageAria') : t('workbench.dailyUsageAria')}>
+    <div className={`workbench-usage-chart${hourly ? ' is-hourly' : monthly ? ' is-monthly' : ''}`} onMouseLeave={() => setHover(null)} role="group" aria-label={monthly ? t('workbench.usageTrend') + ' · ' + t('workbench.byMonth') : hourly ? t('workbench.hourlyUsageAria') : t('workbench.dailyUsageAria')}>
       <div className="workbench-chart-scale">
         {scaleValues.map((value) => (
           <span key={value}>{formatCompactNumber(value).replace(/\.0+(?=[KM]$)/, '')}</span>
@@ -264,7 +274,6 @@ export function UsageChart({
       </div>
       <div
         className="workbench-bar-stage"
-        onMouseLeave={() => setHover(null)}
         onScroll={() => setHover(null)}
       >
         {points.map((point, index) => {
@@ -291,7 +300,10 @@ export function UsageChart({
                 onBlur={() => setHover(null)}
               >
                 {hasTotalOnly(point) ? (
-                  <i className="total" style={{ height: height(point.total) }} />
+                  <i className="usage-stack" style={{ height: height(point.total) }}>
+                    {stacks[index].rows.map(row => row.share != null && row.share > 0 &&
+                      <i key={row.id} style={{ flexGrow: row.share * 100, background: seriesColor(row.index) }} />)}
+                  </i>
                 ) : (
                   <>
                     <i className="input" style={{ height: height(point.input) }} />
@@ -307,10 +319,11 @@ export function UsageChart({
       <div className="workbench-chart-legend">
         {view !== 'total' && <span><i className="input" /> {first}</span>}
         {view !== 'total' && <span><i className="output" /> {second}</span>}
-        {points.some(hasTotalOnly) && <span><i className="total" /> {t('workbench.totalTokenDimension')}</span>}
+        {points.some(hasTotalOnly) && [...colors].map(([id,index]) =>
+          <span key={id} title={series.label(id)}><i style={{ background: seriesColor(index) }} />{series.label(id)}</span>)}
       </div>
       {hover && active && (
-        <div className="workbench-chart-tooltip is-visible" role="tooltip" style={{ left: hover.left, top: hover.top }}>
+        <div className="workbench-chart-tooltip is-visible" data-scroll={calls.length > 4} data-stack={view === 'total'} role="tooltip" style={{ left: hover.left, top: hover.top }}>
           <strong>{hover.label} · {t('stats.requestCount', { count: active.logs.length })}</strong>
           <span><i className="input" /> {first} <b>{active.input?.toLocaleString() ?? '—'}</b></span>
           <span><i className="output" /> {second} <b>{active.output?.toLocaleString() ?? '—'}</b></span>
@@ -322,12 +335,19 @@ export function UsageChart({
             <span className="month-cost"><i />{t('fees.' + activeCost.basis)} · {t('fees.priced')} {activeCost.coverage}<b>{activeCost.text}</b></span>
           )}
           {calls.length > 0 && <>
-            <div className="call-grid call-head"><div>{t('workbench.model')}</div><div>{t('stats.calls')}</div><div>{t('stats.callShare')}</div><div>Token</div></div>
-            {calls.slice(0, 4).map(row => <div className="call-grid" key={row.model}>
-              <div>{row.model}</div><div>{row.calls.toLocaleString()}</div>
-              <div>{(row.share * 100).toFixed(1)}%</div><div>{row.tokens?.toLocaleString() ?? '—'}</div>
-            </div>)}
-            <small>{calls.length > 4 && t('stats.otherModels') + ' +' + (calls.length - 4) + ' · '}{t('stats.openCalls')}</small>
+            <div className="call-grid call-head"><div>{t('workbench.model')} · {t('logs.plan')}</div><div>{t('stats.calls')}</div><div>{t('dashboard.share')}</div><div>Token</div></div>
+            <div className="call-rows">
+              {calls.map(row => {
+                const item = series.models.get(row.id)!
+                return <div className="call-grid" key={row.id}>
+                  <div><i style={{ background: seriesColor(row.index) }} />{item.model}<small>{series.plans.get(item.plan)}</small></div>
+                  <div>{row.calls.toLocaleString()}</div>
+                  <div>{row.share == null ? '—' : row.share > 0 && row.share < .001 ? '<0.1%' : (row.share * 100).toFixed(1) + '%'}</div>
+                  <div>{row.value?.toLocaleString() ?? '—'}</div>
+                </div>
+              })}
+            </div>
+            <small>{t('stats.openCalls')}</small>
           </>}
         </div>
       )}
@@ -537,6 +557,7 @@ export default function Workbench() {
   const filtered = useMemo(() => choice === 'today' ? todayLogs :
     logsForRange(requestLogs, parseDateValue(dateRange.start), parseDateValue(dateRange.end)), [requestLogs, dateRange, todayLogs, choice])
 
+  const breakdown = useUsageSeries(filtered)
   const refreshData = useCallback(async ({ showSuccess = false, quota = false } = {}) => {
     if (refreshInFlightRef.current) return
     refreshInFlightRef.current = true
@@ -633,7 +654,7 @@ export default function Workbench() {
         <div role="tabpanel" id="panel-usage" aria-labelledby="tab-usage" hidden={view !== 'usage'}>
           {!localUsage.usageAllowed ? <SourceAccess /> : <>
           <Summary logs={filtered} all={requestLogs} range={dateRange} />
-          <OverviewTrend logs={filtered} range={dateRange}
+          <OverviewTrend breakdown={breakdown} logs={filtered} range={dateRange}
             calendar={<UsageCalendar logs={requestLogs} end={dateRange.end} />} />
           {(!filtered.length || localUsage.warnings.length > 0) && <UsageStatus {...localUsage} />}</>}
         </div>

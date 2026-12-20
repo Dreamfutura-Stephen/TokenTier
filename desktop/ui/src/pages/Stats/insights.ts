@@ -1,4 +1,4 @@
-import { tokenBreakdown, type RequestLog } from '../../lib/usageMetrics.ts'
+import { usageAgent, tokenBreakdown, type RequestLog } from '../../lib/usageMetrics.ts'
 import { sessionGroups } from '../Logs/groups.ts'
 import { summarizeBilling } from '../../lib/billing.ts'
 import type { BillingConfig } from '../../lib/billingTypes'
@@ -7,7 +7,7 @@ import { mediaTotals } from '../../lib/mediaUsage.ts'
 export type Range = {start: string; end: string}
 export const localDay = (d: Date) => [d.getFullYear(), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-')
 export const dayOf = (log: RequestLog) => localDay(new Date(log.timestampSecs*1000))
-export const agentOf = (log: RequestLog) => log.agentName || log.agentType || 'Agent ' + log.agentId
+export const agentOf = usageAgent
 export const daysIn = ({start,end}: Range) => 1 + (Date.parse(end)-Date.parse(start))/86400000
 
 export function comparisonLogs(logs: RequestLog[], range: Range, now = new Date()) {

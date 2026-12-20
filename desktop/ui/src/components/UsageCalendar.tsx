@@ -9,7 +9,7 @@ type Props = {
   logs: RequestLog[]
   end: string
   start?: string
-  context?: Pick<LogScope, 'source' | 'model' | 'billing'>
+  context?: Pick<LogScope, 'source' | 'model' | 'billing' | 'agent' | 'plan'>
 }
 
 export default function UsageCalendar({logs, start, end, context}: Props) {

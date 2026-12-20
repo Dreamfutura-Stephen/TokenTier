@@ -4,7 +4,7 @@ import SwiftUI
 // MARK: - Sizes
 // Panel is always max (expanded) size. All visual transitions driven by SwiftUI.
 private let panelWidth:  CGFloat = 480
-private let panelHeight: CGFloat = 580   // Trend, four model rows and six-month heatmap.
+private let panelHeight: CGFloat = 580   // Trend, four breakdown rows and six-month heatmap.
 
 private let hoverOpenDelay:  TimeInterval = 0.15
 private let hoverCloseDelay: TimeInterval = 0.55
@@ -14,6 +14,11 @@ private let hoverCloseDelay: TimeInterval = 0.55
 class IslandState: ObservableObject {
     @Published var expanded: Bool = false
     var expandedHeight: CGFloat = 360
+    var compactSize = CGSize(width: 180, height: 34)
+
+    func selectDefaultTab() {
+        tab = quotaAllowed || !usageAllowed ? .quota : .usage
+    }
     @Published var localAllowed = false
     @Published var quotaAllowed = false
     @Published var usageAllowed = false
@@ -27,6 +32,7 @@ class IslandState: ObservableObject {
     @Published var usage = IslandUsage()
     @Published var tab = IslandTab.quota
     @Published var range = UsageRange.today
+    @Published var dimension = UsageDimension.model
     @Published var sysInfo: SysInfo = .placeholder
 }
 
@@ -42,7 +48,6 @@ class IslandWindowController: NSWindowController {
     /// When true the mouse monitor will not re-expand the panel (used after
     /// the user explicitly presses the close button).
     private var suppressExpand = false
-    private var previousPlan: String?
 
     convenience init() {
         let panel = IslandPanel()
@@ -85,9 +90,7 @@ class IslandWindowController: NSWindowController {
     func expand() {
         guard !state.expanded else { return }
         if state.localAllowed { state.apps = .current() }
-        let planID = state.selection.plans.first?.id
-        if previousPlan != planID { state.tab = .quota }
-        previousPlan = planID
+        state.selectDefaultTab()
         closeTask?.cancel(); closeTask = nil
         withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {
             state.expanded = true
@@ -162,8 +165,9 @@ class IslandWindowController: NSWindowController {
 
         // The fixed backing panel extends below shorter quota and loading views.
         // Let clicks through there, even while the island is open.
-        let height = state.expanded ? min(pf.height, state.expandedHeight) : 34
-        let hitRect = NSRect(x: pf.minX, y: pf.maxY - height, width: pf.width, height: height)
+        let height = min(pf.height, state.expanded ? state.expandedHeight : state.compactSize.height)
+        let width = state.expanded ? pf.width : min(pf.width, state.compactSize.width)
+        let hitRect = NSRect(x: pf.midX - width / 2, y: pf.maxY - height, width: width, height: height)
         let inside   = NSMouseInRect(loc, hitRect, false)
 
         // Passthrough: only block mouse events when mouse is inside the active hit area

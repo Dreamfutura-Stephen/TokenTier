@@ -119,6 +119,9 @@
     "permission": "Authorize data sources"
   },
   "logs": {
+    "plan": "Plan / order",
+    "plans": "All plans and orders",
+    "relay": "Relay",
     "unknownProject": "Unknown project",
     "messages": "Messages · {{count}}",
     "beginning": "Start",
@@ -318,6 +321,27 @@
     "anthropicPool": "Anthropic pool",
     "googlePool": "Google pool",
     "backupPool": "Backup pool"
+  },
+  "updates": {
+    "title": "Software updates",
+    "automatic": "Check for updates at startup",
+    "hint": "Check GitHub for stable releases. Downloads start only when you choose to update.",
+    "idle": "Check GitHub for new releases",
+    "checking": "Checking for updates…",
+    "checkFailed": "Could not check for updates. Try again later or visit GitHub.",
+    "available": "Version v{{version}} is available",
+    "now": "Update now",
+    "viewRelease": "View release",
+    "downloading": "Downloading {{progress}}%",
+    "verifying": "Verifying…",
+    "restarting": "Restarting…",
+    "installer": "Installer opened. Follow the system prompts to finish updating.",
+    "opened": "Installer opened",
+    "retry": "Update failed. Retry",
+    "network": "Download failed. Check your connection and retry.",
+    "verify": "Installer verification failed. Update stopped. Download again.",
+    "install": "Installation failed. Retry or download from GitHub.",
+    "unavailable": "Installer unavailable. Check for updates again or visit GitHub."
   },
   "settings": {
     "title": "Settings",

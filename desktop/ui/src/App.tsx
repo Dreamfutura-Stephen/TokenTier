@@ -1,3 +1,4 @@
+import { useAppUpdate } from './stores/appUpdateStore'
 import { useSources } from './stores/sourceStore'
 import { useEffect, useLayoutEffect } from 'react'
 import { watchPrices } from './stores/pricingStore'
@@ -7,6 +8,7 @@ import i18n from './i18n'
 import { useAppStore, ACCENT_PRESETS } from './stores/appStore'
 
 export default function App() {
+  useEffect(() => { void useAppUpdate.getState().check(true) }, [])
   useEffect(() => { void useBillingStore.getState().load() }, [])
   const needsPrices = useSources(s => !!(s.data?.local.enabled || s.data?.magpie.enabled || s.data?.ccSwitch.enabled))
   useEffect(() => needsPrices ? watchPrices() : undefined, [needsPrices])

@@ -14,6 +14,60 @@ final class IslandQuotaTests: XCTestCase {
         ]], now: now)
     }
 
+    func testCompactIslandGroupsAllReadingsByAccountAndKeepsCachedAndEmptyBalances() {
+        let state = IslandState()
+        let stamp = Int(Date().timeIntervalSince1970)
+        let mini: [String:Any] = [
+            "name":"MiniMax Code", "id":"minimax", "plan":"M Plan · Build",
+            "checked":stamp - 400, "cached":true,
+            "windows":[["minutes":300, "remaining":100], ["minutes":10080, "remaining":35]]
+        ]
+        let api: [String:Any] = ["id":"channel/4", "name":"Team", "mode":"api", "provider":"Team",
+            "target":"channel/4", "channelId":4, "balance":["name":"Team", "unit":"USD", "remaining":0.0]]
+        let pending: [String:Any] = ["id":"channel/6", "name":"Missing", "mode":"api", "provider":"Missing",
+            "target":"channel/6", "channelId":6]
+        state.applyData(["quotaAllowed":true, "quota":["checked":stamp, "plan":"ChatGPT Pro",
+            "windows":[["minutes":10080, "remaining":98]], "installed":[mini]],
+            "agentPlans":[api,api,pending], "balances":[["name":"DeepSeek", "remaining":7.15, "unit":"CNY"]]])
+        let plans = state.selection.compactPlans
+        XCTAssertEqual(plans.map(\.title), ["API · Team", "ChatGPT Pro", "MiniMax Build", "DeepSeek"])
+        XCTAssertEqual(plans.map { $0.windows.map(\.remaining) }, [[], [98], [100, 35], []])
+        XCTAssertEqual(plans.first?.balance?.remaining, 0)
+        XCTAssertEqual(plans.first { $0.id == "subscription/minimax" }?.cached, true)
+        state.applyData(["quotaAllowed":false])
+        XCTAssertTrue(state.selection.compactPlans.isEmpty)
+    }
+
+    func testCompactIslandUsesOneSetupHintOnlyWhenNoReadingsExist() {
+        var selection = IslandState().selection
+        selection.plans = [QuotaPlan(id:"local/codex/openai", title:"OpenAI", apiTarget:"local/codex/openai"),
+                           QuotaPlan(id:"subscription/claude", title:"Claude")]
+        XCTAssertEqual(selection.compactPlans.map(\.title), ["OpenAI"])
+        selection.plans[1].windows = [.init(minutes: 300, remaining: 0, reset: nil)]
+        XCTAssertEqual(selection.compactPlans.map(\.title), ["Claude"])
+    }
+
+    func testCompactLayoutKeepsPlansTogetherAndFitsThePanel() {
+        let rows = CompactQuotaLayout.rows([152, 249, 95, 500, 120])
+        XCTAssertEqual(rows.map(\.items), [0..<2, 2..<3, 3..<4, 4..<5])
+        XCTAssertTrue(rows.allSatisfy { $0.width <= 428 })
+        XCTAssertEqual(CompactQuotaLayout.rows([201, 206]).count, 1)
+        XCTAssertEqual(CompactQuotaLayout.rows([201, 207]).count, 2)
+    }
+
+    func testReopeningDefaultsToQuotaAndDoesNotResetAnOpenUsageTab() {
+        let state = IslandState()
+        state.applyData(["quotaAllowed":true, "usageAllowed":true])
+        state.tab = .usage
+        state.applyData(["quota":["checked":Date().timeIntervalSince1970, "windows":[quota]]])
+        XCTAssertEqual(state.tab, .usage)
+        state.selectDefaultTab()
+        XCTAssertEqual(state.tab, .quota)
+        state.applyData(["quotaAllowed":false])
+        state.selectDefaultTab()
+        XCTAssertEqual(state.tab, .usage)
+    }
+
     func testNoConsentIgnoresCachedDataAndRevokeClearsIt() {
         let state = IslandState()
         let now = Int(Date().timeIntervalSince1970)
@@ -119,7 +173,7 @@ final class IslandQuotaTests: XCTestCase {
         let current = try XCTUnwrap(state.selection.plans.first)
         XCTAssertEqual(current.windows.map(\.remaining), [0, 98])
         XCTAssertEqual(state.selection.plans.last?.windows.first?.remaining, 59)
-        XCTAssertTrue(state.usage.days.allSatisfy { $0.models.isEmpty })
+        XCTAssertTrue(state.usage.days.allSatisfy { $0[.model].isEmpty })
     }
 
     func testForegroundAndOldCallsCannotDisplacePlansOrAppearLive() {
