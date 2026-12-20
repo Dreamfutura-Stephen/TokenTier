@@ -26,8 +26,8 @@
       } catch {}
     })();
   </script>
-  <link rel="stylesheet" href="index.css">
-  <script src="app.js" defer></script>
+  <link rel="stylesheet" href="index.css?v=desktop2">
+  <script src="app.js?v=desktop2" defer></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -137,18 +137,36 @@
     <section class="wrap split desktop" id="desktop" aria-labelledby="desktop-title">
       <div class="desk-copy">
         <p class="eyebrow" data-en="Desktop">桌面速览</p>
-        <h2 id="desktop-title" data-en="Quotas at a glance">随时看额度，保持专注</h2>
-        <p data-en="See each agent’s active time, calls, tokens and estimated quota share under its plan. Switch between models, plans and agents without losing your selected date range in the usage chart and heatmap.">在每份套餐下查看各智能体的活跃时长、调用次数、Token 用量和预估额度占比。切换模型、套餐或智能体查看用量趋势和热力图，保留已选时段。</p>
+        <h2 id="desktop-title">
+          <span data-platform="macos-island" data-en="Quotas on your Mac">在 Mac 顶部查看额度</span>
+          <span data-platform="windows-tray" data-en="Usage in the Windows tray" hidden>在 Windows 托盘看用量</span>
+        </h2>
+        <p class="desk-description">
+          <span data-platform="macos-island" data-en="Keep an eye on subscription quotas and API balances while you work. Expand the island to see reset times and which agents are using each plan.">浮岛收起时就能看到多份订阅额度和 API 余额。展开后，查看每份套餐的重置时间、正在调用的智能体和用量占比。</span>
+          <span data-platform="windows-tray" data-en="Check quotas and token usage without opening the main window. Compare models, plans or agents in the chart, then explore six months of activity in the heatmap." hidden>无需打开主窗口，就能查看剩余额度和 Token 用量。按模型、套餐或智能体对比用量趋势，再用热力图回看近半年的使用情况。</span>
+        </p>
         <div class="platforms" role="tablist" aria-label="桌面平台" data-en-aria-label="Desktop platform">
           <button role="tab" aria-selected="true" aria-controls="desk-view" id="macos-island"
-            data-tip="点击屏幕顶部的浮岛即可展开，收起时也能同时查看多份订阅和 API 余额。" data-en-data-tip="Click the island at the top of your screen. Even when collapsed, it shows multiple subscriptions and API balances." data-alt="macOS 顶部浮岛显示订阅额度与智能体活动" data-en-data-alt="The macOS island showing quotas and agent activity"><svg><use href="#mac"/></svg><span data-en="macOS island">macOS 浮岛</span></button>
+            data-tip="点击屏幕顶部的浮岛，切换「额度」和「用量」。" data-en-data-tip="Click the island at the top of the screen to switch between Quota and Usage." data-alt="macOS 顶部浮岛显示订阅额度与智能体活动" data-en-data-alt="The macOS island showing quotas and agent activity"><svg><use href="#mac"/></svg><span data-en="macOS island">macOS 浮岛</span></button>
           <button role="tab" aria-selected="false" aria-controls="desk-view" id="windows-tray"
-            data-tip="点击系统托盘中的 TokenTier 图标，即可查看额度和用量。" data-en-data-tip="Click the TokenTier icon in the system tray to check quotas and usage." data-alt="Windows 托盘面板预览" data-en-data-alt="Windows system tray panel" tabindex="-1"><svg><use href="#win"/></svg><span data-en="Windows tray">Windows 托盘</span></button>
+            data-tip="点击托盘中的 TokenTier 图标，选择「用量」。" data-en-data-tip="Click the TokenTier icon in the system tray and select Usage." data-alt="Windows 托盘中的分模型用量趋势和使用热力图" data-en-data-alt="Model usage and activity heatmap in the Windows tray" tabindex="-1"><svg><use href="#win"/></svg><span data-en="Windows tray">Windows 托盘</span></button>
         </div>
-        <p id="desk-tip" aria-live="polite">点击屏幕顶部的浮岛即可展开，收起时也能同时查看多份订阅和 API 余额。</p>
+        <p id="desk-tip" aria-live="polite">点击屏幕顶部的浮岛，切换「额度」和「用量」。</p>
       </div>
       <div class="desk-view" id="desk-view" role="tabpanel" aria-labelledby="macos-island">
         <button class="preview" aria-label="放大查看桌面面板" data-en-aria-label="Enlarge desktop panel">
+          <span class="menu-bar" aria-hidden="true">
+            <svg><use href="#mac"/></svg>
+            <svg viewBox="0 0 24 24"><path d="M2 9q10-9 20 0M5 12q7-6 14 0M8 15q4-3 8 0M12 18h.1"/></svg>
+          </span>
+          <span class="taskbar" aria-hidden="true">
+            <svg><use href="#win"/></svg>
+            <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+            <svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>
+            <span class="tray-icon"></span>
+            <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v4m-5 0h10"/></svg>
+            <time>21:16</time>
+          </span>
           <img src="assets/macos-island.png" alt="macOS 顶部浮岛显示订阅额度与智能体活动" loading="lazy">
           <span class="zoom"><svg><use href="#expand"/></svg></span>
         </button>

@@ -77,3 +77,29 @@ test('all screenshots, platform tips and page metadata have English alternatives
     assert.match(tag, /data-en-content="[^"]+"/);
   }
 });
+
+test('desktop tabs keep the preview, description and language in sync', () => {
+  const js = readFileSync(new URL('app.js', root), 'utf8');
+  const sync = js.match(/function syncPreview\(tab\) \{[\s\S]*?\n\}/)[0];
+  const image = {};
+  const tip = {};
+  const panel = { id: 'desk-view', querySelector: () => image };
+  const content = [...html.matchAll(/data-platform="([^"]+)"/g)].map(([, platform]) => ({ dataset: { platform } }));
+  const document = {
+    getElementById: id => id === 'desk-tip' ? tip : panel,
+    querySelectorAll: selector => selector === '[data-platform]' ? content : []
+  };
+  const files = readdirSync(new URL('assets/', root));
+  for (const lang of ['zh-CN', 'en']) {
+    for (const id of ['macos-island', 'windows-tray', 'macos-island']) {
+      const tab = { id, getAttribute: () => 'desk-view', dataset: { tip: id, alt: lang + id } };
+      runInNewContext(sync + '\nsyncPreview(tab)', { document, tab, root: { lang } });
+      const name = id + (lang === 'en' ? '-en' : '') + '.png';
+      assert.ok(files.includes(name), name);
+      assert.equal(image.src, 'assets/' + name);
+      assert.equal(image.alt, lang + id);
+      assert.equal(tip.textContent, id);
+      assert.deepEqual(content.filter(node => !node.hidden).map(node => node.dataset.platform), [id, id]);
+    }
+  }
+});

@@ -17,8 +17,17 @@ for (const attribute of ['', 'aria-label', 'title', 'href', 'alt', 'content', 'd
 
 function syncPreview(tab) {
   const panel = document.getElementById(tab.getAttribute('aria-controls'));
-  panel.querySelector('img').alt = tab.dataset.alt;
-  if (tab.dataset.tip) document.getElementById('desk-tip').textContent = tab.dataset.tip;
+  const image = panel.querySelector('img');
+  const desktop = panel.id === 'desk-view';
+  const suffix = desktop && root.lang === 'en' ? '-en' : '';
+  image.src = 'assets/' + tab.id + suffix + '.png';
+  image.alt = tab.dataset.alt;
+  if (desktop) {
+    for (const part of document.querySelectorAll('[data-platform]')) {
+      part.hidden = part.dataset.platform !== tab.id;
+    }
+    document.getElementById('desk-tip').textContent = tab.dataset.tip;
+  }
 }
 
 function syncLanguage() {
@@ -86,7 +95,6 @@ highlightSection();
 for (const list of document.querySelectorAll('[role=tablist]')) {
   const tabs = [...list.querySelectorAll('button')];
   const panel = document.getElementById(tabs[0].getAttribute('aria-controls'));
-  const image = panel.querySelector('img');
   const vertical = list.getAttribute('aria-orientation') === 'vertical';
   function select(tab) {
     tabs.forEach(item => {
@@ -94,7 +102,6 @@ for (const list of document.querySelectorAll('[role=tablist]')) {
       item.tabIndex = item === tab ? 0 : -1;
     });
     panel.setAttribute('aria-labelledby', tab.id);
-    image.src = 'assets/' + tab.id + '.png';
     syncPreview(tab);
   }
   tabs.forEach((tab, index) => {
