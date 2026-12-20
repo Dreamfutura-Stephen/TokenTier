@@ -20,3 +20,7 @@
 ## 四、 后续行动流 (Workflow for Next Phases)
 *   **API 需求 -> Schema 定义 -> Mock 更新 -> 前端对齐 -> 后端 Go 落地**。
 *   始终在任何一轮请求结束前，整理当前完成里程碑并向 User 汇报，并提示 User 进入下一阶段。
+
+## TokenTier 发布说明
+
+每次发布时，按[中英文发布模板](.github/RELEASE_TEMPLATE.md)同步撰写版本说明文件和 GitHub Release，中文在前，英文在后。发布前逐项核对两种语言的功能变化、安装与签名状态、升级提醒和已知限制，并验证下载链接。

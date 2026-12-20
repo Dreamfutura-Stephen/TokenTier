@@ -29,3 +29,12 @@ test('the static package contains all screenshots and no mock server data', () =
   for (const [, name] of (html + css).matchAll(/assets\/([\w-]+\.png)/g)) assert.ok(files.has(name), name);
   for (const [, id] of html.matchAll(/role="tab"[^>]* id="([^"]+)"/g)) assert.ok(files.has(id + '.png'), id);
 });
+
+test('the public site identifies its domain and links to the official repository and docs', () => {
+  assert.ok(html.includes('rel="canonical" href="https://tokentier.app/"'));
+  assert.ok(html.includes('property="og:url" content="https://tokentier.app/"'));
+  const repository = 'https://github.com/Dreamfutura-Stephen/TokenTier';
+  for (const path of ['', '/blob/main/docs/features.md', '/releases', '/issues']) {
+    assert.ok(html.includes('href="' + repository + path + '"'), path);
+  }
+});

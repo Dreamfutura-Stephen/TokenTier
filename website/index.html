@@ -6,6 +6,18 @@
   <meta name="theme-color" content="#08090a">
   <title>TokenTier · AI 智能体用量与额度看板</title>
   <meta name="description" content="在 macOS 和 Windows 上按需授权数据源，汇总 AI 智能体的本机用量、订阅额度和可核算的 API 费用，按项目回看会话。">
+  <link rel="canonical" href="https://tokentier.app/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://tokentier.app/">
+  <meta property="og:title" content="TokenTier · AI 智能体用量与额度看板">
+  <meta property="og:description" content="按智能体、套餐和模型查看 Token 消耗，跟踪订阅额度和 API 费用。支持 macOS 和 Windows。">
+  <meta property="og:image" content="https://tokentier.app/assets/dashboard.png">
+  <link rel="canonical" href="https://tokentier.app/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://tokentier.app/">
+  <meta property="og:title" content="TokenTier · AI 智能体用量与额度看板">
+  <meta property="og:description" content="按智能体、套餐和模型查看 Token 消耗，跟踪订阅额度和 API 费用。支持 macOS 和 Windows。">
+  <meta property="og:image" content="https://tokentier.app/assets/dashboard.png">
   <link rel="icon" href="assets/favicon.png">
   <script>try { if (localStorage.getItem('tokentier-theme') === 'light') document.documentElement.dataset.theme = 'light' } catch {}</script>
   <link rel="stylesheet" href="index.css">
@@ -96,7 +108,7 @@
           </button>
           <button role="tab" aria-selected="false" aria-controls="feature-view" id="insights" data-alt="数据洞察中展示的用量趋势、周期对比与模型排行" tabindex="-1">
             <svg viewBox="0 0 24 24"><path d="M4 4v16h17M9 15v-4m5 4V5m5 10V8"/></svg>
-            <span>数据洞察与 AI 报告<small>按项目、模型或智能体对比不同时段的用量。检查本机整理的数据与提示词，再复制给自己的智能体生成报告。</small></span>
+            <span>数据洞察与 AI 报告<small>按智能体、套餐订单和模型筛选，区分订阅、官方 API 与中转站消耗。用自己的智能体生成报告。</small></span>
           </button>
           <button role="tab" aria-selected="false" aria-controls="feature-view" id="projects" data-alt="按项目整理的会话与调用记录" tabindex="-1">
             <svg viewBox="0 0 24 24"><path d="M3 5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"/></svg>
@@ -116,7 +128,7 @@
       <div class="desk-copy">
         <p class="eyebrow">桌面速览</p>
         <h2 id="desktop-title">随时看额度，保持专注</h2>
-        <p>查看订阅额度、API 余额和可识别的智能体活动。切到「用量」查看各模型的消耗趋势与热力图。</p>
+        <p>在每份套餐下查看智能体的活跃时间和用量。切到「用量」，按模型、套餐或智能体查看趋势与热力图。</p>
         <div class="platforms" role="tablist" aria-label="桌面平台">
           <button role="tab" aria-selected="true" aria-controls="desk-view" id="macos-island" data-alt="macOS 顶部浮岛显示订阅额度与智能体活动"><svg><use href="#mac"/></svg>macOS 浮岛</button>
           <button role="tab" aria-selected="false" aria-controls="desk-view" id="windows-tray" data-alt="Windows 托盘面板预览" tabindex="-1"><svg><use href="#win"/></svg>Windows 托盘</button>
@@ -145,19 +157,19 @@
           <p>首次引导预选前两项，确认授权后才开始采集。可以先跳过，之后在「设置 → 数据源管理」中分别开启。本机用量与会话用于检测智能体、统计调用和查看已保存的对话。订阅与额度用于获取套餐和剩余读数，刷新时可能联网。Magpie、CC Switch 各有独立开关，只读导入本机的调用记录。</p>
         </details>
         <details><summary>同时开启 Magpie 和 CC Switch 会重复统计吗？</summary>
-          <p>TokenTier 结合响应标识、会话、模型、时间和 Token 明细匹配调用。匹配成功只计一次，来源筛选结果请勿相加。第三方记录中失败、缺少有效用量或疑似重复且无法确认的条目不进入汇总，可在日志中核对。未保存或无权读取的记录可能无法列出。</p>
+          <p>TokenTier 结合响应标识、会话、模型、时间和 Token 明细匹配调用。同一调用匹配成功后只计一次。第三方记录中失败、缺少有效用量或疑似重复且无法确认的条目不进入汇总，可在日志中核对。未保存或无权读取的记录可能无法列出。</p>
         </details>
         <details><summary>旧版使用了 127.0.0.1:18080，升级前要做什么？</summary>
           <p>新版桌面端已移除内置网关，不会自动改写智能体配置。请在原智能体中恢复官方登录，或按供应商、第三方代理的说明设置服务地址和凭据。重启智能体，确认连接正常后再开启需要的数据源。<a href="https://github.com/Dreamfutura-Stephen/TokenTier/blob/main/docs/features.md#从旧版网关迁移" target="_blank" rel="noopener">查看迁移步骤</a></p>
         </details>
         <details><summary>为什么部分智能体没有显示剩余额度？</summary>
-          <p>用量记录不一定包含剩余额度。请先在「设置 → 数据源管理」开启订阅与额度，再打开对应应用并登录，部分应用需要保持运行才能获取最新读数。智能体退出后，支持的套餐会保留当前周期内上次读取的额度。在「供应商列表」可查询 New API 或 One API 额度。填写 API 余额、费率并关联本机用量后，余额会随成功调用自动扣减。浮岛和托盘里单独填写的快捷记录仍需手动更新。</p>
+          <p>用量记录不一定包含剩余额度。请先在「设置 → 数据源管理」开启订阅与额度，再打开对应应用并登录，部分应用需要保持运行才能获取最新读数。智能体退出后，支持的套餐会保留当前周期内上次读取的额度。在「供应商列表」可查询 New API、One API 等<a href="https://github.com/Dreamfutura-Stephen/TokenTier/blob/main/docs/gateway-quotas.md" target="_blank" rel="noopener">八个平台的额度</a>。填写 API 余额、费率并关联本机用量后，余额会随成功调用自动扣减。浮岛和托盘里单独填写的快捷记录仍需手动更新。</p>
         </details>
         <details><summary>费用估算和实际账单有什么区别？</summary>
           <p>API 等效官价用于比较同等用量的成本。Magpie 和 CC Switch 的估计费用不会当作实付。可主动查询阿里云百炼预付订单，也可导入 CSV。购买记录与调用费用分开统计，实际消费需要记录提供明确金额或可折算的扣点。缺少金额不代表免费，结算请以供应商账单为准。</p>
         </details>
         <details><summary>我的会话和用量数据会上传吗？</summary>
-          <p>TokenTier 在本机整理用量和会话记录。刷新在线额度、更新价格、查询余额或获取模型列表时，会访问相应服务。生成 AI 报告前，你可以先检查本机整理的汇总数据和提示词，再自行交给智能体。使用云端模型时，提交的内容可能发送至该模型服务。</p>
+          <p>TokenTier 在本机整理用量和会话记录。刷新额度、更新价格或获取模型列表时，会访问相应服务。启动时默认向 GitHub 查询最新版本，可在「设置 → 关于」中关闭。生成 AI 报告前，你可以先检查本机整理的汇总数据和提示词，再自行交给智能体。使用云端模型时，提交的内容可能发送至该模型服务。</p>
         </details>
       </div>
     </section>
