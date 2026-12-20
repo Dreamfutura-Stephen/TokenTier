@@ -5,9 +5,45 @@ const menu = document.getElementById('menu');
 const links = [...nav.querySelectorAll('a')];
 const sections = links.map(link => document.querySelector(link.hash));
 
+// Keep the Chinese content from the static page, including the original tab labels.
+const translations = [];
+for (const attribute of ['', 'aria-label', 'title', 'href', 'alt', 'content', 'data-alt', 'data-tip']) {
+  const key = attribute ? 'data-en-' + attribute : 'data-en';
+  for (const node of document.querySelectorAll('[' + key + ']')) {
+    const zh = attribute ? node.getAttribute(attribute) : node.textContent;
+    translations.push({ node, attribute, zh, en: node.getAttribute(key) });
+  }
+}
+
+function syncPreview(tab) {
+  const panel = document.getElementById(tab.getAttribute('aria-controls'));
+  panel.querySelector('img').alt = tab.dataset.alt;
+  if (tab.dataset.tip) document.getElementById('desk-tip').textContent = tab.dataset.tip;
+}
+
+function syncLanguage() {
+  for (const { node, attribute, zh, en } of translations) {
+    const value = root.lang === 'en' ? en : zh;
+    if (attribute) node.setAttribute(attribute, value);
+    else node.textContent = value;
+  }
+  document.querySelectorAll('[role=tab][aria-selected=true]').forEach(syncPreview);
+  syncTheme();
+}
+
+document.getElementById('language').addEventListener('click', () => {
+  root.lang = root.lang === 'en' ? 'zh-CN' : 'en';
+  try { localStorage.setItem('tokentier-lang', root.lang); } catch {}
+  syncLanguage();
+  highlightSection();
+});
+
 function syncTheme() {
   const light = root.dataset.theme === 'light';
-  theme.setAttribute('aria-label', light ? '切换到深色模式' : '切换到浅色模式');
+  const label = root.lang === 'en'
+    ? (light ? 'Switch to dark mode' : 'Switch to light mode')
+    : (light ? '切换到深色模式' : '切换到浅色模式');
+  theme.setAttribute('aria-label', label);
   document.querySelector('meta[name="theme-color"]').setAttribute('content', getComputedStyle(root).getPropertyValue('--bg').trim());
 }
 
@@ -17,7 +53,7 @@ theme.addEventListener('click', () => {
   syncTheme();
   paintWaves();
 });
-syncTheme();
+syncLanguage();
 
 function setMenu(open) {
   nav.classList.toggle('open', open);
@@ -59,12 +95,7 @@ for (const list of document.querySelectorAll('[role=tablist]')) {
     });
     panel.setAttribute('aria-labelledby', tab.id);
     image.src = 'assets/' + tab.id + '.png';
-    image.alt = tab.dataset.alt;
-    if (panel.id === 'desk-view') {
-      document.querySelector('#desk-tip').textContent = tab.id === 'windows-tray'
-        ? 'Windows 托盘面板预览。点击系统托盘中的 TokenTier 图标查看额度。'
-        : '在 macOS 上，点击屏幕顶部的浮岛即可展开。';
-    }
+    syncPreview(tab);
   }
   tabs.forEach((tab, index) => {
     tab.addEventListener('click', () => select(tab));

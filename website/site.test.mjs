@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
 import './build.mjs';
 
@@ -38,5 +39,41 @@ test('the public site identifies its domain and links to the official repository
   const repository = 'https://github.com/Dreamfutura-Stephen/TokenTier';
   for (const path of ['', '/blob/main/docs/features.md', '/releases', '/issues']) {
     assert.ok(html.includes('href="' + repository + path + '"'), path);
+  }
+});
+
+test('language follows the first supported browser choice unless the visitor saved a preference', () => {
+  const script = html.match(/<script>([\s\S]+?)<\/script>/)[1];
+  function language(languages, saved, language) {
+    const documentElement = { dataset: {} };
+    const localStorage = {
+      getItem(key) {
+        if (saved instanceof Error) throw saved;
+        return key === 'tokentier-lang' ? saved : null;
+      }
+    };
+    runInNewContext(script, { document: { documentElement }, navigator: { languages, language }, localStorage });
+    return documentElement.lang;
+  }
+  assert.equal(language(['fr', 'zh-Hant', 'en']), 'zh-CN');
+  assert.equal(language(['en-US', 'zh-CN']), 'en');
+  assert.equal(language([], undefined, 'zh_TW'), 'zh-CN');
+  assert.equal(language(['zh-CN'], 'en'), 'en');
+  assert.equal(language(['en'], 'zh-CN'), 'zh-CN');
+  assert.equal(language(['zh'], 'invalid'), 'zh-CN');
+  assert.equal(language(['zh'], new Error('Storage blocked')), 'zh-CN');
+  assert.equal(language(['de-DE']), 'en');
+  assert.equal(language(), 'en');
+});
+
+test('all screenshots, platform tips and page metadata have English alternatives', () => {
+  for (const [tag] of html.matchAll(/<button role="tab"[^>]+>/g)) {
+    assert.match(tag, /data-en-data-alt="[^"]+"/);
+    if (tag.includes('aria-controls="desk-view"')) assert.match(tag, /data-en-data-tip="[^"]+"/);
+  }
+  assert.match(html, /<title data-en="TokenTier/);
+  assert.match(html, /<img src="assets\/dashboard.png"[^>]+data-en-alt="/);
+  for (const [tag] of html.matchAll(/<meta (?:name="description"|property="og:(?:title|description)")[^>]+>/g)) {
+    assert.match(tag, /data-en-content="[^"]+"/);
   }
 });

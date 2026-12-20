@@ -57,6 +57,8 @@ nav a[aria-current]::after { content: ""; position: absolute; bottom: 0; height:
 .actions { gap: 18px }
 .icon-btn { width: 38px; height: 38px; border-radius: 9px; color: var(--sub) }
 .icon-btn:hover { background: var(--soft); color: var(--fg) }
+#language { width: 64px; gap: 5px; font-size: 14px; font-weight: 550 }
+#language svg { width: 18px; height: 18px }
 #menu, .moon, [data-theme=light] .sun { display: none }
 [data-theme=light] .moon { display: block }
 .repository { gap: 9px; font-weight: 550; font-size: 15px; padding: 7px 14px; border: 1px solid var(--line); background: var(--soft); border-radius: 10px }
@@ -72,7 +74,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: calc(100% + 335px); 
   border: 1px solid var(--line);
 }
 .release::before { content: ""; width: 6px; height: 6px; background: var(--accent); box-shadow: 0 0 11px var(--accent); border-radius: 50%; margin-right: 2px }
-.release span { color: var(--accent); font-size: 14px; font-weight: 600; line-height: 1 }
+.release span:first-child { color: var(--accent); font-size: 14px; font-weight: 600; line-height: 1 }
 .release:hover { color: var(--fg); border-color: var(--dim) }
 .release svg { width: 14px; height: 14px; stroke-width: 2.1 }
 h1 { margin-top: 24px; font-size: clamp(42px, 5.15vw, 82px); line-height: 1.22; font-weight: 700; letter-spacing: -.04em }
@@ -157,6 +159,8 @@ dialog .icon-btn { display: flex; margin: 0 0 8px auto; color: #fff; background:
 dialog > div { overflow: auto; max-height: calc(94dvh - 48px); border-radius: 12px }
 dialog img { width: auto; max-height: calc(94dvh - 48px); max-width: 96vw }
 @media (max-width: 1060px) {
+  .actions { gap: 8px }
+  nav { gap: 20px }
   .wrap { width: 91% }
   .showcase { width: 88% }
   .split { gap: 4%; grid-template-columns: 38% 1fr; padding-block: 72px }
@@ -190,6 +194,10 @@ dialog img { width: auto; max-height: calc(94dvh - 48px); max-width: 96vw }
   .text-link { margin-top: 12px }
 }
 @media (max-width: 600px) {
+  #language { width: 44px }
+  #language svg { display: none }
+  h1:lang(en) { font-size: 6.9vw }
+  .intro p:lang(en) { letter-spacing: normal }
   .actions { gap: 2px }
   .logo { width: 122px }
   .repository { padding: 5px 8px; border: none; font-size: 14px; gap: 6px; background: none }
@@ -224,8 +232,9 @@ dialog img { width: auto; max-height: calc(94dvh - 48px); max-width: 96vw }
   dialog img { max-width: none; max-height: none; width: 900px }
   dialog.compact img { width: 135vw }
 }
-@media (max-width: 360px) {
-  .downloads .button { padding: 0 10px; font-size: 14px }
+@media (max-width: 375px) {
+  .repository { font-size: 0; gap: 0 }
+  .downloads .button { padding: 0 8px; gap: 5px; font-size: 13px }
   .platforms button { font-size: 13px }
   .logo { width: 110px }
 }
