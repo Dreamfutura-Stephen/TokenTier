@@ -1,8 +1,9 @@
 import { addMedia, type MediaTotals } from './mediaUsage.ts'
 import { resolveBilling, type ApiDeductions } from './billing.ts'
 import type { BillingConfig, BillingMode } from './billingTypes'
-import { currentWindows, type LocalChannels, type QuotaIssue } from './localChannels.ts'
+import { accountDisplay, currentWindows, type LocalChannels, type QuotaIssue, type SubscriptionAccount } from './localChannels.ts'
 import { localUsageAgents, type RequestLog } from './usageMetrics.ts'
+import type { RelayPlatform } from './relayPlatforms'
 import type { Channel } from '../stores/gatewayStore'
 
 export function canQueryBalance(ch: Channel, channels: Channel[]) {
@@ -26,7 +27,46 @@ export function channelQuota(ch: Channel, now: number) {
   return { unit, remaining, percent, limit, expired }
 }
 
+export type CreditUsage = {
+  kind: 'account' | 'key' | 'billing' | 'reported' | 'estimated' | 'local'
+  used?: number
+  accountUsed?: number
+  platform?: RelayPlatform
+  resetsAt?: number
+}
+
+function credits(value: number | undefined) {
+  return value != null && Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER ? value : undefined
+}
+
+function relayCredits(relay: NonNullable<QuotaRow['relay']>): CreditUsage | undefined {
+  const platform = relay.platform
+  const key = platform === 'new-api'
+  if (!key && !['one-api', 'one-hub', 'done-hub'].includes(platform)) return
+  const used = Number.isSafeInteger(relay.usedCredits) ? credits(relay.usedCredits) : undefined
+  const accountUsed = key && Number.isSafeInteger(relay.accountUsedCredits) ? credits(relay.accountUsedCredits) : undefined
+  if (used != null || accountUsed != null) return { kind: key ? 'key' : 'billing', used, accountUsed, platform }
+}
+
+// The spending cap has its own period. Never infer it from 5h or weekly limits.
+export function codexCredits(snapshot: LocalChannels | undefined, now: number, account?: SubscriptionAccount): CreditUsage | undefined {
+  const q = snapshot?.quota
+  if (!q || q.signedOut || snapshot?.codexMode === 'api') return
+  if (account ? account.id !== 'codex' : q.cached || q.accounts?.some(a => a.id === 'codex')) return
+  const checked = account?.checked ?? q.codexChecked ?? q.checked
+  const reading = account ? account.creditUsage : q.creditUsage
+  if (!reading || !Number.isFinite(checked) || checked <= 0 || now < checked) return
+  if (account?.cached) {
+    if (!reading.resetsAt) return
+  } else if ((account && !account.current) || now - checked > 240) return
+  const { resetsAt } = reading
+  if (resetsAt != null && (!Number.isSafeInteger(resetsAt) || resetsAt <= now)) return
+  const used = credits(reading.used)
+  if (used != null) return { kind: 'account', used, resetsAt }
+}
+
 export type QuotaRow = {
+  creditUsage?: CreditUsage
   id: string
   name: string
   detail?: string
@@ -38,6 +78,8 @@ export type QuotaRow = {
   quota?: ReturnType<typeof channelQuota>
   query?: boolean
   accountId?: string
+  maskedName?: string
+  accountNumber?: number | null
   manualUnit?: string
   relay?: BillingConfig['accounts'][number]['relay']
   cachedAt?: number
@@ -59,6 +101,7 @@ export function quotaRows(snapshot: LocalChannels | undefined, channels: Channel
       const remaining = expired || relay.unlimited ? undefined : relay.remaining ?? undefined
       const limit = relay.limit ?? undefined
       row.relay = relay
+      row.creditUsage = expired ? undefined : relayCredits(relay)
       row.query = false
       row.manualUnit = relay.unit
       row.quota = { unit: relay.unit === 'credits' ? 'credits' : 'balance', remaining, limit, expired,
@@ -68,7 +111,13 @@ export function quotaRows(snapshot: LocalChannels | undefined, channels: Channel
     const manual = account.apiQuota
     if (account.mode !== 'api' || !manual) return
     const { limit, unit } = manual
-    const remaining = deductions?.get(account.id)?.remaining ?? manual.remaining
+    const debit = deductions?.get(account.id)
+    const remaining = debit?.remaining ?? manual.remaining
+    // Manual amounts are estimates. A starting balance alone is not a grant.
+    const estimate = unit === 'credits' && limit != null && limit >= manual.remaining
+      ? credits(limit - manual.remaining + (debit?.spent ?? 0)) : undefined
+    row.creditUsage = estimate != null ? { kind: 'estimated', used: estimate }
+      : unit === 'credits' && debit?.counted && credits(debit.spent) != null ? { kind: 'local', used: debit.spent } : undefined
     row.manualUnit = unit
     row.quota = {
       unit: unit === 'credits' || unit === 'requests' || unit === 'tokens' ? unit : 'balance',
@@ -88,6 +137,9 @@ export function quotaRows(snapshot: LocalChannels | undefined, channels: Channel
       id: 'channel-' + index, name: ch.name, detail: ch.planLabel, mode,
       channel: ch, quota, query: canQueryBalance(ch, channels),
     }
+    if (quota.unit === 'credits' && !quota.expired && credits(ch.quotaUsed) != null) {
+      row.creditUsage = { kind: 'reported', used: ch.quotaUsed }
+    }
     rows.set(row.id, row)
     // Never repeat account-wide usage on every channel sharing the same account.
     if (account && account.mode === mode && active.filter(c => c.billingAccountId ? c.billingAccountId === account.id : c.id === account.channelId).length === 1) {
@@ -103,31 +155,51 @@ export function quotaRows(snapshot: LocalChannels | undefined, channels: Channel
   }
 
   const byAgent = new Map<string, QuotaRow[]>()
-  function local(agent: string, provider: string, mode: BillingMode) {
-    const id = JSON.stringify([agent, provider.toLowerCase(), mode])
+  function local(agent: string, provider: string, mode: BillingMode, plan?: string, number?: number | null) {
+    const tier = mode === 'subscription' ? plan : undefined
+    const id = JSON.stringify([agent, provider.toLowerCase(), mode, tier, number])
     let row = rows.get(id)
     if (!row) {
-      row = { id, name: localUsageAgents[agent as keyof typeof localUsageAgents] ?? agent, detail: provider, mode }
+      row = { id, name: localUsageAgents[agent as keyof typeof localUsageAgents] ?? agent, detail: tier || provider, mode }
       rows.set(id, row)
       const group = byAgent.get(agent)
       if (group) group.push(row)
       else byAgent.set(agent, [row])
     }
+    if (number === null) row.accountNumber = null
     return row
+  }
+  const accounts = snapshot?.quota.accounts ?? []
+  const identified = new Set(accounts.map(a => a.id))
+  const byAccount = new Map<string, QuotaRow>()
+  for (const account of accounts) {
+    const cached = account.cached || !account.current
+    const windows = currentWindows(snapshot, now, account.windows, account.checked, cached)
+    const reading = codexCredits(snapshot, now, account)
+    if (!account.current && !windows.length && !reading) continue
+    const row = local(account.id, account.id === 'codex' ? 'OpenAI' : 'MiniMax', 'subscription', account.plan ?? undefined, account.number)
+    row.windows = windows
+    row.creditUsage = reading
+    row.name = snapshot?.quota.installed?.find(a => a.id === account.id)?.name ?? row.name
+    Object.assign(row, accountDisplay(account, accounts))
+    if (cached && (windows.length || reading)) row.cachedAt = account.checked
+    byAccount.set(account.id + ':' + account.number, row)
   }
   const cachedAt = snapshot?.quota.cached ? snapshot.quota.codexChecked : undefined
   const windows = snapshot?.codexMode === 'api' ? [] : currentWindows(snapshot, now, snapshot?.quota.windows,
     snapshot?.quota.codexChecked ?? snapshot?.quota.checked, !!cachedAt)
   const codex = snapshot?.channels.find(c => c.agentType === 'codex' && c.provider.toLowerCase() === 'openai')
   const mode = snapshot?.codexMode ?? codex?.planType
-  if (windows.length || mode === 'subscription' || mode === 'api') {
-    const row = local('codex', 'OpenAI', mode ?? (windows.length ? 'subscription' : 'unknown'))
+  const creditUsage = codexCredits(snapshot, now)
+  if ((!identified.has('codex') && (windows.length || creditUsage || mode === 'subscription')) || mode === 'api') {
+    const row = local('codex', 'OpenAI', mode ?? 'subscription', snapshot?.quota.plan)
     row.windows = windows
+    if (mode !== 'api') row.creditUsage = creditUsage
     if (cachedAt && windows.length) row.cachedAt = cachedAt
   }
   for (const ch of snapshot?.channels ?? []) {
-    if (ch !== codex && (ch.planType === 'subscription' || ch.planType === 'api')) {
-      local(ch.agentType, ch.provider, ch.planType)
+    if (ch !== codex && ((ch.planType === 'subscription' && !identified.has(ch.agentType)) || ch.planType === 'api')) {
+      local(ch.agentType, ch.provider, ch.planType, ch.planLabel)
     }
   }
   let onlyMiniMaxDeviceUsage = true
@@ -140,15 +212,19 @@ export function quotaRows(snapshot: LocalChannels | undefined, channels: Channel
       onlyMiniMaxDeviceUsage = false
     }
     if (conflict || mode === 'local') continue
+    const number = mode === 'subscription' ? log.subscriptionNumber : undefined
     const row = account ? linked.get(account.id)
       : log.channelId != null ? Array.from(rows.values()).find(r => r.channel?.id === log.channelId)
-      : local(log.agentType, log.provider?.toLowerCase() === 'unknown' ? '' : log.provider || '', mode)
+      : byAccount.get(log.agentType + ':' + number)
+        ?? local(log.agentType, log.provider?.toLowerCase() === 'unknown' ? '' : log.provider || '', mode, log.planLabel, number)
+    if (row && !row.maskedName && !account && log.subscriptionMultiple && number != null) row.accountNumber = number
     if (row && measured) row.tokens = (row.tokens ?? 0) + log.totalTokens
     if (row && log.media) row.media = addMedia(row.media ?? {}, log)
   }
   // An installation says nothing about billing or which account paid for past calls.
   // In particular, the mmx CLI and MiniMax Code may have different logins.
   for (const tool of snapshot?.quota.installed ?? []) {
+    if (identified.has(tool.id)) continue
     const existing = byAgent.get(tool.id) ?? []
     const id = 'device-' + tool.id
     if (rows.get(id)?.windows?.length || existing.some(r => r.windows?.length)) continue
@@ -173,6 +249,7 @@ export function quotaRows(snapshot: LocalChannels | undefined, channels: Channel
     row.issue = issue
     if (limits.length) {
       row.windows = limits
+      if (tool.plan) row.detail = tool.plan
       if (tool.cached) row.cachedAt = tool.checked
     }
     // The desktop counter is not a subscription debit. Keep API or ambiguous sources separate.

@@ -1,3 +1,4 @@
+import { accountLabel } from '../../lib/localChannels'
 import { useTranslation } from 'react-i18next'
 import { ProviderIcon } from '../../components/icons/ProviderIcons'
 import type { AgentSubscription } from './agentSubscription'
@@ -17,7 +18,7 @@ export function SubscriptionQuota({ subscription }: { subscription: AgentSubscri
   return <section className="agent-subscription" aria-label={heading}>
     <header>
       <ProviderIcon providerId={provider.startsWith('MiniMax') ? 'minimax' : provider.toLowerCase()} size={21} />
-      <strong>{provider}{subscription.plan && ' · ' + subscription.plan}</strong>
+      <strong>{accountLabel(provider + (subscription.plan ? ' · ' + subscription.plan : ''), subscription.accountNumber, locale.startsWith('zh'), subscription.maskedName)}</strong>
       <span>{heading}</span>
     </header>
     {subscription.cachedAt && <p>{locale.startsWith('zh') ? '上次读取' : 'Last seen'} {new Date(subscription.cachedAt * 1000).toLocaleString(locale)}</p>}

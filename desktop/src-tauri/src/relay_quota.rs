@@ -10,6 +10,8 @@ use serde::Serialize;
 use serde_json::Value;
 use std::time::Duration;
 
+const DENIED: &str = "relay_permission_denied";
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RelayQuota {
@@ -21,6 +23,11 @@ pub struct RelayQuota {
     unlimited: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     account_remaining: Option<f64>,
+    // Raw site units, independent of the currency used to display balances.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    used_credits: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account_used_credits: Option<u64>,
     expires_at: Option<u64>,
 }
 
@@ -31,14 +38,16 @@ pub async fn query_relay_quota(
     platform: String,
 ) -> Result<RelayQuota, &'static str> {
     let mut changes = sources::subscribe();
-    if !sources::quota_allowed() {
-        return Err("permission_denied");
-    }
     tokio::select! {
         biased;
-        _ = changes.changed() => Err("permission_denied"),
-        result = query(address.trim(), key.trim(), &platform) => {
-            if sources::quota_allowed() { result } else { Err("permission_denied") }
+        _ = changes.changed() => Err(DENIED),
+        result = query(address.trim(), key.trim(), &platform, sources::relay_allowed) => {
+            let result = result?;
+            if sources::relay_allowed(result.platform) && !changes.has_changed().unwrap_or(true) {
+                Ok(result)
+            } else {
+                Err(DENIED)
+            }
         }
     }
 }
@@ -128,8 +137,18 @@ fn detect(status: &Value) -> Result<&'static str, &'static str> {
     }
 }
 
-async fn query(address: &str, key: &str, platform: &str) -> Result<RelayQuota, &'static str> {
+async fn query(
+    address: &str,
+    key: &str,
+    platform: &str,
+    allowed: impl Fn(&str) -> bool,
+) -> Result<RelayQuota, &'static str> {
     let base = root(address)?;
+    let require = |id: &str| allowed(id).then_some(()).ok_or(DENIED);
+    let official = hosted::platform(&base);
+    // An auto probe must have at least one applicable grant, even for a
+    // public status endpoint. Hosted services are known from the URL alone.
+    require(official.unwrap_or(platform))?;
     if key.is_empty() || key.len() > 4096 || !key.bytes().all(|c| c.is_ascii_graphic()) {
         return Err("unauthorized");
     }
@@ -140,7 +159,7 @@ async fn query(address: &str, key: &str, platform: &str) -> Result<RelayQuota, &
         builder = builder.no_proxy(); // Loopback requests never leave the machine.
     }
     let client = builder.build().map_err(|_| "unavailable")?;
-    if let Some(official) = hosted::platform(&base) {
+    if let Some(official) = official {
         if platform != "auto" && platform != official {
             return Err("invalid_address");
         }
@@ -169,18 +188,23 @@ async fn query(address: &str, key: &str, platform: &str) -> Result<RelayQuota, &
         None if status.is_null() => {
             let settings = get(&client, format!("{base}/api/v1/settings/public"), None).await;
             if settings.as_ref().is_ok_and(sub2api::matches_settings) {
+                require("sub2api")?;
                 return sub2api::query(&client, &base, key).await;
             }
             if get(&client, format!("{base}/"), None)
                 .await
                 .is_ok_and(|body| body == "LiteLLM: RUNNING")
             {
+                require("litellm")?;
                 return litellm::query(&client, &base, key).await;
             }
             return Err("unsupported");
         }
         None => detect(&status)?,
     };
+    // Re-read the permission after asynchronous identification and before
+    // each credential-bearing request, including the second billing GET.
+    require(platform)?;
     if platform == "new-api" {
         let usage = get(&client, format!("{base}/api/usage/token/"), Some(key)).await?;
         return new_api(&status, &usage);
@@ -190,6 +214,7 @@ async fn query(address: &str, key: &str, platform: &str) -> Result<RelayQuota, &
     if sub["object"] != "billing_subscription" {
         return Err("invalid_response");
     }
+    require(platform)?;
     let usage = get(&client, format!("{billing}/usage"), Some(key)).await?;
     one_api(platform, &status, &sub, &usage)
 }
@@ -201,6 +226,13 @@ fn expiry(value: &Value) -> Result<Option<u64>, &'static str> {
         None if value.is_null() => Ok(None),
         _ => Err("invalid_response"),
     }
+}
+
+// Integers must survive the JSON round trip through the WebView.
+pub(super) const MAX_CREDITS: u64 = (1 << 53) - 1;
+
+fn raw_credits(value: &Value) -> Option<u64> {
+    value.as_u64().filter(|n| *n <= MAX_CREDITS)
 }
 
 fn new_api(status: &Value, body: &Value) -> Result<RelayQuota, &'static str> {
@@ -240,8 +272,19 @@ fn new_api(status: &Value, body: &Value) -> Result<RelayQuota, &'static str> {
         }
         (Some(amount("total_available")?), Some(limit))
     };
+    // controller/token.go: total_granted = RemainQuota + UsedQuota.
+    // An unlimited key's balance is not a cap. Never infer usage from it.
+    let used_credits = if !unlimited && data["total_used"].is_null() {
+        raw_credits(&data["total_granted"])
+            .zip(raw_credits(&data["total_available"]))
+            .and_then(|(cap, left)| cap.checked_sub(left))
+    } else {
+        raw_credits(&data["total_used"])
+    };
     Ok(RelayQuota {
         platform: "new-api",
+        used_credits,
+        account_used_credits: raw_credits(&data["user_quota"]["total_used"]),
         scope: "key",
         unit,
         remaining,
@@ -275,10 +318,27 @@ fn one_api(
         .filter(|v| *v >= 0.)
         .ok_or("invalid_response")?
         / 100.;
+    // All three upstream billing controllers divide integer quota by
+    // quota_per_unit in currency mode, then multiply by 100 in either mode.
+    // Never assume a site rate or round a fractional charge into whole points.
+    let used_credits = match status["display_in_currency"].as_bool() {
+        Some(false) => Some(used),
+        Some(true) => status["quota_per_unit"]
+            .as_f64()
+            .filter(|n| *n > 0.)
+            .map(|n| used * n),
+        None => None,
+    }
+    .filter(|n| {
+        *n <= MAX_CREDITS as f64 && (*n - n.round()).abs() <= (4. * f64::EPSILON * n).min(0.01)
+    })
+    .map(|n| n.round() as u64);
     let unlimited = platform == "one-api" && limit == 100_000_000.;
     Ok(RelayQuota {
         platform,
         scope: "billing",
+        used_credits,
+        account_used_credits: None,
         unit: if status["display_in_currency"] == true {
             "USD"
         } else {
@@ -353,6 +413,70 @@ mod tests {
     }
 
     #[test]
+    fn new_api_keeps_key_and_account_credits_separate_even_for_unlimited_keys() {
+        let status = json!({"quota_display_type":"USD","quota_per_unit":500000});
+        let mut body = json!({"code":true,"data":{"object":"token_usage","unlimited_quota":true,
+            "total_used":0,"total_granted":2000,"total_available":1000,
+            "user_quota":{"total_used":12345,"total_available":500000}}});
+        let read = |body: &Value| json!(new_api(&status, body).unwrap());
+        let result = read(&body);
+        assert_eq!(result["usedCredits"], 0);
+        assert_eq!(result["accountUsedCredits"], 12345);
+        assert_eq!(result["accountRemaining"], 1.);
+        assert!(result["remaining"].is_null());
+        body["data"]["total_used"] = Value::Null;
+        assert!(read(&body).get("usedCredits").is_none());
+        body["data"]["unlimited_quota"] = json!(false);
+        body["data"].as_object_mut().unwrap().remove("user_quota");
+        assert_eq!(read(&body)["usedCredits"], 1000);
+        assert!(read(&body).get("accountUsedCredits").is_none());
+        for invalid in [
+            json!(-1),
+            json!(0.5),
+            json!("10"),
+            json!(9007199254740992_u64),
+        ] {
+            body["data"]["total_used"] = invalid;
+            assert!(read(&body).get("usedCredits").is_none());
+        }
+    }
+
+    #[test]
+    fn billing_credits_require_an_explicit_unit_and_preserve_whole_points() {
+        let sub = json!({"hard_limit_usd":100000000});
+        for platform in ["one-api", "one-hub", "done-hub"] {
+            let read = |status: Value, total: f64| {
+                json!(one_api(
+                    platform,
+                    &status,
+                    &sub,
+                    &json!({"object":"list","total_usage":total})
+                )
+                .unwrap())
+            };
+            assert_eq!(
+                read(json!({"display_in_currency":false}), 500.)["usedCredits"],
+                5
+            );
+            assert_eq!(
+                read(json!({"display_in_currency":false}), 0.)["usedCredits"],
+                0
+            );
+            let usd = json!({"display_in_currency":true,"quota_per_unit":500000});
+            assert_eq!(read(usd.clone(), 350.)["usedCredits"], 1750000);
+            assert_eq!(read(usd.clone(), 0.0006)["usedCredits"], 3);
+            assert!(read(usd, 0.0001).get("usedCredits").is_none());
+            for unknown in [
+                Value::Null,
+                json!({"display_in_currency":true}),
+                json!({"display_in_currency":true,"quota_per_unit":0}),
+            ] {
+                assert!(read(unknown, 500.).get("usedCredits").is_none());
+            }
+        }
+    }
+
+    #[test]
     fn one_api_distinguishes_unlimited_from_zero_and_malformed_usage() {
         let mut sub = json!({"hard_limit_usd":100000000,"access_until":0});
         let usage = json!({"object":"list","total_usage":500});
@@ -383,6 +507,14 @@ mod tests {
         platform: &str,
         responses: Vec<(&'static str, u16, Value)>,
     ) -> Result<RelayQuota, &'static str> {
+        mock_allowed(platform, responses, |_| true).await
+    }
+
+    async fn mock_allowed(
+        platform: &str,
+        responses: Vec<(&'static str, u16, Value)>,
+        allowed: impl Fn(&str) -> bool,
+    ) -> Result<RelayQuota, &'static str> {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}/proxy/v1/", listener.local_addr().unwrap());
         let server = tokio::spawn(async move {
@@ -410,12 +542,94 @@ mod tests {
                 socket.write_all(response.as_bytes()).await.unwrap();
             }
         });
-        let result = query(&base, "sk-demo", platform).await;
+        let result = query(&base, "sk-demo", platform, allowed).await;
         tokio::time::timeout(Duration::from_secs(2), server)
             .await
             .unwrap()
             .unwrap();
         result
+    }
+
+    #[tokio::test]
+    async fn denied_platforms_do_not_connect_or_send_keys_after_detection() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        for platform in [
+            "auto", "new-api", "one-api", "one-hub", "done-hub", "sub2api", "litellm",
+        ] {
+            assert_eq!(
+                query(&url, "sk-demo", platform, |_| false)
+                    .await
+                    .unwrap_err(),
+                "relay_permission_denied"
+            );
+        }
+        assert!(
+            tokio::time::timeout(Duration::from_millis(30), listener.accept())
+                .await
+                .is_err()
+        );
+        for (host, id) in [
+            ("https://openrouter.ai/api/v1", "openrouter"),
+            ("https://ai-gateway.vercel.sh/v1", "vercel"),
+        ] {
+            for mode in ["auto", id] {
+                assert_eq!(
+                    query(host, "sk-demo", mode, |p| p != id).await.unwrap_err(),
+                    "relay_permission_denied"
+                );
+            }
+        }
+        for responses in [
+            vec![(
+                "/api/status",
+                200,
+                json!({"success":true,"data":{"system_name":"New API"}}),
+            )],
+            vec![
+                ("/api/status", 404, Value::Null),
+                (
+                    "/api/v1/settings/public",
+                    200,
+                    json!({"code":0,"data":{"purchase_subscription_enabled":true,"hide_ccs_import_button":true,"api_base_url":"ignored"}}),
+                ),
+            ],
+            vec![
+                ("/api/status", 404, Value::Null),
+                ("/api/v1/settings/public", 404, Value::Null),
+                ("/", 200, json!("LiteLLM: RUNNING")),
+            ],
+        ] {
+            assert_eq!(
+                mock_allowed("auto", responses, |p| p == "auto" || p == "one-api")
+                    .await
+                    .unwrap_err(),
+                "relay_permission_denied"
+            );
+        }
+        // Revoke after the first billing request and before the second.
+        let checks = std::cell::Cell::new(0);
+        let result = mock_allowed(
+            "one-api",
+            vec![
+                (
+                    "/api/status",
+                    200,
+                    json!({"success":true,"data":{"system_name":"One API"}}),
+                ),
+                (
+                    "/v1/dashboard/billing/subscription",
+                    200,
+                    json!({"object":"billing_subscription"}),
+                ),
+            ],
+            |_| {
+                checks.set(checks.get() + 1);
+                checks.get() <= 2
+            },
+        )
+        .await;
+        assert_eq!(result.unwrap_err(), "relay_permission_denied");
     }
 
     #[tokio::test]
@@ -426,7 +640,7 @@ mod tests {
         ]).await.unwrap();
         assert_eq!(
             json!(result),
-            json!({"platform":"new-api","scope":"key","unit":"CNY","remaining":3.5,"limit":14.0,"unlimited":false,"expiresAt":1900000000})
+            json!({"platform":"new-api","scope":"key","unit":"CNY","remaining":3.5,"limit":14.0,"usedCredits":750000,"unlimited":false,"expiresAt":1900000000})
         );
     }
 
@@ -439,7 +653,7 @@ mod tests {
         ]).await.unwrap();
         assert_eq!(
             json!(result),
-            json!({"platform":"one-api","scope":"billing","unit":"USD","remaining":28.5,"limit":32.0,"unlimited":false,"expiresAt":null})
+            json!({"platform":"one-api","scope":"billing","unit":"USD","remaining":28.5,"limit":32.0,"usedCredits":1750000,"unlimited":false,"expiresAt":null})
         );
     }
 
@@ -490,7 +704,7 @@ mod tests {
             ("https://openrouter.ai/api/v1", "litellm"),
         ] {
             assert_eq!(
-                query(url, "sk-demo", platform).await.unwrap_err(),
+                query(url, "sk-demo", platform, |_| true).await.unwrap_err(),
                 "invalid_address"
             );
         }

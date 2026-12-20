@@ -36,6 +36,42 @@ impl Breakdown {
     }
 }
 
+// One session represents a task. Only its allowlisted agent and first observed
+// timestamp may leave the collector, never a session ID, path or prompt.
+#[derive(Default)]
+pub(super) struct Tasks<'a> {
+    sessions: Breakdown,
+    starts: BTreeMap<&'a str, (&'static str, u64)>,
+}
+
+impl<'a> Tasks<'a> {
+    pub(super) fn record(&mut self, agent: &'static str, log: &'a LocalLog, start: u64) {
+        let session = log.session_id.as_deref().unwrap_or_default();
+        self.sessions.add(session, start, log.total_tokens, 3_000);
+        // Newest first. Track starts only for sessions within the IPC budget.
+        if !session.is_empty() && self.sessions.by_name.contains_key(session) {
+            self.starts.insert(session, (agent, log.timestamp_secs));
+        }
+    }
+
+    pub(super) fn finish(self) -> BTreeMap<String, Vec<[u64; 3]>> {
+        let mut occurrences = BTreeMap::new();
+        self.sessions
+            .finish()
+            .into_iter()
+            .map(|(session, rows)| {
+                let Some(&(agent, first)) = self.starts.get(session.as_str()) else {
+                    return (String::new(), rows);
+                };
+                // BTreeMap gives simultaneous sessions a stable tie-break order.
+                let number = occurrences.entry((agent, first)).or_insert(0);
+                *number += 1;
+                (format!("{agent}:{first}:{number}"), rows)
+            })
+            .collect()
+    }
+}
+
 // A client can share the Codex login without being the Codex app. Only use
 // explicit client IDs from the native session, never infer from a model or path.
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -134,6 +170,7 @@ impl PlanActivity {
 struct Login<'a> {
     source: String,
     title: String,
+    group: String,
     provider: &'a str,
     since: Option<u64>,
     api: bool,
@@ -142,7 +179,11 @@ struct Login<'a> {
     callers: BTreeMap<&'static str, PlanActivity>,
 }
 
-pub(super) struct Logins<'a>(BTreeMap<&'static str, Login<'a>>);
+pub(super) struct Logins<'a> {
+    quota: &'a Quota,
+    rows: BTreeMap<(&'static str, usize), Login<'a>>,
+    unassigned: BTreeMap<&'static str, String>,
+}
 
 fn api_name(provider: &str) -> &'static str {
     match provider {
@@ -155,6 +196,31 @@ fn api_name(provider: &str) -> &'static str {
         "foundry" => "Microsoft Foundry API",
         _ => "API",
     }
+}
+
+fn subscription_title(id: &str, tier: Option<&str>, fallback: &str) -> String {
+    match (id, tier) {
+        ("minimax", Some(t)) => format!("MiniMax {}", t.trim_start_matches("M Plan · ")),
+        _ => tier.unwrap_or(fallback).to_owned(),
+    }
+}
+
+fn current_windows(limits: &[Window], now: u64) -> (Vec<&Window>, u64) {
+    let windows: Vec<_> = limits
+        .iter()
+        .filter(|w| {
+            w.remaining <= 100
+                && (1..=31 * 1440).contains(&w.minutes)
+                && w.reset
+                    .is_some_and(|reset| reset > now && reset - now <= w.minutes * 60 + 60)
+        })
+        .collect();
+    let start = windows
+        .iter()
+        .filter_map(|w| Some(w.reset?.saturating_sub(w.minutes * 60)))
+        .min()
+        .unwrap_or_else(|| now.saturating_sub(86400));
+    (windows, start)
 }
 
 impl<'a> Logins<'a> {
@@ -178,45 +244,58 @@ impl<'a> Logins<'a> {
                 }
             });
             let api = mode == Some("api");
-            let windows: Vec<_> = limits
-                .iter()
-                .filter(|w| {
-                    !api && w.remaining <= 100
-                        && (1..=31 * 1440).contains(&w.minutes)
-                        && w.reset
-                            .is_some_and(|reset| reset > now && reset - now <= w.minutes * 60 + 60)
-                })
-                .collect();
+            // Number zero is reserved for the legacy source or the API route.
+            // An observed subscription must never fall back to another login.
+            let mut identified = false;
+            for account in quota.accounts.iter().filter(|a| a.id == id) {
+                identified = true;
+                let title = subscription_title(id, account.plan.as_deref(), fallback);
+                let group = if account.multiple {
+                    format!("{title}（{}号）", account.number)
+                } else {
+                    title.clone()
+                };
+                let (windows, start) = current_windows(&account.windows, now);
+                logins.insert(
+                    (id, account.number),
+                    Login {
+                        source: format!("subscription/{id}/{}", account.number),
+                        title,
+                        group,
+                        provider: default_provider,
+                        since: None,
+                        api: false,
+                        start,
+                        windows,
+                        callers: BTreeMap::new(),
+                    },
+                );
+            }
+            let (windows, start) = current_windows(if api { &[] } else { limits }, now);
             if !api
-                && (provider != default_provider
+                && (identified
+                    || provider != default_provider
                     || mode == Some("local")
                     || (tier.is_none() && windows.is_empty() && mode != Some("subscription")))
             {
                 continue;
             }
-            let start = windows
-                .iter()
-                .filter_map(|w| Some(w.reset?.saturating_sub(w.minutes * 60)))
-                .min()
-                .unwrap_or_else(|| now.saturating_sub(86400));
             let (source, title) = if api {
                 (
                     format!("local/{id}/{provider}"),
                     api_name(provider).to_owned(),
                 )
             } else {
-                let title = match (id, tier) {
-                    ("minimax", Some(t)) => {
-                        format!("MiniMax {}", t.trim_start_matches("M Plan · "))
-                    }
-                    _ => tier.unwrap_or(fallback).to_owned(),
-                };
-                (format!("subscription/{id}"), title)
+                (
+                    format!("subscription/{id}"),
+                    subscription_title(id, tier, fallback),
+                )
             };
             logins.insert(
-                id,
+                (id, 0),
                 Login {
                     source,
+                    group: title.clone(),
                     title,
                     provider,
                     since: route.and_then(|r| r.since),
@@ -227,7 +306,11 @@ impl<'a> Logins<'a> {
                 },
             );
         }
-        Self(logins)
+        Self {
+            quota,
+            rows: logins,
+            unassigned: BTreeMap::new(),
+        }
     }
 
     pub(super) fn record(&mut self, agent: &'static str, log: &LocalLog) -> &str {
@@ -248,19 +331,45 @@ impl<'a> Logins<'a> {
         if agent.is_empty() || log.origin.as_ref().is_some_and(|m| m.routed) {
             return historical;
         }
-        let Some(login) = self.0.get_mut(owner) else {
+        // Preserve the tier without implying that unmatched calls represent
+        // an additional login. Allocate the label once per tier, not per call.
+        let historical = if !historical.is_empty()
+            && mode == Some("subscription")
+            && self
+                .quota
+                .accounts
+                .iter()
+                .any(|a| a.id == owner && a.multiple)
+        {
+            self.unassigned
+                .entry(historical)
+                .or_insert_with(|| format!("{historical}（未归属）"))
+                .as_str()
+        } else {
+            historical
+        };
+        let number = if mode == Some("api") {
+            0
+        } else {
+            self.quota
+                .account_at(owner, log.timestamp_secs)
+                .unwrap_or(0)
+        };
+        let Some(login) = self.rows.get_mut(&(owner, number)) else {
             return historical;
         };
         let explicit_provider =
             !log.provider.is_empty() && !log.provider.eq_ignore_ascii_case("unknown");
-        if log.timestamp_secs < login.start
-            || (explicit_provider && !login.provider.eq_ignore_ascii_case(&log.provider))
+        if (explicit_provider && !login.provider.eq_ignore_ascii_case(&log.provider))
             || log.plan_label.is_some_and(|tier| tier != login.title)
             || mode.is_some_and(|m| m != if login.api { "api" } else { "subscription" })
             || (mode.is_none() && login.since.is_some_and(|at| log.timestamp_secs < at))
             || (login.api && !explicit_provider && login.since.is_none())
         {
             return historical;
+        }
+        if log.timestamp_secs < login.start {
+            return if number > 0 { &login.group } else { historical };
         }
         let activity = login.callers.entry(agent).or_insert_with(|| PlanActivity {
             source: login.source.clone(),
@@ -285,12 +394,12 @@ impl<'a> Logins<'a> {
                 share.counts.record(log);
             }
         }
-        &login.title
+        &login.group
     }
 
     pub(super) fn finish(self) -> Vec<PlanActivity> {
         let mut output = Vec::new();
-        for login in self.0.into_values() {
+        for login in self.rows.into_values() {
             let mut rows: Vec<_> = login.callers.into_values().collect();
             for (i, w) in login.windows.iter().enumerate() {
                 let total: f64 = rows.iter().map(|r| r.windows[i].counts.tokens as f64).sum();
@@ -362,12 +471,18 @@ mod tests {
             }
         }
         fs::write(&file, lines).unwrap();
-        let quota = Quota::test_subscription("codex", "ChatGPT Pro", limits());
+        let quota = Quota::test_subscription("codex", "ChatGPT Pro 200", limits());
         for _ in 0..2 {
             let snapshot = Cache::default().refresh(&path, &roots);
             let data = snapshot.island_summary(NOW, &quota);
             assert_eq!(data.activity.len(), 2);
             assert_eq!(data.agents.len(), 2);
+            assert_eq!(data.tasks.len(), 2);
+            assert_eq!(
+                data.tasks[&format!("vscode:{}:1", NOW - 600)],
+                [[NOW - 900, 30, 2]]
+            );
+            assert_eq!(data.tasks[&format!("codex:{}:1", NOW - 601201)].len(), 2);
             assert_eq!(data.plans.len(), 1);
             let codex = data.activity[0].at(NOW);
             assert!(codex.recent && !codex.at(NOW + 301).recent);
@@ -391,7 +506,96 @@ mod tests {
             assert_eq!(payload["planActivity"][0]["windows"][1]["tokens"], 40);
             assert!(payload["usage"].get("activity").is_none());
             assert!(!payload.to_string().contains("private-session-name"));
+            for log in &snapshot.logs {
+                assert!(!payload
+                    .to_string()
+                    .contains(log.session_id.as_ref().unwrap()));
+            }
         }
+    }
+
+    #[test]
+    fn task_labels_resolve_simultaneous_sessions_without_exposing_identifiers() {
+        let mut history = History::default();
+        for (session, age, tokens) in [
+            ("a", 950, 1),
+            ("b", 950, 2),
+            ("a", 10, 3),
+            ("a", 32 * 86400, 4),
+        ] {
+            history.events.insert(
+                format!("codex:{session}:{age}"),
+                Event {
+                    timestamp_secs: NOW - age,
+                    total: Some(tokens),
+                    ..Default::default()
+                },
+            );
+        }
+        let mut snapshot = history.snapshot(BTreeSet::new());
+        for log in &mut snapshot.logs {
+            log.session_id = Some(log.event_id.rsplit_once(':').unwrap().0.to_string());
+        }
+        let usage = snapshot.island_usage(NOW);
+        assert_eq!(usage.tasks.len(), 2);
+        assert_eq!(
+            usage.tasks[&format!("codex:{}:1", NOW - 950)],
+            [[NOW - 1800, 1, 1], [NOW - 900, 3, 1]]
+        );
+        assert_eq!(
+            usage.tasks[&format!("codex:{}:2", NOW - 950)],
+            [[NOW - 1800, 2, 1]]
+        );
+    }
+
+    #[test]
+    fn same_tier_activity_and_usage_follow_the_confirmed_account_only() {
+        let mut history = History::default();
+        for (age, tokens) in [(500, 800), (350, 10), (250, 300), (150, 20), (50, 30)] {
+            history.events.insert(
+                format!("codex:{age}"),
+                Event {
+                    timestamp_secs: NOW - age,
+                    total: Some(tokens),
+                    plan_type: Some("subscription".into()),
+                    plan_label: Some("ChatGPT Pro 200"),
+                    ..Default::default()
+                },
+            );
+        }
+        let mut second = limits();
+        second[0].remaining = 35;
+        let quota = Quota::test_logins(
+            "codex",
+            "ChatGPT Pro 200",
+            &[
+                (123, NOW - 400, limits()),
+                (123, NOW - 300, limits()),
+                (456, NOW - 200, second.clone()),
+                (456, NOW, second),
+            ],
+        );
+        let usage = history
+            .snapshot(BTreeSet::new())
+            .island_summary(NOW, &quota);
+        assert_eq!(usage.activity.len(), 2);
+        let a = &usage.activity[0];
+        let b = &usage.activity[1];
+        assert_eq!(
+            (a.source.as_str(), a.counts.tokens),
+            ("subscription/codex/1", 10)
+        );
+        assert_eq!(
+            (b.source.as_str(), b.counts.tokens),
+            ("subscription/codex/2", 50)
+        );
+        assert_eq!(a.windows[0].percent, 20.);
+        assert_eq!(b.windows[0].percent, 65.);
+        let total = |key: &str| usage.plans[key].iter().map(|r| r[1]).sum::<u64>();
+        assert_eq!(total("ChatGPT Pro 200（1号）"), 10);
+        assert_eq!(total("ChatGPT Pro 200（2号）"), 50);
+        assert_eq!(total("ChatGPT Pro 200（未归属）"), 1100);
+        assert_eq!(usage.plans.len(), 3);
     }
 
     #[test]
@@ -433,10 +637,36 @@ mod tests {
         assert_eq!(row.windows[0].percent, 0.);
         assert_eq!(row.windows[1].percent, 70.);
         assert_eq!(usage.plans["MiniMax Build"][0][1], 11);
-        for dim in [&usage.plans, &usage.models, &usage.agents] {
+        for dim in [&usage.plans, &usage.models, &usage.agents, &usage.tasks] {
             assert_eq!(dim.values().flatten().map(|row| row[1]).sum::<u64>(), 44);
         }
         assert!(snapshot.island_usage(NOW).activity.is_empty());
+    }
+
+    #[test]
+    fn pro_tiers_keep_their_usage_and_only_the_current_tier_shows_activity() {
+        let mut history = History::default();
+        for (id, tokens) in [("prolite", 10), ("pro", 20), ("promax", 50)] {
+            history.events.insert(
+                format!("codex:{id}"),
+                Event {
+                    timestamp_secs: NOW - 10,
+                    total: Some(tokens),
+                    provider: Some("openai".into()),
+                    plan_type: Some("subscription".into()),
+                    plan_label: crate::usage_parser::codex_plan(id),
+                    ..Default::default()
+                },
+            );
+        }
+        let snapshot = history.snapshot(BTreeSet::new());
+        let quota = Quota::test_subscription("codex", "ChatGPT Pro 200", limits());
+        let usage = snapshot.island_summary(NOW, &quota);
+        assert_eq!(usage.plans["ChatGPT Pro 100"][0][1], 10);
+        assert_eq!(usage.plans["ChatGPT Pro 200"][0][1], 20);
+        assert_eq!(usage.plans["ChatGPT Pro 500"][0][1], 50);
+        assert_eq!(usage.activity.len(), 1);
+        assert_eq!(usage.activity[0].counts.tokens, 20);
     }
 
     #[test]
@@ -469,7 +699,7 @@ mod tests {
         snapshot.logs[1].origin = Some(Box::default());
         snapshot.logs[1].origin.as_mut().unwrap().routed = true;
         snapshot.logs[2].provider = "private".into();
-        let mut quota = Quota::test_subscription("codex", "ChatGPT Pro", limits());
+        let mut quota = Quota::test_subscription("codex", "ChatGPT Pro 200", limits());
         assert!(snapshot.island_summary(NOW, &quota).activity.is_empty());
         quota.mode = Some("api");
         let usage = snapshot.island_summary(NOW, &quota);

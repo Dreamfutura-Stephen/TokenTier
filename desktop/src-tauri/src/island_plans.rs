@@ -21,6 +21,10 @@ pub struct ManualQuota {
 }
 
 impl ManualQuota {
+    fn estimated_credits(&self) -> Option<f64> {
+        (self.unit == "credits" && self.valid()).then_some(self.limit? - self.remaining)
+    }
+
     fn valid(&self) -> bool {
         let precision = match self.unit.as_str() {
             "CNY" | "USD" => 6,
@@ -61,10 +65,16 @@ pub struct Plan {
 }
 
 type Records = BTreeMap<String, ManualQuota>;
+struct RelayReading {
+    balance: IslandBalance,
+    expires: Option<u64>,
+    platform: String,
+}
+
 pub struct ApiQuotas {
     path: PathBuf,
     records: Mutex<Option<Records>>,
-    relays: Mutex<Vec<(IslandBalance, Option<u64>)>>,
+    relays: Mutex<Vec<RelayReading>>,
     pub changed: Notify,
 }
 
@@ -100,20 +110,30 @@ impl ApiQuotas {
                     return None;
                 }
                 let remaining = if relay["unlimited"] == true {
-                    relay["accountRemaining"].as_f64()?
+                    relay["accountRemaining"].as_f64()
                 } else {
-                    relay["remaining"].as_f64()?
+                    relay["remaining"].as_f64()
                 };
-                Some((
-                    IslandBalance {
+                // Old snapshots may use "credits" for unknown units. Only
+                // forward measured API key credits, never account totals.
+                let used_credits = relay["usedCredits"]
+                    .as_f64()
+                    .filter(|n| n.is_finite() && *n >= 0.);
+                if remaining.is_none() && used_credits.is_none() {
+                    return None;
+                }
+                Some(RelayReading {
+                    balance: IslandBalance {
                         name: account["name"].as_str()?.to_owned(),
                         checked: Some(relay["checked"].as_u64()?),
                         remaining,
+                        used_credits,
                         limit: relay["limit"].as_f64().filter(|n| *n > 0.),
                         unit: unit.to_owned(),
                     },
-                    relay["expiresAt"].as_u64(),
-                ))
+                    expires: relay["expiresAt"].as_u64(),
+                    platform: relay["platform"].as_str().unwrap_or_default().to_owned(),
+                })
             })
             .collect();
         if let Ok(mut relays) = self.relays.lock() {
@@ -264,23 +284,47 @@ impl ApiQuotas {
                         checked: None,
                         name: plan.provider.clone(),
                         unit: value.unit.clone(),
-                        remaining: value.remaining,
+                        remaining: Some(value.remaining),
+                        used_credits: value.estimated_credits(),
                         limit: value.limit,
                     });
                     plan.manual = true;
                 }
             }
         }
-        if let Ok(relays) = self.relays.lock() {
-            for (reading, expires) in relays.iter() {
-                if reading.checked.is_some_and(|t| t > 0 && t <= now)
-                    && expires.is_none_or(|t| t > now)
-                {
-                    balances.push(reading.clone());
-                }
+        let prefs = std::cell::LazyCell::new(crate::local_usage::sources::current);
+        self.append_relays(&mut balances, now, |id| prefs.allows_relay(id));
+        (plans, balances)
+    }
+
+    fn append_relays(
+        &self,
+        balances: &mut Vec<IslandBalance>,
+        now: u64,
+        allowed: impl Fn(&str) -> bool,
+    ) {
+        let Ok(relays) = self.relays.lock() else {
+            return;
+        };
+        for relay in relays.iter() {
+            if !relay.balance.checked.is_some_and(|t| t > 0 && t <= now)
+                || relay.expires.is_some_and(|t| t <= now)
+            {
+                continue;
+            }
+            let mut balance = relay.balance.clone();
+            if balance.used_credits.is_some()
+                && (!matches!(
+                    relay.platform.as_str(),
+                    "new-api" | "one-api" | "one-hub" | "done-hub"
+                ) || !allowed(&relay.platform))
+            {
+                balance.used_credits = None;
+            }
+            if balance.remaining.is_some() || balance.used_credits.is_some() {
+                balances.push(balance);
             }
         }
-        (plans, balances)
     }
 
     fn find(
@@ -368,6 +412,69 @@ mod tests {
         assert!(read(50).is_empty());
         store.update_relays(&json!({"accounts":[]}));
         assert!(read(20).is_empty());
+    }
+
+    #[test]
+    fn relay_only_projects_confirmed_key_credits_even_when_displaying_currency() {
+        let store = ApiQuotas::load(temporary("credits"));
+        let read = |mut relay: serde_json::Value| {
+            relay["platform"] = json!("new-api");
+            store.update_relays(
+                &json!({"accounts":[{"name":"Relay", "mode":"api", "relay":relay}]}),
+            );
+            let visible = |enabled| {
+                let mut rows = Vec::new();
+                store.append_relays(&mut rows, 20, |id| enabled && id == "new-api");
+                json!(rows)[0].clone()
+            };
+            let denied = visible(false);
+            assert!(denied.get("usedCredits").is_none());
+            assert!(denied.is_null() || denied.get("remaining").is_some());
+            visible(true)
+        };
+        let row = read(
+            json!({"unit":"CNY","remaining":7,"limit":12,"checked":10,"usedCredits":3456,"accountUsedCredits":8888}),
+        );
+        assert_eq!(
+            row,
+            json!({"name":"Relay","unit":"CNY","remaining":7.0,"limit":12.0,"checked":10,"usedCredits":3456.0})
+        );
+        let row = read(json!({"unit":"USD","remaining":0,"checked":10,"usedCredits":0}));
+        assert_eq!(row["usedCredits"], 0.0);
+        let unlimited = read(json!({"unit":"USD","unlimited":true,"checked":10,"usedCredits":13}));
+        assert_eq!(
+            unlimited,
+            json!({"name":"Relay","unit":"USD","checked":10,"usedCredits":13.0})
+        );
+        assert!(
+            read(json!({"unit":"USD","unlimited":true,"checked":10,"accountUsedCredits":999}))
+                .is_null()
+        );
+        for bad in [json!(null), json!(-1), json!("12")] {
+            let row = read(
+                json!({"unit":"credits","remaining":3,"limit":12,"checked":10,"usedCredits":bad}),
+            );
+            assert!(row.get("usedCredits").is_none());
+        }
+        let legacy = read(json!({"unit":"credits","remaining":3,"limit":12,"checked":10}));
+        assert!(legacy.get("usedCredits").is_none());
+    }
+
+    #[test]
+    fn manual_estimates_only_apply_to_a_known_credit_limit() {
+        assert_eq!(
+            manual("credits", 3., Some(10.)).estimated_credits(),
+            Some(7.)
+        );
+        assert_eq!(
+            manual("credits", 10., Some(10.)).estimated_credits(),
+            Some(0.)
+        );
+        assert_eq!(manual("credits", 10., None).estimated_credits(), None);
+        assert_eq!(manual("credits", 12., Some(10.)).estimated_credits(), None);
+        for unit in ["tokens", "requests", "CNY", "USD"] {
+            assert_eq!(manual(unit, 3., Some(10.)).estimated_credits(), None);
+        }
     }
 
     #[test]
@@ -476,7 +583,7 @@ mod tests {
         let rows = read(&restored, &ch).0;
         assert!(rows
             .iter()
-            .all(|r| r.manual && r.balance.as_ref().unwrap().remaining == 0.));
+            .all(|r| r.manual && r.balance.as_ref().unwrap().remaining == Some(0.)));
         for data in [
             json!(rows).to_string(),
             std::fs::read_to_string(&path).unwrap(),
@@ -502,13 +609,13 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].id, "channel/7");
         assert!(rows[0].manual && !rows[0].shared);
-        assert_eq!(rows[0].balance.as_ref().unwrap().remaining, 0.);
+        assert_eq!(rows[0].balance.as_ref().unwrap().remaining, Some(0.));
         restored.save(key, None).unwrap();
         let (mut rows, balances) = read(&restored, &ch);
         assert!(balances.is_empty());
         let row = rows.remove(0);
         assert!(!row.manual);
-        assert_eq!(row.balance.unwrap().remaining, 2.05);
+        assert_eq!(row.balance.unwrap().remaining, Some(2.05));
         ch.status = "DISABLED".into();
         assert!(read(&restored, &ch).1.is_empty());
         std::fs::remove_file(path).unwrap();

@@ -24,6 +24,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     self?.islandController?.showIsland()
                 case "hide":
                     self?.islandController?.hideIsland()
+                case "notify":
+                    if let island = self?.islandController {
+                        island.state.presentNotice(payload, visible: island.window?.isVisible == true)
+                    }
                 case "expand":
                     self?.islandController?.expand()
                 case "collapse":
@@ -33,6 +37,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                         IslandStrings.shared.apply(lang: lang)
                     }
                 case "update_data":
+                    if let lang = payload["lang"] as? String {
+                        IslandStrings.shared.apply(lang: lang)
+                    }
                     self?.islandController?.applyData(payload)
                 default:
                     break

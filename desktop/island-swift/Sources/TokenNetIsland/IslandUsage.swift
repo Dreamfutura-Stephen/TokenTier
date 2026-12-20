@@ -9,7 +9,7 @@ enum UsageRange: Int, CaseIterable {
 }
 
 enum UsageDimension: String, CaseIterable {
-    case model = "models", plan = "plans", agent = "agents"
+    case model = "models", plan = "plans", agent = "agents", task = "tasks"
 }
 
 struct UsageCount {
@@ -141,16 +141,18 @@ struct IslandBalance {
     let checked: Date?
     let name: String
     let unit: String
-    let remaining: Double
+    let remaining: Double?
     let limit: Double?
+    let usedCredits: Double?
 
     init?(_ item: [String: Any]) {
-        guard let name = item["name"] as? String, !name.isEmpty,
-              let remaining = item["remaining"] as? Double, remaining.isFinite else { return nil }
+        guard let name = item["name"] as? String, !name.isEmpty else { return nil }
         self.name = name
-        self.remaining = remaining
+        remaining = (item["remaining"] as? Double).flatMap { $0.isFinite ? $0 : nil }
         checked = (item["checked"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) }
         unit = item["unit"] as? String ?? ""
+        usedCredits = (item["usedCredits"] as? Double).flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        guard remaining != nil || usedCredits != nil else { return nil }
         limit = (item["limit"] as? Double).flatMap { $0 > 0 && $0.isFinite ? $0 : nil }
     }
 }

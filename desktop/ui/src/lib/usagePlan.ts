@@ -1,3 +1,4 @@
+import { accountLabel } from './localChannels.ts'
 import { resolveBilling } from './billing.ts'
 import type { Account, BillingConfig } from './billingTypes'
 import { PROVIDERS } from './providerCatalog.ts'
@@ -42,7 +43,7 @@ function label(value?: string, isOrder = false) {
   return !isOrder && /^[a-f0-9]{16,}$/i.test(text) ? '' : text
 }
 
-export function createUsagePlanResolver(config: BillingConfig): (log: RequestLog) => UsagePlan {
+export function createUsagePlanResolver(config: BillingConfig, zh = false): (log: RequestLog) => UsagePlan {
   const originsByAccount = new Map(config.accounts.filter(a => a.mode === 'api').map(a => [a.id, apiOrigin(a)]))
   const orders = new Map<string, Purchase[]>()
   for (const order of config.purchases ?? []) {
@@ -78,8 +79,10 @@ export function createUsagePlanResolver(config: BillingConfig): (log: RequestLog
     // Keep anonymous route fingerprints internal. A bound account spans all
     // agents and import sources that use it, even after an API client changes.
     const id = account?.id ?? log.billingAccountId
-    const owner = id ? ['account', id] : log.routeAccount ? ['route', log.routeAccount]
+    const number = !id && kind === 'subscription' ? log.subscriptionNumber : undefined
+    const owner = number !== undefined ? ['subscription', log.agentType, number] : id ? ['account', id] : log.routeAccount ? ['route', log.routeAccount]
       : log.channelId != null ? ['channel', log.channelId] : ['provider', fallback.toLowerCase()]
-    return { kind, id: JSON.stringify([kind, owner, tier, order?.id]), name: [title, reference].filter(Boolean).join(' · ') }
+    const display = accountLabel(title, log.subscriptionMultiple || number === null ? number : undefined, zh)
+    return { kind, id: JSON.stringify([kind, owner, tier, order?.id]), name: [display, reference].filter(Boolean).join(' · ') }
   }
 }

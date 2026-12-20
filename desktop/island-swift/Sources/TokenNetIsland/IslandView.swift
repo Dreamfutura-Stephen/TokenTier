@@ -8,6 +8,7 @@ struct IslandRootView: View {
     var onClose: () -> Void
 
     @State private var isHovering = false
+    @State private var compactPlayback = CompactQuotaScroll()
 
     private let openAnim  = Animation.spring(response: 0.42, dampingFraction: 0.8)
     private let closeAnim = Animation.smooth(duration: 0.3)
@@ -23,7 +24,8 @@ struct IslandRootView: View {
                         IslandCompactView(onTap: {
                             state.selectDefaultTab()
                             withAnimation(openAnim) { state.expanded = true }
-                        }, selection: state.quotaAllowed ? state.selection : nil, loading: state.quotaAllowed && state.quota.loading)
+                        }, selection: state.quotaAllowed ? state.selection : nil,
+                           loading: state.quotaAllowed && state.quota.loading, playback: compactPlayback, notice: state.notice)
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
                             state.compactSize = size
                         }
@@ -89,18 +91,44 @@ struct IslandCompactView: View {
     var onTap: () -> Void
     let selection: QuotaSelection?
     let loading: Bool
+    let playback: CompactQuotaScroll
+    var notice: IslandNotice? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var distance: CGFloat = 0
+    @State private var atEnd = false
     @ObservedObject private var L = IslandStrings.shared
 
     var body: some View {
         Group {
-            if let plans = selection?.compactPlans, !plans.isEmpty {
-                CompactQuotaLayout {
+            if let notice {
+                IslandNoticeView(notice: notice, compact: true)
+                    .frame(maxWidth: CompactQuotaScroll.maxWidth, alignment: .leading)
+                    .padding(.horizontal, 18).frame(height: compactHeight)
+            } else if let plans = selection?.compactPlans, !plans.isEmpty {
+                HStack(spacing: 10) {
                     ForEach(plans) { plan in
-                        Color.white.opacity(0.24).accessibilityHidden(true)
+                        if plan.id != plans.first?.id {
+                            Color.white.opacity(0.24).frame(width: 1, height: 12).accessibilityHidden(true)
+                        }
                         QuotaView(plan: plan, compact: true, multiple: plans.count > 1, loading: loading)
                     }
                 }
+                .fixedSize()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                    distance = CompactQuotaScroll.distance(for: width)
+                }
+                .offset(x: atEnd ? -distance : 0)
+                .frame(minWidth: 0, maxWidth: CompactQuotaScroll.maxWidth, alignment: .leading)
+                .frame(height: compactHeight)
                 .padding(.horizontal, 18)
+                .mask {
+                    // Fade only in the padding so a percentage at the viewport edge stays readable.
+                    LinearGradient(stops: [
+                        .init(color: .clear, location: 0.015), .init(color: .white, location: 0.038),
+                        .init(color: .white, location: 0.962), .init(color: .clear, location: 0.985)
+                    ], startPoint: .leading, endPoint: .trailing)
+                }
+                .task(id: distance > 0 && !reduceMotion) { await scrollIfNeeded() }
             } else if loading || selection?.guides.isEmpty == false {
                 HStack(spacing: 8) {
                     if loading { QuotaSpinner().frame(width: 10, height: 10) }
@@ -120,6 +148,23 @@ struct IslandCompactView: View {
         .clipShape(IslandPanelShape(topCornerRadius: IslandPanelShape.closedTop, bottomCornerRadius: IslandPanelShape.closedBottom))
         .contentShape(IslandPanelShape(topCornerRadius: IslandPanelShape.closedTop, bottomCornerRadius: IslandPanelShape.closedBottom))
         .onTapGesture { onTap() }
+    }
+
+    private func scrollIfNeeded() async {
+        atEnd = false
+        guard distance > 0, !reduceMotion else { return }
+        do {
+            while !Task.isCancelled {
+                try await Task.sleep(until: playback.start(after: .now), clock: .continuous)
+                let duration = playback.begin(at: .now, distance: distance)
+                withAnimation(.linear(duration: duration)) { atEnd = true }
+                try await Task.sleep(for: .seconds(duration) + CompactQuotaScroll.endPause)
+                atEnd = false
+            }
+        } catch {
+            // Expansion, reduced motion or a shorter row cancels the sleeping task.
+            atEnd = false
+        }
     }
 }
 
@@ -270,7 +315,7 @@ struct IslandExpandedBodyView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ExpandedHeader(sysInfo: state.sysInfo, onClose: onClose)
+            ExpandedHeader(sysInfo: state.sysInfo, notice: state.notice, onClose: onClose)
             HStack(spacing: 3) {
                 ForEach(IslandTab.allCases, id: \.self) { tab in
                     let active = state.tab == tab
@@ -317,37 +362,67 @@ struct IslandExpandedBodyView: View {
 
 // MARK: - Header
 
+private struct IslandNoticeView: View {
+    let notice: IslandNotice
+    let compact: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "bell.fill").foregroundStyle(islandAccent)
+            let title = Text(notice.title).fontWeight(.semibold).foregroundColor(.white)
+            let body = Text(notice.body).foregroundColor(.white.opacity(0.8))
+            if compact {
+                Text("\(title)  \(body)")
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    title
+                    body
+                }
+            }
+        }
+        .lineLimit(1)
+        .font(.system(size: 11, weight: .medium))
+        .accessibilityElement(children: .combine)
+        .help(notice.title + " · " + notice.body)
+    }
+}
+
 struct ExpandedHeader: View {
     let sysInfo: SysInfo
+    let notice: IslandNotice?
     var onClose: () -> Void
     @ObservedObject private var L = IslandStrings.shared
 
     var body: some View {
         HStack(spacing: 12) {
-            Button { openMainApp(path: "workbench") } label: {
-                HStack(spacing: 4) {
-                    Text("TokenTier")
-                    Image(systemName: "arrow.up.right")
+            if let notice {
+                IslandNoticeView(notice: notice, compact: false)
+            } else {
+                Button { openMainApp(path: "workbench") } label: {
+                    HStack(spacing: 4) {
+                        Text("TokenTier")
+                        Image(systemName: "arrow.up.right")
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.85))
                 }
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(.white.opacity(0.85))
+                .buttonStyle(.plain)
+                .help(L.dashboard)
+
+                // CPU pill
+                statPill(icon: "cpu",
+                         value: "\(sysInfo.cpuPct)%",
+                         color: sysInfo.cpuPct > 80
+                            ? Color(red: 1, green: 0.35, blue: 0.35)
+                            : Color(red: 0, green: 0.83, blue: 0.67))
+
+                // Memory pill
+                statPill(icon: "memorychip",
+                         value: "\(sysInfo.memPct)%",
+                         color: sysInfo.memPct > 80
+                            ? Color(red: 1, green: 0.35, blue: 0.35)
+                            : Color(red: 0.06, green: 0.52, blue: 0.89))
             }
-            .buttonStyle(.plain)
-            .help(L.dashboard)
-
-            // CPU pill
-            statPill(icon: "cpu",
-                     value: "\(sysInfo.cpuPct)%",
-                     color: sysInfo.cpuPct > 80
-                        ? Color(red: 1, green: 0.35, blue: 0.35)
-                        : Color(red: 0, green: 0.83, blue: 0.67))
-
-            // Memory pill
-            statPill(icon: "memorychip",
-                     value: "\(sysInfo.memPct)%",
-                     color: sysInfo.memPct > 80
-                        ? Color(red: 1, green: 0.35, blue: 0.35)
-                        : Color(red: 0.06, green: 0.52, blue: 0.89))
 
             Spacer(minLength: 0)
 
@@ -541,6 +616,7 @@ extension IslandState {
             if !allowed {
                 quota = DeviceQuota()
                 balances = []
+                collapsedQuotaChannels.removeAll()
             }
         }
         if let allowed = payload["usageAllowed"] as? Bool, usageAllowed != allowed {
@@ -557,6 +633,10 @@ extension IslandState {
         }
         if quotaAllowed, let rows = payload["balances"] as? [[String: Any]] {
             balances = rows.compactMap(IslandBalance.init)
+        }
+        if !collapsedQuotaChannels.isEmpty && (payload["quota"] != nil || payload["balances"] != nil) {
+            let kept = collapsedQuotaChannels.intersection(selection.groups.filter(\.collapsible).map(\.id))
+            if kept != collapsedQuotaChannels { collapsedQuotaChannels = kept }
         }
         // The smaller status frames omit usage between background scans.
         if usageAllowed, let data = payload["usage"] as? [String: Any] {
@@ -579,54 +659,23 @@ private func intValue(_ value: Any?) -> Int {
     return 0
 }
 
-// Each plan and its windows stay together. A leading separator collapses at
-// the start of each row. The 480 pt panel leaves room for hover scaling.
-struct CompactQuotaLayout: Layout {
-    static let maxWidth: CGFloat = 428
-    static let gap: CGFloat = 21
-    static let strideY: CGFloat = 22
+// The root keeps the deadline across expansions and quota refreshes.
+final class CompactQuotaScroll {
+    static let maxWidth: CGFloat = 428 // Leave room for padding and hover scaling inside 480 pt.
+    static let endPause: Duration = .seconds(2)
+    private var nextStart: ContinuousClock.Instant?
 
-    struct Row {
-        var items: Range<Int>
-        var width: CGFloat
+    static func distance(for width: CGFloat) -> CGFloat {
+        max(0, width - maxWidth)
     }
 
-    static func rows(_ widths: [CGFloat]) -> [Row] {
-        var rows: [Row] = []
-        for (index, width) in widths.enumerated() {
-            if let last = rows.last, last.width + gap + width <= maxWidth {
-                rows[rows.count - 1] = Row(items: last.items.lowerBound..<(index + 1), width: last.width + gap + width)
-            } else {
-                rows.append(Row(items: index..<(index + 1), width: min(width, maxWidth)))
-            }
-        }
-        return rows
+    func start(after now: ContinuousClock.Instant) -> ContinuousClock.Instant {
+        max(now + .seconds(3), nextStart ?? now)
     }
 
-    func makeCache(subviews: Subviews) -> [CGFloat] {
-        stride(from: 1, to: subviews.count, by: 2).map {
-            min(Self.maxWidth, ceil(subviews[$0].sizeThatFits(.unspecified).width))
-        }
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGFloat]) -> CGSize {
-        let rows = Self.rows(cache)
-        return CGSize(width: rows.map(\.width).max() ?? 0, height: 34 + CGFloat(max(0, rows.count - 1)) * Self.strideY)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGFloat]) {
-        for (line, row) in Self.rows(cache).enumerated() {
-            var x = bounds.midX - row.width / 2
-            let y = bounds.minY + 17 + CGFloat(line) * Self.strideY
-            for i in row.items {
-                let first = i == row.items.lowerBound
-                if !first { x += Self.gap }
-                subviews[i * 2].place(at: CGPoint(x: x - Self.gap / 2, y: y), anchor: .center,
-                                      proposal: ProposedViewSize(width: first ? 0 : 1, height: 12))
-                subviews[i * 2 + 1].place(at: CGPoint(x: x, y: y), anchor: .leading,
-                                         proposal: ProposedViewSize(width: cache[i], height: nil))
-                x += cache[i]
-            }
-        }
+    func begin(at now: ContinuousClock.Instant, distance: CGFloat) -> TimeInterval {
+        let duration = Double(distance) / 28
+        nextStart = now + .seconds(duration) + Self.endPause + .seconds(180)
+        return duration
     }
 }

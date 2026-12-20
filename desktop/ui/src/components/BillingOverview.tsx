@@ -6,11 +6,12 @@ import { useMemo, useState } from 'react'
 import type { Channel } from '../stores/gatewayStore'
 import { useTranslation } from 'react-i18next'
 import type { Filter } from '../lib/billingFilter'
-import type { LocalChannels } from '../lib/localChannels'
+import { accountLabel, type LocalChannels } from '../lib/localChannels'
 import type { RequestLog } from '../lib/usageMetrics'
 import { quotaRows, type QuotaRow } from '../lib/quota'
 import { invoke, isTauri, openExternalUrl } from '../lib/tauri'
-import { pastedCredits } from '../lib/buddyCredits'
+import CreditUsageDetails from './CreditUsageDetails'
+import { pastedCredits, pastedCreditUsage } from '../lib/buddyCredits'
 import { quotaGuide, readOnlyAgents } from '../lib/detectedAgents'
 import { useBillingStore } from '../stores/billingStore'
 import { quotaSourceCopy } from './quotaSourceCopy'
@@ -54,13 +55,14 @@ const creditPages = {
 function CreditBalance({ now }: { now: number }) {
   const { i18n } = useTranslation()
   const source = quotaSourceCopy(i18n.language)
-  const [sample, setSample] = useState<{ left: number; at: number }>()
+  const [sample, setSample] = useState<{ left?: number; used?: number; at: number }>()
   const [paste, setPaste] = useState<'idle' | 'waiting' | 'invalid'>('idle')
   const hint = source.hint
   if (sample && now < sample.at + 900) {
     const time = new Date(sample.at * 1000).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' })
     return <>
-      <strong>{sample.left.toLocaleString(i18n.language, { maximumFractionDigits: 4 })}</strong>
+      {sample.left != null && <strong>{sample.left.toLocaleString(i18n.language, { maximumFractionDigits: 4 })}</strong>}
+      {sample.used != null && <CreditUsageDetails usage={{ kind: 'reported', used: sample.used }} />}
       <small>{source.pasted.replace('{{time}}', time)} · <button type="button" className="quota-link" onClick={() => setSample(undefined)}>{source.clear}</button></small>
     </>
   }
@@ -74,9 +76,11 @@ function CreditBalance({ now }: { now: number }) {
       onKeyDown={e => { if (e.key === 'Escape') setPaste('idle') }}
       onPaste={e => {
         e.preventDefault()
-        const left = pastedCredits(e.clipboardData.getData('text/plain'))
-        if (left == null) return setPaste('invalid')
-        setSample({ left, at: Date.now() / 1000 })
+        const text = e.clipboardData.getData('text/plain')
+        const left = pastedCredits(text)
+        const used = pastedCreditUsage(text)
+        if (left == null && used == null) return setPaste('invalid')
+        setSample({ left, used, at: Date.now() / 1000 })
         setPaste('idle')
       }}/>
     {paste === 'invalid' && <small role="alert">{source.invalid}</small>}
@@ -145,7 +149,8 @@ function QuotaEntry({ row, now }: { row: QuotaRow; now: number }) {
       const expiry = quota?.expired ? expired : row.relay?.expiresAt ? when(row.relay.expiresAt * 1000) : channel?.expiresAt || channel?.countdown
       return <tr key={i}>
         {!i && <th scope="rowgroup" rowSpan={periods.length}>
-          {row.name}{row.detail && <small>{row.detail}</small>}
+          {row.name}{(row.detail || row.accountNumber !== undefined) && <small>{accountLabel(row.detail ?? '', row.accountNumber, locale.startsWith('zh'), row.maskedName)}</small>}
+          {row.windows && <CreditUsageDetails usage={row.creditUsage} />}
           {row.cachedAt && <small>{locale.startsWith('zh') ? '上次读取' : 'Last seen'} {when(row.cachedAt * 1000)}</small>}
           {row.relay && <small>{relayLabel(row.relay, locale.startsWith('zh'))} · {when(row.relay.checked * 1000)}</small>}
         </th>}
@@ -164,6 +169,7 @@ function QuotaEntry({ row, now }: { row: QuotaRow; now: number }) {
                 {!ratio && quota?.limit != null && quota.limit > 0 && <span className="quota-muted"> / {quota.limit.toLocaleString(locale)}</span>}
               </strong>
             </div>}
+          {!row.windows && <CreditUsageDetails usage={row.creditUsage} />}
         </td>
         {!i && <td className="quota-today" rowSpan={periods.length} title={tokens?.toLocaleString(locale)}>
           {tokens == null ? media || '—' : <>

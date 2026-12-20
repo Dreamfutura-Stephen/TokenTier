@@ -1,3 +1,4 @@
+import CreditUsageDetails from '../../components/CreditUsageDetails'
 import { relayScope, unlimitedLabel } from '../../lib/relayPlatforms'
 import { apiDeductions } from '../../lib/billing'
 import type { RequestLog } from '../../lib/usageMetrics'
@@ -5,7 +6,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { quotaSourceCopy } from '../../components/quotaSourceCopy'
 import type { BillingConfig } from '../../lib/billingTypes'
-import type { LocalChannels } from '../../lib/localChannels'
+import { accountLabel, type LocalChannels } from '../../lib/localChannels'
 import { canQueryBalance } from '../../lib/quota'
 import { balancePrefix, periodHistory, readQuotaHistory } from '../../lib/quotaHistory'
 import { isTauri } from '../../lib/tauri'
@@ -91,7 +92,7 @@ export default function QuotaInsights({ allLogs, range, config, snapshot, observ
     const units: Record<string,string> = { percent: '%', balance: t('channelCard.balanceUnit'),
       credits: t('channelCard.creditUnit'), requests: t('channelCard.requestUnit'), tokens: 'Token' }
     return rows.map((row, index) => ({
-      ...row, label: row.minutes ? row.name + ' · ' + cycle(row.minutes, zh) : row.name,
+      ...row, label: accountLabel(row.name, row.accountNumber, zh, row.maskedName) + (row.minutes ? ' · ' + cycle(row.minutes, zh) : ''),
       color: seriesColor(index), unit: units[row.unit] ?? row.unit, period: periodHistory(row.points, range),
     }))
   }, [rows, range, t, zh])
@@ -151,11 +152,13 @@ export default function QuotaInsights({ allLogs, range, config, snapshot, observ
                 <i className="qi-key"/>{row.label}
               </button> : row.label}
                 {!!row.plan && <small>{[row.plan, relayScope(row.relayScope, zh)].filter(Boolean).join(' · ')}</small>}
+                {row.subscription && <CreditUsageDetails usage={row.creditUsage} />}
               </th>
               <td className={previous ? 'qi-old' : ''}>{row.unlimited ? unlimitedLabel(row.relayScope, zh) : row.current != null ? <>
                 <strong>{row.current.toLocaleString(locale, {maximumFractionDigits:8})} {row.unit}</strong>
                 {row.percent != null && <progress aria-label={row.label} max={100} value={row.percent}/>}
               </> : row.status === 'expired' ? (zh ? '已过期' : 'Expired') : (zh ? '暂未获取' : 'Unavailable')}
+                {!row.subscription && <CreditUsageDetails usage={row.creditUsage} />}
                 {row.checked && <small>{previous ? (zh ? '上次读取 ' : 'Last seen ') : row.status === 'manual'
                   ? (zh ? '手动查询 ' : 'Manual ') : (zh ? '更新于 ' : 'Checked ')}{time(row.checked)}</small>}
               </td>

@@ -14,6 +14,27 @@ final class IslandQuotaTests: XCTestCase {
         ]], now: now)
     }
 
+    func testIslandUsesEnglishUntilItReceivesTheAppPreference() {
+        let strings = IslandStrings()
+        XCTAssertEqual(strings.lang, "en")
+        for (requested, expected) in [("zh-tw", "zh"), ("ja", "ja"), ("en", "en"), ("fr", "en")] {
+            strings.apply(lang: requested)
+            XCTAssertEqual(strings.lang, expected)
+        }
+    }
+
+    func testCompactAndExpandedTitlesFollowTheReportedProTier() {
+        let state = IslandState()
+        let stamp = Int(Date().timeIntervalSince1970)
+        for title in ["ChatGPT Pro 100", "ChatGPT Pro 200", "ChatGPT Pro 500", "ChatGPT Pro"] {
+            state.applyData(["quotaAllowed": true, "quota": [
+                "checked": stamp, "plan": title, "windows": [["minutes": 10080, "remaining": 14]]
+            ]])
+            XCTAssertEqual(state.selection.plans.map(\.title), [title])
+            XCTAssertEqual(state.selection.compactPlans.map(\.title), [title])
+        }
+    }
+
     func testCompactIslandGroupsAllReadingsByAccountAndKeepsCachedAndEmptyBalances() {
         let state = IslandState()
         let stamp = Int(Date().timeIntervalSince1970)
@@ -38,6 +59,164 @@ final class IslandQuotaTests: XCTestCase {
         XCTAssertTrue(state.selection.compactPlans.isEmpty)
     }
 
+    func testChannelGroupsKeepEveryPlanAndCollapsedStateAcrossRefreshes() {
+        let state = IslandState()
+        let stamp = Int(Date().timeIntervalSince1970)
+        let rows: [[String:Any]] = [
+            ["id":"codex", "name":"Codex", "mode":"api", "provider":"OpenAI", "target":"channel/7", "channelId":7],
+            ["id":"codex", "name":"Codex", "mode":"subscription", "provider":"OpenAI", "plan":"Team", "channelId":8]
+        ]
+        let data: [String:Any] = ["quotaAllowed":true, "agentPlans":rows,
+            "balances":[["name":"MiniMax","remaining":0.0,"unit":"USD"]],
+            "quota":["checked":stamp, "plan":"ChatGPT Pro", "windows":[quota], "installed":[
+                ["id":"minimax","name":"MiniMax Code","windows":[quota]],
+                ["id":"mmx","name":"MiniMax CLI","windows":[quota]]
+            ]]]
+        state.applyData(data)
+        let groups = state.selection.groups
+        XCTAssertEqual(groups.map(\.id), ["GPT","MiniMax"])
+        XCTAssertEqual(groups[0].plans.map(\.id), ["subscription/codex","channel/7","channel/8"])
+        XCTAssertEqual(groups[0].plans.last?.title, "OpenAI · Team")
+        XCTAssertEqual(groups[1].plans.map(\.id), ["subscription/minimax","subscription/mmx","balance/0"])
+        XCTAssertEqual(groups[1].plans.last?.balance?.remaining, 0)
+        XCTAssertTrue(state.collapsedQuotaChannels.isEmpty)
+        state.collapsedQuotaChannels.insert("GPT")
+        state.applyData(data)
+        XCTAssertEqual(state.collapsedQuotaChannels, ["GPT"])
+        XCTAssertEqual(state.selection.compactPlans.count, 4)
+        state.applyData(["quotaAllowed":false])
+        XCTAssertTrue(state.collapsedQuotaChannels.isEmpty)
+    }
+
+    func testMaskedAccountTitlesPreserveDistinctActivityAndDisambiguateCollisions() {
+        let stamp = Int(now.timeIntervalSince1970)
+        let accounts: [[String:Any]] = ["abc***","xyz***","abc***","private@example.org",""].enumerated().map { i, mask in
+            ["id":"codex", "number":i+1, "maskedName":mask, "current":i == 0, "checked":stamp,
+             "plan":"ChatGPT Pro 200", "windows":[quota]]
+        }
+        let activity = IslandActivity(["localCalls":["codex"], "planActivity":[
+            ["agent":"codex", "source":"subscription/codex/3", "tokens":120, "calls":2, "seconds":60]
+        ]])
+        let device = DeviceQuota(["checked":stamp, "accounts":accounts], now:now)
+        let selection = QuotaSelection(quota:device, apps:OpenAgents(), activity:activity, balances:[])
+        let strings = IslandStrings()
+        let names = selection.compactPlans.map { $0.displayTitle(strings) }
+        XCTAssertEqual(names, ["ChatGPT Pro 200 (abc*** #1)", "ChatGPT Pro 200 (xyz***)",
+                               "ChatGPT Pro 200 (abc*** #3)", "ChatGPT Pro 200 (#4)", "ChatGPT Pro 200 (#5)"])
+        XCTAssertEqual(selection.groups.first?.plans.map { $0.displayTitle(strings) }, names)
+        XCTAssertEqual(selection.plans.flatMap(\.callers).map(\.id), ["codex"])
+        XCTAssertTrue(selection.plans.flatMap(\.callers).allSatisfy { $0.usage == nil })
+        strings.apply(lang:"zh")
+        XCTAssertEqual(selection.plans[1].displayTitle(strings), "ChatGPT Pro 200（xyz***）")
+    }
+
+    func testSingleAccountWithTwoWindowsDropsTheHeaderAndForgetsCollapse() {
+        let state = IslandState()
+        let stamp = Int(Date().timeIntervalSince1970)
+        let windows = [["minutes":300, "remaining":81], ["minutes":10080, "remaining":30]]
+        let current: [String:Any] = ["id":"codex", "number":1, "maskedName":"abc***", "current":true,
+            "multiple":true, "checked":stamp, "plan":"ChatGPT Pro 200", "windows":windows]
+        let cached: [String:Any] = ["id":"codex", "number":2, "current":false, "checked":stamp,
+            "plan":"ChatGPT Pro 100", "windows":[quota]]
+        func refresh(_ accounts: [[String:Any]]) {
+            state.applyData(["quotaAllowed":true, "quota":["checked":stamp, "accounts":accounts]])
+        }
+        refresh([current, cached])
+        XCTAssertEqual(state.selection.groups.first?.collapsible, true)
+        state.collapsedQuotaChannels.insert("GPT")
+        refresh([current, cached])
+        XCTAssertEqual(state.collapsedQuotaChannels, ["GPT"])
+        refresh([current, current])
+        XCTAssertTrue(state.collapsedQuotaChannels.isEmpty)
+        XCTAssertEqual(state.selection.groups.first?.collapsible, false)
+        XCTAssertEqual(state.selection.groups.first?.plans.count, 1)
+        XCTAssertEqual(state.selection.compactPlans.first?.windows.count, 2)
+        XCTAssertEqual(state.selection.compactPlans.first?.maskedName, "abc***")
+        refresh([current, cached])
+        XCTAssertTrue(state.collapsedQuotaChannels.isEmpty)
+    }
+
+    func testUsageAccountNamesMatchTheQuotaCards() {
+        let strings = IslandStrings.shared
+        let title = "ChatGPT Pro 200"
+        XCTAssertEqual(strings.usagePlanTitle(title), title)
+        XCTAssertEqual(strings.usagePlanTitle(title + "（12号）"), strings.accountTitle(title, number: 12))
+        XCTAssertNotEqual(strings.usagePlanTitle(title + "（未归属）"), title)
+    }
+
+    func testNumberedSubscriptionsIsolateQuotasAndCallsAcrossAccountSwitches() {
+        let stamp = Int(now.timeIntervalSince1970)
+        func account(_ number: Int, _ remaining: Int, _ current: Bool, reset: Int = 300) -> [String: Any] {
+            ["id":"codex", "number":number, "multiple":true, "current":current, "plan":"ChatGPT Pro 200",
+             "checked":stamp, "windows":[["minutes":300, "remaining":remaining, "reset":stamp + reset]]]
+        }
+        let first = account(1, 7, false)
+        let expired = account(3, 50, false, reset: -1)
+        let activity = IslandActivity(["localCalls":["codex"], "planActivity":[1, 2].map {
+            ["agent":"codex", "source":"subscription/codex/\($0)", "tokens":10 * $0, "calls":1, "seconds":60] as [String: Any]
+        }])
+        func select(_ accounts: [[String: Any]]) -> QuotaSelection {
+            let device = DeviceQuota(["checked":stamp, "windows":[quota], "plan":"ChatGPT Plus",
+                                      "accounts":accounts], now: now)
+            return QuotaSelection(quota:device, apps:OpenAgents(), activity:activity, balances:[])
+        }
+        let plans = select([first, account(2, 81, true), expired]).compactPlans
+        XCTAssertEqual(plans.map(\.id), ["subscription/codex/2", "subscription/codex/1"])
+        XCTAssertEqual(plans.map(\.accountNumber), [2, 1])
+        XCTAssertEqual(plans.map { $0.windows.map(\.remaining) }, [[81], [7]])
+        XCTAssertEqual(plans.map(\.cached), [false, true])
+        XCTAssertEqual(plans.map { $0.callers.first?.usage?.tokens }, [20, nil])
+        XCTAssertEqual(plans.map { $0.callers.map(\.id) }, [["codex"], []])
+        let inactive = select([first])
+        XCTAssertEqual(inactive.unmatched.map(\.id), ["codex"])
+        XCTAssertEqual(inactive.plans.map(\.id), ["subscription/codex/1"])
+        XCTAssertTrue(select([expired]).plans.isEmpty)
+    }
+
+    func testCurrentLoginSwitchKeepsKnownAccountWithoutWindowsAndRejectsAmbiguousActivity() {
+        let state = IslandState()
+        let stamp = Int(Date().timeIntervalSince1970)
+        let previous: [String: Any] = ["id":"codex", "number":1, "checked":stamp,
+            "plan":"ChatGPT Pro 200", "multiple":true, "windows":[quota]]
+        func update(_ current: Int?) -> QuotaSelection {
+            var a = previous, b = previous
+            a["current"] = current == 1
+            b["current"] = current == 2
+            b["number"] = 2
+            b["windows"] = []
+            state.applyData(["localAllowed":true, "usageAllowed":true, "quotaAllowed":true, "localCalls":["codex"],
+                "quota":["checked":stamp, "windows":[quota], "accounts":[a,b]],
+                "planActivity":[["source":"subscription/codex", "agent":"codex", "tokens":500, "calls":2, "seconds":5]]])
+            return state.selection
+        }
+        XCTAssertEqual(update(1).plans.map(\.id), ["subscription/codex/1"])
+        let switched = update(2)
+        XCTAssertEqual(switched.plans.map(\.id), ["subscription/codex/1", "subscription/codex/2"])
+        XCTAssertTrue(switched.plans[0].callers.isEmpty)
+        XCTAssertNotNil(switched.plans[1].guide)
+        XCTAssertTrue(switched.plans[1].windows.isEmpty)
+        XCTAssertEqual(switched.plans[1].callers.first?.id, "codex")
+        XCTAssertNil(switched.plans[1].callers.first?.usage)
+        XCTAssertEqual(update(nil).unmatched.map(\.id), ["codex"])
+        XCTAssertEqual(update(1).plans.first?.callers.first?.id, "codex")
+    }
+
+    func testAccountNumbersAreScopedToProviderAndNeverOwnApiCalls() {
+        let stamp = Int(now.timeIntervalSince1970)
+        let accounts: [[String: Any]] = [
+            ["id":"codex", "number":1, "current":false, "checked":stamp, "windows":[quota]],
+            ["id":"minimax", "number":1, "current":true, "checked":stamp, "windows":[quota], "plan":"M Plan · Build"]
+        ]
+        let api = ["id":"codex", "mode":"api", "name":"Codex", "provider":"OpenAI", "target":"local/codex/openai"]
+        let device = DeviceQuota(["checked":stamp, "accounts":accounts], plans:[api], now:now)
+        let selection = QuotaSelection(quota:device, apps:OpenAgents(),
+            activity:IslandActivity(["localCalls":["codex","minimax"]]), balances:[])
+        XCTAssertEqual(selection.plans.map(\.id), ["local/codex/openai", "subscription/codex/1", "subscription/minimax/1"])
+        XCTAssertEqual(selection.plans.map { $0.callers.map(\.id) }, [["codex"], [], ["minimax"]])
+        XCTAssertEqual(selection.plans.last?.title, "MiniMax Build")
+        XCTAssertTrue(selection.plans.allSatisfy { $0.accountNumber == nil })
+    }
+
     func testCompactIslandUsesOneSetupHintOnlyWhenNoReadingsExist() {
         var selection = IslandState().selection
         selection.plans = [QuotaPlan(id:"local/codex/openai", title:"OpenAI", apiTarget:"local/codex/openai"),
@@ -47,12 +226,24 @@ final class IslandQuotaTests: XCTestCase {
         XCTAssertEqual(selection.compactPlans.map(\.title), ["Claude"])
     }
 
-    func testCompactLayoutKeepsPlansTogetherAndFitsThePanel() {
-        let rows = CompactQuotaLayout.rows([152, 249, 95, 500, 120])
-        XCTAssertEqual(rows.map(\.items), [0..<2, 2..<3, 3..<4, 4..<5])
-        XCTAssertTrue(rows.allSatisfy { $0.width <= 428 })
-        XCTAssertEqual(CompactQuotaLayout.rows([201, 206]).count, 1)
-        XCTAssertEqual(CompactQuotaLayout.rows([201, 207]).count, 2)
+    func testCompactQuotaScrollOnlyMovesTheOverflow() {
+        XCTAssertEqual(CompactQuotaScroll.distance(for: 152), 0)
+        XCTAssertEqual(CompactQuotaScroll.distance(for: 428), 0)
+        XCTAssertEqual(CompactQuotaScroll.distance(for: 429), 1)
+        XCTAssertEqual(CompactQuotaScroll.distance(for: 710), 282)
+    }
+
+    func testCompactQuotaScrollRestsThreeMinutesEvenAfterReopening() {
+        let playback = CompactQuotaScroll()
+        let now = ContinuousClock.now
+        let start = playback.start(after: now)
+        XCTAssertEqual(start, now + .seconds(3))
+        let duration = playback.begin(at: start, distance: 280)
+        XCTAssertEqual(duration, 10)
+        let finish = start + .seconds(duration) + .seconds(2)
+        XCTAssertEqual(playback.start(after: finish), finish + .seconds(180))
+        XCTAssertEqual(playback.start(after: finish + .seconds(10)), finish + .seconds(180))
+        XCTAssertEqual(playback.start(after: finish + .seconds(200)), finish + .seconds(203))
     }
 
     func testReopeningDefaultsToQuotaAndDoesNotResetAnOpenUsageTab() {
@@ -68,6 +259,62 @@ final class IslandQuotaTests: XCTestCase {
         XCTAssertEqual(state.tab, .usage)
     }
 
+    func testCodexCreditsStayWithFreshAccountAndOutsideWindows() {
+        let checked = now.timeIntervalSince1970
+        let windows = [quota, ["minutes":10080, "remaining":22]]
+        var frame: [String: Any] = ["checked":checked, "windows":windows, "creditUsage":["used":99.0]]
+        func credits() -> [Double] {
+            let selection = QuotaSelection(quota: DeviceQuota(frame, now:now), apps:OpenAgents(), activity:IslandActivity(), balances:[])
+            return selection.plans.compactMap(\.usedCredits)
+        }
+        XCTAssertEqual(credits(), [99])
+        let current: [String: Any] = ["id":"codex", "number":1, "current":true, "checked":checked,
+                                      "windows":windows, "creditUsage":["used":123.5, "resetsAt":checked + 60]]
+        let other = current.merging(["number":2, "current":false]) { _, value in value }
+        let minimax = current.merging(["id":"minimax"]) { _, value in value }
+        frame["accounts"] = [current, other, minimax]
+        XCTAssertEqual(credits(), [123.5])
+        let invalid: [[String: Any]] = [["cached":true], ["checked":checked - 241], ["creditUsage":NSNull()],
+                                         ["creditUsage":["used":1.0, "resetsAt":checked]], ["creditUsage":["used":-5.0]]]
+        for patch in invalid {
+            frame["accounts"] = [current.merging(patch) { _, value in value }, other, minimax]
+            XCTAssertEqual(credits(), [])
+        }
+    }
+
+    func testCreditsWithoutBalancesStayOutOfCompactQuotas() {
+        let state = IslandState()
+        let codex: [String:Any] = ["checked":Date().timeIntervalSince1970, "creditUsage":["used":35.0]]
+        state.applyData(["quotaAllowed":true, "quota":codex, "balances":[["name":"Relay", "unit":"USD", "usedCredits":4.0]]])
+        XCTAssertEqual(state.selection.plans.count, 2)
+        XCTAssertTrue(state.selection.compactPlans.isEmpty)
+        XCTAssertEqual(state.balances.first?.usedCredits, 4)
+        XCTAssertNil(state.balances.first?.remaining)
+        XCTAssertTrue(state.selection.plans.allSatisfy { $0.guide == nil })
+    }
+
+    func testExplicitCreditsAreSeparateFromMoneyAndRequireQuotaConsent() {
+        let state = IslandState()
+        var row: [String: Any] = ["name":"Relay", "unit":"USD", "remaining":0.25, "limit":1.0, "usedCredits":123.0]
+        state.applyData(["balances":[row]])
+        XCTAssertTrue(state.balances.isEmpty)
+        state.applyData(["quotaAllowed":true, "balances":[row]])
+        XCTAssertEqual(state.selection.plans.first?.balance?.usedCredits, 123)
+        XCTAssertEqual(state.balances.first?.remaining, 0.25)
+        XCTAssertEqual(state.balances.first?.unit, "USD")
+        state.applyData(["quotaAllowed":false])
+        XCTAssertTrue(state.selection.plans.isEmpty)
+        row["usedCredits"] = 0.0
+        XCTAssertEqual(IslandBalance(row)?.usedCredits, 0)
+        for invalid in [-1.0, Double.nan, Double.infinity] {
+            row["usedCredits"] = invalid
+            XCTAssertNil(IslandBalance(row)?.usedCredits)
+        }
+        row["usedCredits"] = nil
+        row["unit"] = "credits"
+        XCTAssertNil(IslandBalance(row)?.usedCredits)
+    }
+
     func testNoConsentIgnoresCachedDataAndRevokeClearsIt() {
         let state = IslandState()
         let now = Int(Date().timeIntervalSince1970)
@@ -78,7 +325,7 @@ final class IslandQuotaTests: XCTestCase {
             "usage": ["checked": now, "buckets": [[now, 500, 2]]]
         ]
         state.applyData(frame)
-        XCTAssertTrue(state.selection.plans.isEmpty && state.selection.recent.isEmpty)
+        XCTAssertTrue(state.selection.plans.isEmpty)
         XCTAssertTrue(state.balances.isEmpty)
         XCTAssertEqual(state.usage.checked, 0)
         frame["localAllowed"] = true
@@ -86,14 +333,13 @@ final class IslandQuotaTests: XCTestCase {
         frame["usageAllowed"] = true
         state.applyData(frame)
         XCTAssertEqual(state.selection.plans.first?.callers.map(\.name), ["Codex"])
-        XCTAssertEqual(state.selection.recent, ["Cursor"])
         XCTAssertEqual(state.balances.count, 1)
         XCTAssertEqual(state.usage.checked, now)
         state.apps = OpenAgents(foreground: "codex", running: ["codex"])
         frame["localAllowed"] = false
         state.applyData(frame)
         XCTAssertEqual(state.apps, OpenAgents())
-        XCTAssertTrue(state.activity.local.isEmpty && state.selection.recent.isEmpty)
+        XCTAssertTrue(state.activity.local.isEmpty)
         XCTAssertFalse(state.selection.plans.isEmpty)
         state.applyData(["quotaAllowed": false, "usageAllowed": false])
         XCTAssertTrue(state.balances.isEmpty && state.selection.plans.isEmpty)
@@ -186,9 +432,7 @@ final class IslandQuotaTests: XCTestCase {
         XCTAssertEqual(state.selection.guides.map(\.id), ["minimax", "claude"])
         XCTAssertTrue(state.selection.plans.allSatisfy { $0.callers.isEmpty })
         XCTAssertTrue(state.selection.unmatched.isEmpty)
-        XCTAssertEqual(state.selection.recent, ["MiniMax CLI", "Codex"])
         state.applyData(["localAllowed":true, "quotaAllowed":true, "activeAgentIds": []])
-        XCTAssertTrue(state.selection.recent.isEmpty)
         XCTAssertEqual(state.selection.plans.first?.id, "subscription/codex")
     }
 
@@ -204,11 +448,9 @@ final class IslandQuotaTests: XCTestCase {
         XCTAssertEqual(state.selection.plans.map(\.title), ["ChatGPT Pro","Demo · Team"])
         XCTAssertEqual(state.selection.plans.map { $0.callers.map(\.name) }, [["Codex"], []])
         XCTAssertTrue(state.selection.unmatched.isEmpty)
-        XCTAssertEqual(state.selection.recent, ["MiniMax Code"])
         state.applyData(["localAllowed":true, "quotaAllowed":true, "localCalls":[], "recentLocalIds":["cursor","cursor"]])
         XCTAssertTrue(state.selection.plans.allSatisfy { $0.callers.isEmpty })
         XCTAssertTrue(state.selection.unmatched.isEmpty)
-        XCTAssertEqual(state.selection.recent, ["Cursor"])
     }
 
     func testExpiryAndMissingReadingsStayScopedToEachApp() {
@@ -372,13 +614,16 @@ final class IslandQuotaTests: XCTestCase {
         func source(_ channel: Int, _ id: String) -> [String: Any] {
             ["id":id, "name":id, "mode":"subscription", "provider":"Shared", "plan":"Pro", "channelId":channel]
         }
+        state.applyData(["quotaAllowed":true, "quota":["checked":Date().timeIntervalSince1970, "installed":[]],
+            "agentPlans":[source(8, "cursor"), source(8, "claude")]])
+        XCTAssertEqual(state.selection.groups.first?.collapsible, false)
         state.applyData(["localAllowed":true, "quotaAllowed":true, "quota":["checked":Date().timeIntervalSince1970, "installed":[]],
             "agentPlans":[source(8, "cursor"), source(8, "claude"), source(9, "cursor")],
             "localCalls":["cursor"], "recentLocalIds":["cursor","claude"]])
         XCTAssertEqual(state.selection.plans.map(\.title), ["Shared · Pro", "Shared · Pro"])
+        XCTAssertEqual(state.selection.groups.first?.collapsible, true)
         XCTAssertTrue(state.selection.plans.allSatisfy { $0.callers.isEmpty })
         XCTAssertEqual(state.selection.unmatched.map(\.name), ["Cursor"])
-        XCTAssertEqual(state.selection.recent, ["Claude"])
     }
 
     func testLocalTaskBelongsToThePlanOnceAcrossMultipleWindows() {

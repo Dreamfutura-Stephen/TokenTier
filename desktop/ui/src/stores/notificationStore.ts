@@ -1,12 +1,18 @@
 import { create } from 'zustand'
-import { sendSystemNotification } from '../lib/tauri'
+import { invoke, isTauri, sendSystemNotification } from '../lib/tauri.ts'
 
 export const NOTIF_KEY = 'tokennet_notifications'
 const NOTIF_ITEMS_KEY = 'tokennet_notification_items'
 
-export type NotificationEventType = 'quotaWarning' | 'quotaRefresh' | 'taskDone' | 'taskFail' | 'system'
+export type NotificationEventType = 'quotaWarning' | 'quotaRefresh' | 'taskDone' | 'taskFail' | 'planExpiry' | 'system'
+
+export type NotificationFailure = 'system' | 'island' | 'voice' | 'storage'
 
 export type NotificationConfig = {
+  islandEnabled: boolean
+  planExpiry: boolean
+  expiryDays: number
+  expiryTime: string
   popupEnabled: boolean
   voiceEnabled: boolean
   quotaWarning: boolean
@@ -29,39 +35,46 @@ type NotificationState = {
   config: NotificationConfig
   items: NotificationItem[]
   toasts: NotificationItem[]
-  setConfig: (config: NotificationConfig) => void
-  emit: (input: Omit<NotificationItem, 'id' | 'createdAt' | 'read'>) => void
+  setConfig: (config: NotificationConfig) => boolean
+  emit: (input: Omit<NotificationItem, 'id' | 'createdAt' | 'read'>, preview?: NotificationConfig) => Promise<NotificationFailure[]>
   removeToast: (id: string) => void
   markRead: (id: string) => void
   markAllRead: () => void
   clear: () => void
 }
 
+const defaults: NotificationConfig = {
+  popupEnabled: true,
+  islandEnabled: true,
+  voiceEnabled: false,
+  planExpiry: true,
+  expiryDays: 3,
+  expiryTime: '09:00',
+  quotaWarning: true,
+  quotaRefresh: true,
+  taskDone: true,
+  taskFail: true,
+  quotaThreshold: 20,
+}
+
+const validDays = (days: number) => Number.isInteger(days) && days >= 1 && days <= 30
+const validTime = (time: string) => typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+
 export function loadNotificationConfig(): NotificationConfig {
+  const config = { ...defaults }
   try {
     const raw = localStorage.getItem(NOTIF_KEY)
-    if (raw) {
-      const cfg = JSON.parse(raw) as Partial<NotificationConfig>
-      return {
-        popupEnabled: cfg.popupEnabled ?? true,
-        voiceEnabled: cfg.voiceEnabled ?? false,
-        quotaWarning: cfg.quotaWarning ?? true,
-        quotaRefresh: cfg.quotaRefresh ?? true,
-        taskDone: cfg.taskDone ?? true,
-        taskFail: cfg.taskFail ?? true,
-        quotaThreshold: cfg.quotaThreshold ?? 20,
-      }
+    if (!raw) return config
+    const saved = JSON.parse(raw)
+    for (const key of ['popupEnabled', 'voiceEnabled', 'islandEnabled', 'planExpiry', 'quotaWarning', 'quotaRefresh', 'taskDone', 'taskFail'] as const) {
+      if (typeof saved[key] === 'boolean') config[key] = saved[key]
     }
-  } catch { /* ignore */ }
-  return {
-    popupEnabled: true,
-    voiceEnabled: false,
-    quotaWarning: true,
-    quotaRefresh: true,
-    taskDone: true,
-    taskFail: true,
-    quotaThreshold: 20,
-  }
+    const { expiryDays, expiryTime, quotaThreshold } = saved
+    if (validDays(expiryDays)) config.expiryDays = expiryDays
+    if (validTime(expiryTime)) config.expiryTime = expiryTime
+    if (Number.isInteger(quotaThreshold) && quotaThreshold >= 5 && quotaThreshold <= 50) config.quotaThreshold = quotaThreshold
+  } catch { /* Invalid or unavailable storage leaves the defaults intact. */ }
+  return config
 }
 
 function loadNotificationItems(): NotificationItem[] {
@@ -75,7 +88,10 @@ function loadNotificationItems(): NotificationItem[] {
 }
 
 function persistItems(items: NotificationItem[]) {
-  localStorage.setItem(NOTIF_ITEMS_KEY, JSON.stringify(items.slice(0, 20)))
+  try {
+    localStorage.setItem(NOTIF_ITEMS_KEY, JSON.stringify(items.slice(0, 20)))
+    return true
+  } catch { return false }
 }
 
 function eventEnabled(config: NotificationConfig, type: NotificationEventType) {
@@ -84,11 +100,12 @@ function eventEnabled(config: NotificationConfig, type: NotificationEventType) {
 }
 
 function speak(body: string) {
-  if (!('speechSynthesis' in window)) return
+  if (!('speechSynthesis' in window)) return false
   window.speechSynthesis.cancel()
   const utterance = new SpeechSynthesisUtterance(body)
   utterance.rate = 0.96
   window.speechSynthesis.speak(utterance)
+  return true
 }
 
 export const useNotificationStore = create<NotificationState>()((set, get) => ({
@@ -97,13 +114,18 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
   toasts: [],
 
   setConfig: (config) => {
-    localStorage.setItem(NOTIF_KEY, JSON.stringify(config))
+    if (!validTime(config.expiryTime) || !validDays(config.expiryDays)) return false
+    try {
+      localStorage.setItem(NOTIF_KEY, JSON.stringify(config))
+    } catch { return false }
     set({ config })
+    return true
   },
 
-  emit: (input) => {
-    const { config } = get()
-    if (!eventEnabled(config, input.type)) return
+  emit: async (input, preview) => {
+    const config = preview ?? get().config
+    if (!eventEnabled(config, input.type)) return []
+    const failed: NotificationFailure[] = []
 
     const item: NotificationItem = {
       ...input,
@@ -112,14 +134,27 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
       read: false,
     }
     const items = [item, ...get().items].slice(0, 20)
-    persistItems(items)
+    if (!persistItems(items)) failed.push('storage')
     set((state) => ({
       items,
       toasts: config.popupEnabled ? [item, ...state.toasts].slice(0, 3) : state.toasts,
     }))
 
-    if (config.voiceEnabled) speak(`${item.title}。${item.body}`)
-    if (config.popupEnabled) void sendSystemNotification(item.title, item.body)
+    // One unavailable channel must not prevent delivery to another.
+    const { title, body } = item
+    const attempts: Promise<void>[] = []
+    async function deliver(channel: NotificationFailure, send: () => Promise<boolean> | boolean) {
+      try {
+        if (await send()) return
+      } catch { /* Return the channel name without exposing native error details. */ }
+      failed.push(channel)
+    }
+    if (config.islandEnabled) attempts.push(deliver('island', () =>
+      isTauri && invoke<boolean>('publish_island_notification', { title, body })))
+    if (config.popupEnabled) attempts.push(deliver('system', () => sendSystemNotification(title, body)))
+    if (config.voiceEnabled) attempts.push(deliver('voice', () => speak(`${title}。${body}`)))
+    await Promise.all(attempts)
+    return failed
   },
 
   removeToast: (id) => set((state) => ({ toasts: state.toasts.filter((item) => item.id !== id) })),

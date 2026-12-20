@@ -151,6 +151,9 @@ test('monthly lists distinguish regional plans, individual tiers and unknown rat
   for (const [name, price] of [['ChatGPT Pro Lite',100], ['ChatGPT Pro Max',500], ['Claude Pro',20], ['Claude Max 20x',200]]) {
     assert.equal(monthlyRate(name, '').monthly, price)
   }
+  for (const price of [100, 200, 500]) {
+    assert.equal(monthlyRate('ChatGPT Pro ' + price, 'codex').monthly, price)
+  }
   assert.equal(monthlyRate('Pro', 'other'), undefined)
   assert.equal(monthlyRate('M Plan · Go', 'minimax'), undefined)
   assert.equal(monthlyRate('M Plan · Go', 'minimax', 'en').monthly, 22)

@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isMacPlatform, useAppStore, ACCENT_PRESETS, type SettingsSection } from '../../stores/appStore'
 import AppUpdateButton from '../../components/AppUpdateButton'
 import { updateBusy, useAppUpdate } from '../../stores/appUpdateStore'
-import { isTauri, isWindowsPlatform } from '../../lib/tauri'
-import { loadNotificationConfig, useNotificationStore, type NotificationConfig } from '../../stores/notificationStore'
+import { isTauri, isWindowsPlatform, notificationPermission } from '../../lib/tauri'
+import { useNotificationStore, type NotificationConfig, type NotificationFailure } from '../../stores/notificationStore'
+import './notifications.css'
 import Sources from '../Sources'
 import ShortcutsPanel from './ShortcutsPanel'
 import { useAgentDetection, quotaGuide, quotaPath } from '../../lib/detectedAgents'
@@ -47,9 +48,9 @@ function Toggle({ defaultOn = false, checked, onChange, ariaLabel }: { defaultOn
   )
 }
 
-function Row({ label, desc, children }: { label: string; desc?: string; children: React.ReactNode }) {
+function Row({ label, desc, children, divider = true }: { label: string; desc?: string; children: React.ReactNode; divider?: boolean }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: '1px solid var(--color-border)', gap: 16 }}>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 0', borderBottom: divider ? '1px solid var(--color-border)' : undefined, gap: 16 }}>
       <div>
         <div style={{ fontSize: 13, color: 'var(--color-text)' }}>{label}</div>
         {desc && <div style={{ fontSize: 11, color: 'var(--color-text-dim)', marginTop: 3 }}>{desc}</div>}
@@ -136,171 +137,143 @@ function WindowsTraySettings() {
   )
 }
 
-type NotifMode = 'popup' | 'voice' | 'both' | 'none'
+type NotificationPermission = Awaited<ReturnType<typeof notificationPermission>>
 
 function NotificationsPanel() {
   const { t } = useTranslation()
-  const setNotificationConfig = useNotificationStore((state) => state.setConfig)
-  const emitNotification = useNotificationStore((state) => state.emit)
-  const [initialConfig] = useState(() => loadNotificationConfig())
-  const [popupEnabled, setPopupEnabled] = useState(initialConfig.popupEnabled)
-  const [voiceEnabled, setVoiceEnabled] = useState(initialConfig.voiceEnabled)
-  const [quotaWarning, setQuotaWarning] = useState(initialConfig.quotaWarning)
-  const [quotaRefresh, setQuotaRefresh] = useState(initialConfig.quotaRefresh)
-  const [taskDone, setTaskDone] = useState(initialConfig.taskDone)
-  const [taskFail, setTaskFail] = useState(initialConfig.taskFail)
-  const [quotaThreshold, setQuotaThreshold] = useState(initialConfig.quotaThreshold)
-  const [saved, setSaved] = useState(false)
+  const setConfig = useNotificationStore(state => state.setConfig)
+  const emit = useNotificationStore(state => state.emit)
+  const [config, setDraft] = useState(() => useNotificationStore.getState().config)
+  const [permission, setPermission] = useState<NotificationPermission>()
+  const [pending, setPending] = useState<'permission' | 'test'>()
+  const [feedback, setFeedback] = useState<'saved' | 'saveFailed' | 'sent' | 'failed'>()
+  const [failures, setFailures] = useState<NotificationFailure[]>([])
+  const windows = isWindowsPlatform()
+  const visible = useAppStore(s => s.islandVisible && (!windows || s.trayVisible))
+  const islandLabel = t(windows ? 'settings.trayNotify' : 'settings.islandNotify')
 
-  const handleSave = () => {
-    const nextConfig: NotificationConfig = { popupEnabled, voiceEnabled, quotaWarning, quotaRefresh, taskDone, taskFail, quotaThreshold }
-    setNotificationConfig(nextConfig)
-    setSaved(true)
-    emitNotification({
-      type: 'system',
-      title: t('settings.notificationSavedTitle'),
-      body: t('settings.notificationSavedBody'),
-    })
-    setTimeout(() => setSaved(false), 2000)
+  useEffect(() => {
+    let active = true
+    const refresh = () => {
+      void notificationPermission().then(value => {
+        if (active) setPermission(value)
+      })
+    }
+    refresh()
+    window.addEventListener('focus', refresh)
+    return () => { active = false; window.removeEventListener('focus', refresh) }
+  }, [])
+
+  function update(patch: Partial<NotificationConfig>) {
+    setDraft(prev => ({
+      ...prev, ...patch,
+      // Clearing a required field and then disabling the event hides that field.
+      // Keep the last valid saved time so other changes can still be saved.
+      expiryTime: patch.planExpiry === false && !prev.expiryTime
+        ? useNotificationStore.getState().config.expiryTime : patch.expiryTime ?? prev.expiryTime,
+    }))
+    setFeedback(undefined)
   }
 
-  const handleTestNotification = () => {
-    const nextConfig: NotificationConfig = { popupEnabled, voiceEnabled, quotaWarning, quotaRefresh, taskDone, taskFail, quotaThreshold }
-    setNotificationConfig(nextConfig)
-    emitNotification({
-      type: 'system',
-      title: t('settings.testNotificationTitle'),
-      body: t('settings.testNotificationBody', { threshold: quotaThreshold }),
-    })
+  async function authorize() {
+    setPending('permission')
+    setFeedback(undefined)
+    try { setPermission(await notificationPermission(true)) }
+    catch { setPermission('unavailable') }
+    finally { setPending(undefined) }
   }
 
-  const activeMode: NotifMode = popupEnabled && voiceEnabled ? 'both' : popupEnabled ? 'popup' : voiceEnabled ? 'voice' : 'none'
+  async function test() {
+    setPending('test')
+    setFeedback(undefined)
+    try {
+      const failed = await emit({
+        type: 'system',
+        title: t('settings.testNotificationTitle'),
+        body: t('settings.testNotificationBody'),
+      }, config)
+      setFailures(failed)
+      setFeedback(failed.length ? 'failed' : 'sent')
+      if (config.popupEnabled) setPermission(await notificationPermission())
+    } finally { setPending(undefined) }
+  }
 
-  return (
-    <div>
-      <h2 style={{ fontFamily: 'var(--font-headline)', fontSize: 20, fontWeight: 700, color: 'var(--color-text)', marginBottom: 24 }}>{t('settings.notifications')}</h2>
-
-      {/* 通知方式 */}
-      <div style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 12, overflow: 'hidden', marginBottom: 20 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px 20px', borderBottom: '1px solid var(--color-border)' }}>
-          <span className="material-symbols-outlined" style={{ fontSize: 20, color: 'var(--color-primary)' }}>notifications_active</span>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontFamily: 'var(--font-headline)', fontSize: 13, fontWeight: 700, color: 'var(--color-text)' }}>{t('settings.notificationMethods')}</div>
-            <div style={{ fontSize: 11, color: 'var(--color-text-dim)', marginTop: 2 }}>{t('settings.notificationMethodsDesc')}</div>
-          </div>
-          {activeMode !== 'none' && (
-            <span style={{ padding: '3px 8px', borderRadius: 4, background: 'color-mix(in srgb, var(--color-primary) 12%, transparent)', color: 'var(--color-primary)', fontSize: 10, fontFamily: 'var(--font-headline)', fontWeight: 700 }}>
-              {activeMode === 'both' ? t('settings.notifyBoth') : activeMode === 'popup' ? t('settings.notifyPopup') : t('settings.notifyVoice')}
-            </span>
-          )}
+  const methods = {
+    system: t('settings.systemNotify'), island: islandLabel,
+    voice: t('settings.voiceNotify'), storage: t('windowChrome.notifCenter'),
+  }
+  const labels = {
+    popupEnabled: t('settings.popupNotify'), islandEnabled: islandLabel, voiceEnabled: methods.voice,
+    planExpiry: t('settings.expiryReminder'), quotaWarning: t('settings.quotaWarning'),
+    quotaRefresh: t('settings.quotaRefresh'), taskDone: t('settings.taskDone'), taskFail: t('settings.taskFail'),
+  }
+  function toggle(key: keyof typeof labels, desc?: string) {
+    const withControls = (key === 'planExpiry' || key === 'quotaWarning' || key === 'popupEnabled') && config[key]
+    return <Row key={key} label={labels[key]} desc={desc} divider={!withControls && key !== 'taskFail'}>
+      <Toggle ariaLabel={labels[key]} checked={config[key]} onChange={value => update({ [key]: value })} />
+    </Row>
+  }
+  return <form className="notification-settings" onSubmit={e => {
+    e.preventDefault()
+    setFeedback(setConfig(config) ? 'saved' : 'saveFailed')
+  }}>
+    <header>
+      <h2>{t('settings.notifications')}</h2>
+      <span role={feedback === 'saveFailed' ? 'alert' : 'status'}>
+        {feedback === 'saved' && t('settings.saved')}
+        {feedback === 'saveFailed' && t('settings.notifySaveFailed')}
+      </span>
+      <button className="notification-action" type="submit" disabled={!!pending}>{t('settings.saveConfig')}</button>
+    </header>
+    <div className="notification-columns">
+      <section>
+        <h3>{t('settings.notificationMethods')}</h3>
+        {toggle('popupEnabled', t('settings.popupNotifyDesc'))}
+        {config.popupEnabled && <div className="notification-permission">
+          <span role="status">{t('settings.permissionStatus.' + (permission ?? 'checking'))}</span>
+          {permission === 'default' &&
+            <button className="notification-action" type="button" disabled={!!pending} onClick={authorize}>
+              {t('settings.allowNotifications')}
+            </button>}
+        </div>}
+        {toggle('islandEnabled', t(config.islandEnabled && !visible ? 'settings.notifyHidden' :
+          windows ? 'settings.trayNotifyDesc' : 'settings.islandNotifyDesc'))}
+        {toggle('voiceEnabled', t('settings.voiceNotifyDesc'))}
+        <div className="notification-test">
+          <button className="notification-action" type="button" onClick={test} disabled={!!pending}>
+            {t('settings.sendTestNotification')}
+          </button>
+          <span role={feedback === 'failed' ? 'alert' : 'status'}>
+            {feedback === 'sent' && t('settings.notifyTestSent')}
+            {feedback === 'failed' && t('settings.notifyTestFailed', { methods: failures.map(key => methods[key]).join(' · ') })}
+          </span>
         </div>
-        <div style={{ padding: '8px 20px 16px' }}>
-          {/* 弹窗提醒 */}
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, padding: '14px 0', borderBottom: '1px solid var(--color-border)' }}>
-            <div style={{ width: 40, height: 40, borderRadius: 10, background: 'var(--color-surface-top)', border: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-              <span className="material-symbols-outlined" style={{ fontSize: 20, color: popupEnabled ? 'var(--color-primary)' : 'var(--color-text-dim)' }}>notifications</span>
-            </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--color-text)', marginBottom: 3 }}>{t('settings.popupNotify')}</div>
-              <div style={{ fontSize: 11, color: 'var(--color-text-dim)', lineHeight: 1.5 }}>{t('settings.popupNotifyDesc')}</div>
-            </div>
-            <div onClick={() => setPopupEnabled(v => !v)} style={{ width: 40, height: 22, borderRadius: 99, background: popupEnabled ? 'var(--color-primary)' : 'var(--color-surface-top)', cursor: 'pointer', position: 'relative', transition: 'background 0.2s', flexShrink: 0, marginTop: 9 }}>
-              <div style={{ position: 'absolute', top: 3, left: popupEnabled ? 20 : 3, width: 16, height: 16, borderRadius: '50%', background: popupEnabled ? 'var(--color-on-primary)' : 'var(--color-text-dim)', transition: 'left 0.2s' }} />
-            </div>
-          </div>
-          {/* 语音提醒 */}
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, padding: '14px 0' }}>
-            <div style={{ width: 40, height: 40, borderRadius: 10, background: 'var(--color-surface-top)', border: '1px solid var(--color-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-              <span className="material-symbols-outlined" style={{ fontSize: 20, color: voiceEnabled ? 'var(--color-primary)' : 'var(--color-text-dim)' }}>volume_up</span>
-            </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--color-text)', marginBottom: 3 }}>{t('settings.voiceNotify')}</div>
-              <div style={{ fontSize: 11, color: 'var(--color-text-dim)', lineHeight: 1.5 }}>{t('settings.voiceNotifyDesc')}</div>
-            </div>
-            <div onClick={() => setVoiceEnabled(v => !v)} style={{ width: 40, height: 22, borderRadius: 99, background: voiceEnabled ? 'var(--color-primary)' : 'var(--color-surface-top)', cursor: 'pointer', position: 'relative', transition: 'background 0.2s', flexShrink: 0, marginTop: 9 }}>
-              <div style={{ position: 'absolute', top: 3, left: voiceEnabled ? 20 : 3, width: 16, height: 16, borderRadius: '50%', background: voiceEnabled ? 'var(--color-on-primary)' : 'var(--color-text-dim)', transition: 'left 0.2s' }} />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 通知事件 */}
-      <div style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 12, overflow: 'hidden', marginBottom: 20 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px 20px', borderBottom: '1px solid var(--color-border)' }}>
-          <span className="material-symbols-outlined" style={{ fontSize: 20, color: 'var(--color-primary)' }}>event_note</span>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontFamily: 'var(--font-headline)', fontSize: 13, fontWeight: 700, color: 'var(--color-text)' }}>{t('settings.notificationEvents')}</div>
-            <div style={{ fontSize: 11, color: 'var(--color-text-dim)', marginTop: 2 }}>{t('settings.notificationEventsDesc')}</div>
-          </div>
-        </div>
-        <div style={{ padding: '4px 20px 8px' }}>
-          {[
-            { key: 'quotaWarning', label: t('settings.quotaWarning'), desc: t('settings.quotaWarningDesc', { threshold: quotaThreshold }), value: quotaWarning, set: setQuotaWarning },
-            { key: 'quotaRefresh', label: t('settings.quotaRefresh'), desc: t('settings.quotaRefreshDesc'), value: quotaRefresh, set: setQuotaRefresh },
-            { key: 'taskDone',    label: t('settings.taskDone'), desc: t('settings.taskDoneDesc'), value: taskDone,    set: setTaskDone },
-            { key: 'taskFail',    label: t('settings.taskFail'), desc: t('settings.taskFailDesc'), value: taskFail,  set: setTaskFail },
-          ].map((item, i, arr) => (
-            <div key={item.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '13px 0', borderBottom: i < arr.length - 1 ? '1px solid var(--color-border)' : 'none', gap: 16 }}>
-              <div>
-                <div style={{ fontSize: 13, color: 'var(--color-text)', marginBottom: 2 }}>{item.label}</div>
-                <div style={{ fontSize: 11, color: 'var(--color-text-dim)' }}>{item.desc}</div>
-              </div>
-              <div onClick={() => item.set(v => !v)} style={{ width: 40, height: 22, borderRadius: 99, background: item.value ? 'var(--color-primary)' : 'var(--color-surface-top)', cursor: 'pointer', position: 'relative', transition: 'background 0.2s', flexShrink: 0 }}>
-                <div style={{ position: 'absolute', top: 3, left: item.value ? 20 : 3, width: 16, height: 16, borderRadius: '50%', background: item.value ? 'var(--color-on-primary)' : 'var(--color-text-dim)', transition: 'left 0.2s' }} />
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* 额度预警阈值 */}
-      <div style={{ background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 12, overflow: 'hidden', marginBottom: 20 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px 20px', borderBottom: '1px solid var(--color-border)' }}>
-          <span className="material-symbols-outlined" style={{ fontSize: 20, color: 'var(--color-primary)' }}>warning</span>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontFamily: 'var(--font-headline)', fontSize: 13, fontWeight: 700, color: 'var(--color-text)' }}>{t('settings.quotaThreshold')}</div>
-            <div style={{ fontSize: 11, color: 'var(--color-text-dim)', marginTop: 2 }}>{t('settings.quotaThresholdDesc')}</div>
-          </div>
-          <span style={{ padding: '3px 8px', borderRadius: 4, background: 'color-mix(in srgb, var(--color-primary) 12%, transparent)', color: 'var(--color-primary)', fontSize: 11, fontFamily: 'var(--font-headline)', fontWeight: 700 }}>{quotaThreshold}%</span>
-        </div>
-        <div style={{ padding: '20px 20px 16px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-            <span style={{ fontSize: 11, color: 'var(--color-text-dim)', flexShrink: 0 }}>5%</span>
-            <input
-              type="range" min={5} max={50} step={5}
-              value={quotaThreshold}
-              onChange={e => setQuotaThreshold(Number(e.target.value))}
-              style={{ flex: 1, accentColor: 'var(--color-primary)', cursor: 'pointer' }}
-            />
-            <span style={{ fontSize: 11, color: 'var(--color-text-dim)', flexShrink: 0 }}>50%</span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6 }}>
-            {[5,10,15,20,25,30,35,40,45,50].map(v => (
-              <span key={v} onClick={() => setQuotaThreshold(v)} style={{ fontSize: 9, color: quotaThreshold === v ? 'var(--color-primary)' : 'var(--color-text-dim)', cursor: 'pointer', fontFamily: 'var(--font-headline)' }}>{v}%</span>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* 保存按钮 */}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
-        <button
-          onClick={handleTestNotification}
-          style={{ padding: '10px 18px', borderRadius: 8, border: '1px solid var(--color-border)', background: 'var(--color-surface)', color: 'var(--color-text)', cursor: 'pointer', fontFamily: 'var(--font-headline)', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}
-        >
-          <span className="material-symbols-outlined" style={{ fontSize: 16 }}>notifications_active</span>
-          {t('settings.sendTestNotification')}
-        </button>
-        <button
-          onClick={handleSave}
-          style={{ padding: '10px 24px', borderRadius: 8, border: 'none', background: saved ? 'color-mix(in srgb, var(--color-primary) 15%, transparent)' : 'var(--color-primary)', color: saved ? 'var(--color-primary)' : 'var(--color-on-primary)', cursor: 'pointer', fontFamily: 'var(--font-headline)', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, transition: 'all 0.2s' }}
-        >
-          <span className="material-symbols-outlined" style={{ fontSize: 16 }}>{saved ? 'check' : 'save'}</span>
-          {saved ? t('settings.saved') : t('settings.saveConfig')}
-        </button>
-      </div>
+      </section>
+      <section>
+        <h3>{t('settings.notificationEvents')}</h3>
+        {toggle('planExpiry', t('settings.expiryReminderDesc'))}
+        {config.planExpiry && <div className="notification-timing">
+          <label>{t('settings.expiryDays')}
+            <select value={config.expiryDays} onChange={e => update({ expiryDays: Number(e.target.value) })}>
+              {Array.from({ length: 30 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
+            </select>
+          </label>
+          <label>{t('settings.expiryTime')}
+            <input type="time" required value={config.expiryTime} onChange={e => update({ expiryTime: e.target.value })} />
+          </label>
+        </div>}
+        {toggle('quotaWarning', t('settings.quotaWarningDesc', { threshold: config.quotaThreshold }))}
+        {config.quotaWarning && <label className="notification-threshold">
+          <input type="range" min={5} max={50} step={5} aria-label={t('settings.quotaThreshold')}
+            value={config.quotaThreshold} onChange={e => update({ quotaThreshold: Number(e.target.value) })} />
+          <strong>{config.quotaThreshold}%</strong>
+        </label>}
+        {toggle('quotaRefresh', t('settings.quotaRefreshDesc'))}
+        {toggle('taskDone', t('settings.taskDoneDesc'))}
+        {toggle('taskFail', t('settings.taskFailDesc'))}
+      </section>
     </div>
-  )
+  </form>
 }
 
 function AgentConfigPanel() {

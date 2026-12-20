@@ -1,0 +1,22 @@
+.notification-settings { max-width: 1120px; font-size: 13px; }
+.notification-settings h2 { font: 700 20px var(--font-headline); margin-right: auto; }
+.notification-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 370px), 1fr)); gap: 18px; align-items: start; }
+.notification-columns section { border-radius: 12px; border: 1px solid var(--color-border); background: var(--color-surface); padding: 0 20px; }
+.notification-columns h3 { font: 650 14px var(--font-headline); padding-block: 17px; border-bottom: 1px solid var(--color-border); }
+.notification-permission, .notification-timing, .notification-threshold { display: flex; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--color-border); font-size: 12px; }
+.notification-permission { justify-content: space-between; }
+.notification-permission .notification-action { flex-shrink: 0; padding: 6px 10px; }
+.notification-timing { flex-wrap: wrap; color: var(--color-text-dim); }
+.notification-timing label { display: grid; flex: 1; gap: 6px; }
+.notification-timing input, .notification-timing select { min-height: 34px; background: var(--color-bg); color: var(--color-text); border: 1px solid var(--color-border); border-radius: 7px; padding: 4px 10px; font-size: 13px; }
+.notification-threshold input { accent-color: var(--color-primary); flex: 1; cursor: pointer; }
+.notification-threshold strong { min-width: 40px; text-align: center; color: var(--color-primary); }
+.notification-settings header, .notification-test { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; }
+.notification-settings header { margin-bottom: 18px; }
+.notification-test { padding-block: 14px; }
+.notification-test span { flex: 1 1 160px; }
+.notification-settings [role=alert] { color: color-mix(in srgb, var(--color-error) 65%, var(--color-text)); }
+.notification-action { background: var(--color-surface); border: 1px solid var(--color-border); font-size: 12px; font-weight: 600; border-radius: 8px; padding: 9px 16px; cursor: pointer; }
+.notification-action[type=submit] { background: var(--color-primary); color: var(--color-on-primary); }
+.notification-action:disabled { cursor: wait; opacity: .6; }
+.notification-action:hover { border-color: var(--color-primary); }

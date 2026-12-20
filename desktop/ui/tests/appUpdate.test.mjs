@@ -80,3 +80,41 @@ test('startup, About and the toolbar share checks, releases and installation pro
   assert.equal(store.getState().phase, 'restarting')
   assert.equal(stopped, 3)
 })
+
+test('an offline startup check recovers on reconnect without overriding the user preference', async (t) => {
+  let checks = 0
+  globalThis.window = Object.assign(new EventTarget(), {
+    crypto: globalThis.crypto,
+    localStorage: { getItem: () => null, setItem() {} },
+    __TAURI_IPC__({ cmd, callback, error }) {
+      assert.equal(cmd, 'check_app_update')
+      if (++checks === 1) window['_' + error]('network')
+      else window['_' + callback]({ version: '1.4.0', installable: true })
+    },
+  })
+  t.after(() => { delete globalThis.window })
+  const { useAppUpdate: store, watchAppUpdates } = await import('../src/stores/appUpdateStore.ts')
+  const { useAppStore: prefs } = await import('../src/stores/appStore.ts')
+  store.setState(store.getInitialState())
+  prefs.getState().setCheckOnStartup(true)
+  const reconnect = async () => {
+    window.dispatchEvent(new Event('online'))
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  const stop = watchAppUpdates()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(store.getState().phase, 'checkFailed')
+  prefs.getState().setCheckOnStartup(false)
+  await reconnect()
+  assert.equal(checks, 1)
+  prefs.getState().setCheckOnStartup(true)
+  await reconnect()
+  assert.equal(store.getState().phase, 'available')
+  assert.equal(store.getState().release.version, '1.4.0')
+  await reconnect()
+  assert.equal(checks, 2)
+  stop()
+  store.setState({ phase: 'checkFailed' })
+  await reconnect()
+  assert.equal(checks, 2)
+})

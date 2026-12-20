@@ -10,7 +10,7 @@
 .sources-page h2 { font-size: 16px; font-weight: 600 }
 .sources-page :is(h1,h2) + p { margin-top: 5px }
 .sources-page :is(p,label > span > span,.source-links a > span) { font-size: 13px; line-height: 1.6; color: var(--color-text-dim) }
-.sources-page .material-symbols-outlined { font-size: 18px; flex: none }
+.sources-page .source-icon { width: 18px; height: 18px; flex: none }
 .sources-page :is(header,footer,button,strong,footer p) { display: flex; align-items: center; gap: 8px }
 .sources-page :is(header,footer) { flex-wrap: wrap; gap: 10px }
 .sources-page header > div, .sources-page footer p { flex: 1 1 300px }
@@ -27,13 +27,32 @@
   margin-block: 20px 15px; background: var(--color-surface); border-radius: 12px;
   border: 1px solid var(--color-border); padding-inline: 18px; min-width: 0;
 }
-.sources-page label { display: grid; grid-template-columns: auto 1fr auto; align-items: center; padding-block: 14px; gap: 15px; cursor: pointer }
-.sources-page label + label { border-top: 1px solid var(--color-border) }
-.sources-page label > .material-symbols-outlined { font-size: 21px; color: var(--color-text-dim) }
-.sources-page label:has(:checked) > .material-symbols-outlined { color: var(--color-primary) }
+.sources-page label { cursor: pointer }
+.sources-page .source-option { display: grid; grid-template-columns: auto 1fr auto; align-items: center; padding-block: 11px; gap: 15px }
+.sources-page .source-option + label, .source-gateways { border-top: 1px solid var(--color-border) }
+.sources-page label > .source-icon { width: 21px; height: 21px; color: var(--color-text-dim) }
+.sources-page label:has(:checked) > .source-icon { color: var(--color-primary) }
 .sources-page strong { font-weight: 550; flex-wrap: wrap; margin-bottom: 3px }
 .sources-page small { color: var(--color-text-dim); font-size: 12px; font-weight: 400 }
 .sources-page input { accent-color: var(--color-primary); width: 17px; height: 17px; cursor: pointer }
+.sources-page label:has(:disabled), .sources-page input:disabled { cursor: default }
+.sources-page .detected { color: var(--color-primary); font-weight: 500 }
+.source-gateways { padding-block: 12px 9px }
+.gateway-heading, .source-notifications { display: flex; gap: 12px; align-items: center; flex-wrap: wrap }
+.gateway-heading { justify-content: space-between; margin-bottom: 4px }
+.sources-page .gateway-heading button { min-height: 28px; padding: 2px 9px; font-size: 12px }
+.source-notifications { border-top: 1px solid var(--color-border); padding-block: 12px; min-height: 54px }
+.source-notifications .source-icon { width: 21px; margin-inline-end: 3px; color: var(--color-text-dim) }
+.source-notifications small { flex: 1 1 auto }
+.source-notifications button { margin-inline-start: auto }
+.source-gateways h2 { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 15px }
+.source-gateways h2 .source-icon { width: 21px; height: 21px; color: var(--color-text-dim) }
+.source-gateways :is(p,.gateway-list) { margin-inline-start: 36px }
+.gateway-list { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0 36px; margin-top: 7px }
+.gateway-list label { display: flex; gap: 8px; align-items: center; min-height: 39px; border-radius: 6px; margin-inline: -7px; padding: 6px 7px }
+.gateway-list label:hover:not(:has(:disabled)) { background: var(--source-hover) }
+.gateway-list label:has(:disabled) { color: var(--color-text-dim) }
+.gateway-list input { flex-shrink: 0 }
 .sources-page [role=alert] { margin-block: 12px; border-inline-start: 3px solid var(--color-warning, #c78333); padding-inline-start: 10px; color: var(--color-text); overflow-wrap: anywhere }
 .sources-page [role=alert] strong { display: inline }
 .sources-page [role=alert] code { user-select: text }
@@ -41,13 +60,22 @@
 .source-links { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 2px 20px; margin: 10px -9px 0 }
 .source-links a { color: inherit; border-radius: 8px; padding: 10px; text-decoration: none }
 .source-links a:hover { background: var(--source-hover) }
-.source-links .material-symbols-outlined { font-size: 14px; color: var(--color-text-dim) }
+.source-links .source-icon { width: 14px; height: 14px; color: var(--color-text-dim) }
 @container sources (max-width: 720px) {
   .source-links { grid-template-columns: repeat(2,minmax(0,1fr)) }
   .sources-page footer p { flex-basis: 100% }
 }
 @container sources (max-width: 480px) {
   .source-links { grid-template-columns: 1fr }
-  .sources-page label { grid-template-columns: 1fr auto }
-  .sources-page label > .material-symbols-outlined { display: none }
+  .sources-page .source-option { grid-template-columns: 1fr auto }
+  .sources-page label > .source-icon, .source-gateways h2 .source-icon { display: none }
+  .source-gateways :is(p,.gateway-list) { margin-inline-start: 0 }
+  .gateway-list { grid-template-columns: 1fr }
+}
+
+@media (max-height: 760px) {
+  .sources-page.onboarding { padding-block: 16px }
+  .sources-page.onboarding fieldset { margin-block: 12px }
+  .sources-page.onboarding .source-option { padding-block: 9px }
+  .sources-page.onboarding .gateway-list label { min-height: 35px }
 }

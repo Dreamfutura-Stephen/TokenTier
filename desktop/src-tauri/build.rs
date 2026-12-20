@@ -1,6 +1,34 @@
 fn main() {
-    #[cfg(target_os = "macos")]
-    {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=src/system_notification.m");
+        let object = format!(
+            "{}/system_notification.o",
+            std::env::var("OUT_DIR").unwrap()
+        );
+        let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+            "aarch64" => "arm64",
+            "x86_64" => "x86_64",
+            other => panic!("Unsupported macOS architecture {other}"),
+        };
+        let status = std::process::Command::new("xcrun")
+            .args([
+                "clang",
+                "-arch",
+                arch,
+                "-fobjc-arc",
+                "-fblocks",
+                "-c",
+                "src/system_notification.m",
+                "-o",
+                &object,
+            ])
+            .status()
+            .expect("Xcode command line tools are required for macOS notifications");
+        assert!(status.success(), "Failed to build macOS notifications");
+        println!("cargo:rustc-link-arg={object}");
+        println!("cargo:rustc-link-lib=framework=UserNotifications");
+        println!("cargo:rustc-link-lib=framework=Foundation");
+
         // Also prepare the helper for clean cargo builds outside the Tauri CLI.
         let package = "../island-swift";
         let profile = std::env::var("PROFILE").unwrap();

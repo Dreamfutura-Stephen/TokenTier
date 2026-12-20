@@ -10,6 +10,11 @@ pub struct TrayPolicy {
 }
 
 impl TrayPolicy {
+    // Turning off the quick view still leaves a working notification-area icon.
+    pub fn notice_targets(self) -> (bool, bool) {
+        (self.visible, self.visible && self.quick_view)
+    }
+
     pub fn apply(
         &mut self,
         requested: Self,
@@ -26,6 +31,40 @@ impl TrayPolicy {
         };
         Ok(())
     }
+}
+
+// Preserve the bundled logo and add a high-contrast dot in its upper right corner.
+pub fn badged_icon(icon: &tauri::Icon) -> Option<tauri::Icon> {
+    let tauri::Icon::Rgba {
+        rgba,
+        width,
+        height,
+    } = icon
+    else {
+        return None;
+    };
+    let mut rgba = rgba.clone();
+    let radius = (width.min(height) / 4) as i32;
+    let center_x = *width as i32 - radius;
+    for y in 0..2 * radius {
+        for x in center_x - radius..center_x + radius {
+            let d = (x - center_x).pow(2) + (y - radius).pow(2);
+            if d <= radius * radius {
+                let offset = (y as usize * *width as usize + x as usize) * 4;
+                let color = if d <= (radius * 4 / 5).pow(2) {
+                    [255, 128, 36, 255]
+                } else {
+                    [18, 18, 18, 255]
+                };
+                rgba[offset..offset + 4].copy_from_slice(&color);
+            }
+        }
+    }
+    Some(tauri::Icon::Rgba {
+        rgba,
+        width: *width,
+        height: *height,
+    })
 }
 
 // Windows sends button-up, double-click, then one more button-up.
@@ -231,5 +270,37 @@ mod tests {
             placement(rect(0, 0, 800, 600), rect(700, 610, 730, 640), 2.),
             rect(16, 16, 784, 584)
         );
+    }
+}
+
+#[cfg(test)]
+mod notice_tests {
+    use super::*;
+
+    #[test]
+    fn notifications_follow_both_windows_switches() {
+        for (visible, quick_view) in [(false, false), (false, true), (true, false), (true, true)] {
+            let policy = TrayPolicy {
+                visible,
+                quick_view,
+                ..TrayPolicy::default()
+            };
+            assert_eq!(policy.notice_targets(), (visible, visible && quick_view));
+        }
+    }
+
+    #[test]
+    fn notice_badge_preserves_the_original_icon() {
+        let icon = tauri::Icon::Rgba {
+            rgba: vec![0; 32 * 32 * 4],
+            width: 32,
+            height: 32,
+        };
+        let Some(tauri::Icon::Rgba { rgba, .. }) = badged_icon(&icon) else {
+            panic!()
+        };
+        assert_ne!(rgba, vec![0; 32 * 32 * 4]);
+        assert_eq!(rgba[0..4], [0; 4]);
+        assert!(matches!(icon, tauri::Icon::Rgba { rgba, .. } if rgba.iter().all(|c| *c == 0)));
     }
 }

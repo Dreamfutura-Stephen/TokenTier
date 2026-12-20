@@ -22,6 +22,9 @@ export type RelayQuota = {
   expiresAt: number | null
   unlimited: boolean
   accountRemaining?: number
+  // Raw site credits, independent of the displayed balance currency.
+  usedCredits?: number
+  accountUsedCredits?: number
 }
 export type Account = {
   relay?: RelayQuota & { checked: number; historyId: string }

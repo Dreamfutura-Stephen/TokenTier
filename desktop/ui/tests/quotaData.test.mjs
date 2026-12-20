@@ -80,3 +80,17 @@ test('a failed initial MiniMax lookup has a reason, never a made-up zero balance
   assert.equal(rows[0].current,undefined)
   assert.equal(rows[0].forecast,undefined)
 })
+
+test('changing Pro tiers does not carry a previous quota or consumption rate into the new plan', () => {
+  const s = structuredClone(snapshot)
+  s.quota.plan = 'ChatGPT Pro 500'
+  const prior = { 'codex:10080': [[now-1800,28,reset,100],[now-900,23,reset,100]] }
+  const [row] = read(s, prior).rows
+  assert.equal(row.plan, 'ChatGPT Pro 500')
+  assert.equal(row.current, 18)
+  assert.equal(row.forecast.state, 'insufficient')
+  s.quota.windows = []
+  const missing = read(s, prior).rows.find(r => r.id === 'codex:10080')
+  assert.equal(missing.status, 'missing')
+  assert.equal(missing.current, undefined)
+})

@@ -1,19 +1,28 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ProviderIcon } from '../../components/icons/ProviderIcons'
-import { openExternalUrl } from '../../lib/tauri'
-import { useSources, type Preferences } from '../../stores/sourceStore'
+import { notificationPermission, openExternalUrl } from '../../lib/tauri'
+import { relayName } from '../../lib/relayPlatforms'
+import { relayKeys, selectGateways, sourcePreferences, useSources, type Preferences } from '../../stores/sourceStore'
 import { sourceLabels } from './labels'
 import './sources.css'
 
-const empty: Preferences = { local: false, quota: false, magpie: false, cc_switch: false }
-const suggested: Preferences = { ...empty, local: true, quota: true }
+const empty = sourcePreferences()
 const options = [
   { id: 'local', icon: 'devices' },
   { id: 'quota', icon: 'speed' },
-  { id: 'magpie', icon: 'receipt_long' },
-  { id: 'cc_switch', icon: 'database' },
 ] as const
+const gateways = ['magpie', 'cc_switch', ...relayKeys] as const
+const icons = {
+  devices: 'M14 17H3V4h15v4M1 20h12m3-10h6v11h-6z',
+  speed: 'M4 19a10 10 0 1 1 16 0H4zm7-6 6-5-4 7a1.5 1.5 0 1 1-2-2z',
+  hub: 'M9 3h6v5H9zM3 16h6v5H3zm12 0h6v5h-6zM12 8v4m-6 4v-4h12v4',
+  bell: 'M6 10a6 6 0 1 1 12 0v4l2 3H4l2-3zm4 10a3 3 0 0 0 4 0',
+  lock: 'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3m-4 5v2',
+  refresh: 'M20 10a8 8 0 1 0-1 7m1-13v6h-6',
+  open_in_new: 'M10 5H4v15h15v-6M14 4h6v6m0-6L10 14',
+  check_circle: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6',
+}
 
 const consoles = [
   ['openai', 'OpenAI', 'https://platform.openai.com/usage'],
@@ -24,8 +33,32 @@ const consoles = [
   ['qwen', 'Qwen', 'https://bailian.console.aliyun.com/'],
 ] as const
 
-function Icon({ name }: { name: string }) {
-  return <span className="material-symbols-outlined" aria-hidden="true">{name}</span>
+function Icon({ name }: { name: keyof typeof icons }) {
+  return <svg className="source-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={icons[name]} /></svg>
+}
+
+function NotificationAccess({ labels }: { labels: ReturnType<typeof sourceLabels> }) {
+  const [permission, setPermission] = useState<Awaited<ReturnType<typeof notificationPermission>>>()
+  const [pending, setPending] = useState(false)
+  useEffect(() => {
+    let active = true
+    void notificationPermission().then(value => { if (active) setPermission(value) })
+    return () => { active = false }
+  }, [])
+  async function request() {
+    setPending(true)
+    setPermission(await notificationPermission(true))
+    setPending(false)
+  }
+  return <div className="source-notifications">
+    <Icon name="bell" />
+    <span>{labels.notifications}</span>
+    <small role="status">{permission === 'granted' ? labels.notifyGranted :
+      permission === 'denied' ? labels.notifyDenied : permission === 'unavailable' ? labels.notifyUnavailable : ''}</small>
+    {permission !== 'granted' && permission !== 'denied' &&
+      <button type="button" disabled={!permission || pending} onClick={request}>{labels.notifyAllow}</button>}
+  </div>
 }
 
 function ProviderGuides() {
@@ -59,15 +92,18 @@ export default function Sources({ onboarding = false }: { onboarding?: boolean }
   const [draft, setDraft] = useState<Preferences>()
   const [status, setStatus] = useState<'idle' | 'busy' | 'saved' | 'failed'>('idle')
   const busy = status === 'busy'
-  const current = !onboarding && data?.onboarded ? {
-    local: data.local.enabled,
-    quota: data.quota.enabled,
-    magpie: data.magpie.enabled,
-    cc_switch: data.ccSwitch.enabled,
-  } : empty
-  const chosen = draft ?? (onboarding ? suggested : current)
+  const current = sourcePreferences(data)
+  const chosen = draft ?? (onboarding ? sourcePreferences(data, true) : current)
+  const allSelected = chosen.magpie && chosen.cc_switch && (!chosen.quota || relayKeys.every(id => chosen.relays[id]))
   const changed = options.some(({ id }) => current[id] !== chosen[id])
+    || current.magpie !== chosen.magpie || current.cc_switch !== chosen.cc_switch
+    || relayKeys.some(id => current.relays[id] !== chosen.relays[id])
   const legacy = data?.legacyEnabled || !!data?.legacyAgents.length
+
+  function edit(next: Preferences) {
+    setDraft(next)
+    setStatus('idle')
+  }
 
   async function update(next?: Preferences) {
     setStatus('busy')
@@ -95,25 +131,44 @@ export default function Sources({ onboarding = false }: { onboarding?: boolean }
     </p>}
     {!data && !error && <p role="status">{t('common.loading')}</p>}
     {data && <fieldset disabled={busy} aria-label={t('nav.sources')}>
-      {options.map(({ id, icon }) => {
-        const name = id === 'magpie' ? 'Magpie' : id === 'cc_switch' ? 'CC Switch' : labels[id]
-        const hint = id === 'local' ? labels.localHint : id === 'quota' ? labels.quotaHint : labels[id]
-        const external = id === 'magpie' ? data.magpie : id === 'cc_switch' ? data.ccSwitch : null
-        return <label key={id}>
-          <Icon name={icon} />
-          <span>
-            <strong>{name}
-              {external && <small>{external.detected ? t('agents.installed') : labels.missing}</small>}
-            </strong>
-            <span id={'source-hint-' + id}>{hint}</span>
-          </span>
-          <input type="checkbox" checked={chosen[id]} aria-label={name} aria-describedby={'source-hint-' + id}
-            onChange={e => {
-              setDraft({ ...chosen, [id]: e.target.checked })
-              setStatus('idle')
-            }} />
-        </label>
-      })}
+      {options.map(({ id, icon }) => <label key={id} className="source-option">
+        <Icon name={icon} />
+        <span>
+          <strong>{labels[id]}{onboarding && <small>{labels.required}</small>}</strong>
+          <span id={'source-hint-' + id}>{id === 'local' ? labels.localHint : labels.quotaHint}</span>
+        </span>
+        <input type="checkbox" disabled={onboarding} checked={chosen[id]} aria-label={labels[id]}
+          aria-describedby={'source-hint-' + id} onChange={e => {
+            const checked = e.target.checked
+            edit({ ...chosen, [id]: checked, relays: id === 'quota' && !checked ? empty.relays : chosen.relays })
+          }} />
+      </label>)}
+      <section className="source-gateways" aria-labelledby="gateway-heading">
+        <div className="gateway-heading">
+          <h2 id="gateway-heading"><Icon name="hub" />{labels.gateways}</h2>
+          <button type="button" onClick={() => edit(selectGateways(chosen, !allSelected))}>
+            {allSelected ? labels.clearAll : labels.selectAll}
+          </button>
+        </div>
+        <p id="gateway-hint">{labels.gatewayHint}{!chosen.quota && ' ' + labels.gatewayDisabled}</p>
+        <div className="gateway-list">
+          {gateways.map(id => {
+            const logs = id === 'magpie' || id === 'cc_switch'
+            const name = id === 'magpie' ? 'Magpie' : id === 'cc_switch' ? 'CC Switch' : relayName(id)
+            const source = id === 'magpie' ? data.magpie : id === 'cc_switch' ? data.ccSwitch : data.relays?.[id]
+            return <label key={id} title={logs ? labels[id] : undefined}>
+              <input type="checkbox" disabled={!logs && !chosen.quota} checked={logs ? chosen[id] : chosen.relays[id]}
+                aria-label={name} aria-describedby="gateway-hint" onChange={e => {
+                  const checked = e.target.checked
+                  edit(logs ? { ...chosen, [id]: checked } : { ...chosen, relays: { ...chosen.relays, [id]: checked } })
+                }} />
+              <span>{name}</span>
+              {source?.detected && <small className="detected">{t('agents.installed')}</small>}
+            </label>
+          })}
+        </div>
+      </section>
+      {onboarding && <NotificationAccess labels={labels} />}
     </fieldset>}
     {(error || status === 'failed') && <p role="alert">{labels.failed}</p>}
     <footer>

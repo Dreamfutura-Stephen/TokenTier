@@ -1,4 +1,5 @@
-// Only normalized plan labels and quota measurements leave the local readers.
+// Only normalized plan labels, masked account hints and measurements leave the readers.
+mod accounts;
 mod cache;
 mod local;
 mod mcode;
@@ -8,6 +9,7 @@ pub(crate) use local::command_paths;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
+    collections::BTreeMap,
     process::Stdio,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -27,8 +29,54 @@ pub struct Window {
     pub(crate) reset: Option<u64>,
 }
 
+// Codex SpendControlLimitSnapshot has its own reset cycle. Neither
+// credits.balance nor the five-hour / weekly percentages measure this spend.
+#[derive(Clone, Copy, serde::Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CreditUsage {
+    used: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resets_at: Option<u64>,
+}
+
+impl CreditUsage {
+    fn valid(&self, now: u64) -> bool {
+        (0.0..=9_007_199_254_740_991.0).contains(&self.used)
+            && self
+                .resets_at
+                .is_none_or(|at| at > now && at <= 253_402_300_799)
+    }
+
+    fn parse(limit: &Value, now: u64) -> Option<Self> {
+        // The app-server protocol specifies that older clients omit the unit
+        // for credits. Explicit USD caps must never appear as credit spend.
+        if limit.get("unit").is_some_and(|unit| unit != "credit") {
+            return None;
+        }
+        let decimal = limit["used"].as_str()?;
+        if !decimal.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+            return None;
+        }
+        let usage = Self {
+            used: decimal.parse().ok()?,
+            resets_at: match limit.get("resetsAt") {
+                Some(at) => Some(at.as_u64()?),
+                None => None,
+            },
+        };
+        usage.valid(now).then_some(usage)
+    }
+}
+
 #[derive(Clone, Default, Serialize)]
 pub struct Quota {
+    #[serde(skip)]
+    identities: BTreeMap<&'static str, accounts::Identity>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) accounts: Vec<accounts::Account>,
+    // The main window needs these to partition logs. Do not stream them to the island.
+    #[serde(skip)]
+    account_periods: Vec<accounts::Period>,
     #[serde(skip)]
     pub(super) routes: Vec<crate::local_channels::LocalChannel>,
     #[serde(skip)]
@@ -40,6 +88,11 @@ pub struct Quota {
     // Keep checked at zero until all readers finish so early results never end a refresh.
     #[serde(rename = "codexChecked", skip_serializing_if = "Option::is_none")]
     codex_checked: Option<u64>,
+    // Distinguish a successful response without a credit cap from a failed poll.
+    #[serde(skip)]
+    codex_reported: bool,
+    #[serde(rename = "creditUsage", skip_serializing_if = "Option::is_none")]
+    credit_usage: Option<CreditUsage>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     cached: bool,
     #[serde(rename = "signedOut", skip_serializing_if = "std::ops::Not::not")]
@@ -50,6 +103,15 @@ pub struct Quota {
 }
 
 impl Quota {
+    pub(crate) fn account_at(&self, id: &str, at: u64) -> Option<usize> {
+        // The cache appends each provider's observations in time order.
+        let i = self
+            .account_periods
+            .partition_point(|p| (p.id.as_str(), p.start) <= (id, at));
+        let period = self.account_periods.get(i.checked_sub(1)?)?;
+        (period.id == id && at <= period.end).then_some(period.number)
+    }
+
     #[cfg(test)]
     pub(crate) fn test_subscription(
         id: &'static str,
@@ -70,6 +132,23 @@ impl Quota {
             installed: Some(vec![agent]),
             ..Self::default()
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_logins(
+        id: &'static str,
+        tier: &'static str,
+        samples: &[(u64, u64, Vec<Window>)],
+    ) -> Self {
+        let mut cache = cache::Cache::default();
+        let mut quota = Self::default();
+        for (identity, checked, windows) in samples {
+            quota = Self::test_subscription(id, tier, windows.clone());
+            quota.checked = *checked;
+            quota.identities.insert(id, (*identity).into());
+            cache.merge(&mut quota, *checked);
+        }
+        quota
     }
 
     // Keep login identity separate from the plan title and provider name.
@@ -117,15 +196,13 @@ fn parse(result: &Value, now: u64) -> Quota {
         })
         .collect();
     Quota {
-        routes: vec![],
         mode: plan_type.and_then(crate::usage_parser::plan_mode),
         plan: plan_type.and_then(crate::usage_parser::codex_plan),
         checked: now,
-        codex_checked: None,
-        cached: false,
-        signed_out: false,
+        codex_reported: limits.is_object(),
+        credit_usage: CreditUsage::parse(&limits["individualLimit"], now),
         windows,
-        installed: None,
+        ..Quota::default()
     }
 }
 
@@ -134,6 +211,37 @@ fn now() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
+}
+
+// Only use the profile returned by the already authorized local client.
+// A plan name, reset time or API credential is never an account identifier.
+fn codex_identity(result: &Value) -> Option<accounts::Identity> {
+    let account = &result["account"];
+    if account["type"] != "chatgpt" {
+        return None;
+    }
+    let email = crate::usage_parser::label(&account["email"])?;
+    let (local, domain) = email.split_once('@')?;
+    if local.is_empty() || domain.is_empty() || email.contains(['*', '…']) {
+        return None;
+    }
+    let fingerprint = crate::usage_parser::fingerprint(("codex", email.to_lowercase()));
+    // A +tag does not make a short username safe to display in full.
+    let username = local.split_once('+').map_or(local, |(base, _)| base);
+    let hint = format!("{}***", username.chars().take(3).collect::<String>());
+    let safe = username.chars().nth(3).is_some()
+        && !username.contains("..")
+        && local
+            .chars()
+            .all(|c| c.is_alphanumeric() || "._-+".contains(c))
+        && domain
+            .chars()
+            .all(|c| c.is_alphanumeric() || ".-".contains(c))
+        && accounts::safe_mask(&hint);
+    Some(accounts::Identity {
+        fingerprint,
+        masked_name: safe.then_some(hint),
+    })
 }
 
 async fn read_limits() -> Option<Quota> {
@@ -179,6 +287,7 @@ async fn read_limits() -> Option<Quota> {
             ..Quota::default()
         });
     }
+    let identity = account.as_ref().and_then(codex_identity);
     let account = account.as_ref().and_then(account_plan);
     if account == Some("OpenAI API") {
         return Some(Quota {
@@ -192,8 +301,14 @@ async fn read_limits() -> Option<Quota> {
         .write_all(b"{\"id\":3,\"method\":\"account/rateLimits/read\",\"params\":{}}\n")
         .await
         .ok()?;
-    let mut quota = parse(&rpc_result(&mut lines, 3).await?, now());
-    if quota.plan.is_none() && quota.mode.is_none() {
+    let mut quota = parse(&rpc_result(&mut lines, 3).await.unwrap_or_default(), now());
+    if let Some(identity) = identity {
+        quota.identities.insert("codex", identity);
+    }
+    if quota.plan.is_none()
+        && matches!(quota.mode, None | Some("subscription"))
+        && account.is_some()
+    {
         quota.plan = account;
         quota.mode = account.and_then(crate::usage_parser::plan_mode);
     }
@@ -245,14 +360,19 @@ fn preview_codex(current: &mut Quota, codex: &Quota) -> bool {
     let changed = codex.signed_out
         || codex.mode == Some("api")
         || (current.cached && codex.plan.is_some() && codex.plan != current.plan);
-    if current.checked != 0 || (codex.windows.is_empty() && !changed) {
+    if current.checked != 0
+        || (codex.windows.is_empty() && codex.credit_usage.is_none() && !changed)
+    {
         return false;
     }
+    current.identities.clone_from(&codex.identities);
     current.cached = false;
     current.signed_out = codex.signed_out;
     current.mode = codex.mode;
     current.plan = codex.plan;
     current.windows.clone_from(&codex.windows);
+    current.credit_usage = codex.credit_usage;
+    current.codex_reported = codex.codex_reported;
     current.codex_checked = Some(codex.checked);
     true
 }
@@ -276,7 +396,17 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
                 .flatten();
             if let (Some(tx), Some(codex)) = (progress, result.as_ref()) {
                 tx.send_if_modified(|current| {
-                    sources::quota_allowed() && preview_codex(current, codex)
+                    if !sources::quota_allowed() || !preview_codex(current, codex) {
+                        return false;
+                    }
+                    // Give the early frame the same account number and history
+                    // key as the full reading, without updating other clients.
+                    if !current.identities.is_empty()
+                        || current.accounts.iter().any(|a| a.id == "codex")
+                    {
+                        cache::reconcile(current);
+                    }
+                    true
                 });
             }
             result
@@ -284,7 +414,7 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
         tokio::time::timeout(timeout, async {
             match detected.mmx.as_deref() {
                 Some(path) => minimax::read(path).await,
-                None => vec![],
+                None => Default::default(),
             }
         }),
         // The MiniMax client has a 55s shared network budget plus Node startup.
@@ -295,10 +425,15 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
             }
         }),
     );
+    let mut quota = codex.unwrap_or_default();
     if let Some(minimax) = detected.agents.iter_mut().find(|a| a.id == "minimax") {
         match code.unwrap_or(Err(mcode::Issue::Network)) {
             Ok(reading) => {
+                if let Some(identity) = reading.identity {
+                    quota.identities.insert("minimax", identity);
+                }
                 minimax.plan = reading.plan;
+                minimax.expires_at = reading.expires_at;
                 minimax.region = reading.region;
                 minimax.windows = reading.windows;
                 minimax.issue = reading.issue;
@@ -307,12 +442,18 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
         }
     }
     if let Some(mmx) = detected.agents.iter_mut().find(|a| a.id == "mmx") {
-        mmx.windows = plan.unwrap_or_default();
+        let (identity, windows) = plan.unwrap_or_default();
+        if let Some(identity) = identity {
+            quota.identities.insert("mmx", identity.into());
+        }
+        mmx.windows = windows;
     }
     if !sources::quota_allowed() {
         return Quota::default();
     }
-    let mut quota = codex.unwrap_or_default();
+    if quota.checked > 0 {
+        quota.codex_checked = Some(quota.checked);
+    }
     quota.routes = crate::local_channels::detect();
     quota.checked = now();
     quota.installed = Some(detected.agents);
@@ -364,11 +505,15 @@ pub fn get_local_channels(state: tauri::State<'_, tokio::sync::watch::Receiver<Q
     if changes.has_changed().unwrap_or(true) || !sources::quota_allowed() {
         return empty();
     }
-    json!({
+    let mut result = json!({
         "channels": channels,
         "codexMode": quota.mode,
         "quota": quota,
-    })
+    });
+    if !quota.account_periods.is_empty() {
+        result["quota"]["accountPeriods"] = json!(quota.account_periods);
+    }
+    result
 }
 
 #[cfg(test)]
@@ -394,7 +539,7 @@ mod tests {
             "rateLimitsByLimitId":{"codex":{"primary":{"windowDurationMins":10080,"usedPercent":75}}}
         });
         let q = parse(&data, 100);
-        assert_eq!(q.plan, Some("ChatGPT Pro"));
+        assert_eq!(q.plan, Some("ChatGPT Pro 200"));
         assert_eq!(q.mode, Some("subscription"));
         assert_eq!(q.windows.len(), 1);
         assert_eq!((q.windows[0].minutes, q.windows[0].remaining), (10080, 25));
@@ -405,6 +550,110 @@ mod tests {
         data["rateLimits"] = json!({"limitId":"another","planType":"pro"});
         data["rateLimitsByLimitId"] = Value::Null;
         assert!(parse(&data, 100).plan.is_none());
+    }
+
+    #[test]
+    fn codex_credits_use_only_the_codex_individual_spend_counter() {
+        let read = |limit| {
+            let input = json!({
+                "rateLimits":{"limitId":"other","individualLimit":{"used":"800"}},
+                "rateLimitsByLimitId":{"codex":{
+                    "primary":{"windowDurationMins":300,"usedPercent":22},
+                    "credits":{"balance":"1234"},
+                    "individualLimit":limit
+                }}
+            });
+            let quota = parse(&input, 100);
+            assert_eq!(quota.windows[0].remaining, 78);
+            json!(quota).get("creditUsage").cloned()
+        };
+        assert_eq!(
+            read(json!({"unit":"credit","used":"12.5","resetsAt":400,"limit":"unlimited"})),
+            Some(json!({"used":12.5,"resetsAt":400})),
+        );
+        assert_eq!(read(json!({"used":"0"})), Some(json!({"used":0.0})));
+        for invalid in [
+            Value::Null,
+            json!({"used":"2","unit":"usd"}),
+            json!({"used":"2","unit":null}),
+            json!({"used":"2","unit":"tokens"}),
+            json!({"used":"-1"}),
+            json!({"used":"NaN"}),
+            json!({"used":"2e6"}),
+            json!({"used":"1000000000000000000"}),
+            json!({"used":"4","resetsAt":100}),
+            json!({"used":"4","resetsAt":1700000000000_u64}),
+        ] {
+            assert_eq!(read(invalid), None);
+        }
+        let simple = parse(
+            &json!({"rateLimits":{"individualLimit":{"used":"3.25","resetsAt":500}}}),
+            100,
+        );
+        let mut cold = Quota::default();
+        assert!(preview_codex(&mut cold, &simple));
+        assert_eq!(json!(cold)["creditUsage"]["used"], 3.25);
+    }
+
+    #[test]
+    fn codex_account_and_limits_return_the_same_numbered_tier() {
+        for (id, label) in [
+            ("proLite", "ChatGPT Pro 100"),
+            ("pro", "ChatGPT Pro 200"),
+            ("proMax", "ChatGPT Pro 500"),
+        ] {
+            let login = json!({"account":{"type":"chatgpt","planType":id}});
+            assert_eq!(account_plan(&login), Some(label));
+            let quota = parse(
+                &json!({"rateLimitsByLimitId":{"codex":{"planType":id}}}),
+                10,
+            );
+            assert_eq!(quota.plan, Some(label));
+            assert_eq!(quota.mode, Some("subscription"));
+        }
+    }
+
+    #[test]
+    fn only_safe_local_prefixes_are_visible() {
+        let hint = |email| {
+            codex_identity(&json!({"account": {
+                "type":"chatgpt", "email":email
+            }}))
+            .and_then(|id| id.masked_name)
+        };
+        assert_eq!(hint("Alice+tag@example.com").as_deref(), Some("Ali***"));
+        assert_eq!(hint("测试名字@example.com").as_deref(), Some("测试名***"));
+        for email in [
+            "abc@example.com",
+            "abc+long@example.com",
+            "1234567@example.com",
+            "Ali***@example.com",
+            "foo…@example.com",
+            "bad name@example.com",
+            "name@example.com@another.com",
+        ] {
+            assert_eq!(hint(email), None);
+        }
+    }
+
+    #[test]
+    fn profile_identity_ignores_case_tier_and_credentials() {
+        let read = |email, plan| {
+            codex_identity(&json!({"account": {
+                "type":"chatgpt","email":email,"planType":plan
+            }}))
+            .map(|profile| profile.fingerprint)
+        };
+        let first = read("First@example.test", "pro");
+        assert!(first.is_some());
+        assert_eq!(first, read(" first@example.test ", "plus"));
+        assert_ne!(first, read("second@example.test", "pro"));
+        assert!(read("f***@example.test", "pro").is_none());
+        assert!(
+            codex_identity(&json!({"account":{"type":"apiKey","email":"First@example.test"}}))
+                .is_none()
+        );
+        assert!(codex_identity(&json!({"account":{"type":"chatgpt","planType":"pro"}})).is_none());
     }
 
     #[test]

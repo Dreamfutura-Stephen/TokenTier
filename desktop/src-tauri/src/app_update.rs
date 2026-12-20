@@ -406,6 +406,23 @@ mod tests {
         assert!(!file.exists());
     }
 
+    // Exercise the same GitHub metadata request as the startup and About checks.
+    // This smoke test never downloads or launches installers.
+    #[tokio::test]
+    #[ignore = "requires network and a published GitHub release"]
+    async fn live_release_check() {
+        let client = client().unwrap();
+        let release = latest(&client, "1.3.0").await.unwrap().unwrap();
+        println!(
+            "v1.3.0 → v{} (installable: {})",
+            release.version, release.installable
+        );
+        if platform().is_some() {
+            assert!(release.installable);
+        }
+        assert!(latest(&client, &release.version).await.unwrap().is_none());
+    }
+
     // Opt-in smoke test downloads public installers to a disposable folder.
     // It never invokes either installer or replaces the running app.
     #[cfg(target_os = "macos")]

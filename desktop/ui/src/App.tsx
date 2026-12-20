@@ -1,14 +1,15 @@
-import { useAppUpdate } from './stores/appUpdateStore'
+import { watchAppUpdates } from './stores/appUpdateStore'
 import { useSources } from './stores/sourceStore'
 import { useEffect, useLayoutEffect } from 'react'
 import { watchPrices } from './stores/pricingStore'
 import { useBillingStore } from './stores/billingStore'
 import AppLayout from './components/layout/AppLayout'
 import i18n from './i18n'
+import { invoke, isTauri } from './lib/tauri'
 import { useAppStore, ACCENT_PRESETS } from './stores/appStore'
 
 export default function App() {
-  useEffect(() => { void useAppUpdate.getState().check(true) }, [])
+  useEffect(watchAppUpdates, [])
   useEffect(() => { void useBillingStore.getState().load() }, [])
   const needsPrices = useSources(s => !!(s.data?.local.enabled || s.data?.magpie.enabled || s.data?.ccSwitch.enabled))
   useEffect(() => needsPrices ? watchPrices() : undefined, [needsPrices])
@@ -18,6 +19,7 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.lang = lang
+    if (isTauri) void invoke('set_island_lang', { lang }).catch(() => console.warn('Could not sync tray language'))
     if (i18n.language !== lang) {
       void i18n.changeLanguage(lang)
     }

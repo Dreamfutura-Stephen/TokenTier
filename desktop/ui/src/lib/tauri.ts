@@ -20,7 +20,7 @@ let windowModule: typeof import('@tauri-apps/api/window') | null = null
 let eventModule: typeof import('@tauri-apps/api/event') | null = null
 let dialogModule: typeof import('@tauri-apps/api/dialog') | null = null
 let shellModule: typeof import('@tauri-apps/api/shell') | null = null
-let notificationModule: typeof import('@tauri-apps/api/notification') | null = null
+
 
 async function getTauriModule() {
   if (!isTauri) return null
@@ -134,40 +134,32 @@ async function getShellModule() {
   return shellModule
 }
 
-async function getNotificationModule() {
-  if (!isTauri) return null
-  if (!notificationModule) {
-    try {
-      notificationModule = await import('@tauri-apps/api/notification')
-    } catch (e) {
-      console.error('Failed to import @tauri-apps/api/notification:', e)
-      return null
+type SystemPermission = NotificationPermission | 'unavailable'
+
+// Only a deliberate action during setup or in Settings may open a permission dialog.
+export async function notificationPermission(request = false): Promise<SystemPermission> {
+  try {
+    if (isTauri) {
+      const status = await invoke<SystemPermission>('notification_permission', { request })
+      return status === 'granted' || status === 'denied' || status === 'default' ? status : 'unavailable'
     }
+    if (typeof Notification === 'undefined') return 'unavailable'
+    return request && Notification.permission === 'default'
+      ? await Notification.requestPermission()
+      : Notification.permission
+  } catch {
+    return 'unavailable'
   }
-  return notificationModule
 }
 
-export async function sendSystemNotification(title: string, body: string) {
-  if (!isTauri) {
-    if (!('Notification' in window)) return
-    const permission = Notification.permission === 'granted'
-      ? 'granted'
-      : await Notification.requestPermission()
-    if (permission === 'granted') {
-      new Notification(title, { body })
-    }
-    return
-  }
-
-  const mod = await getNotificationModule()
-  if (!mod) return
-  let granted = await mod.isPermissionGranted()
-  if (!granted) {
-    const permission = await mod.requestPermission()
-    granted = permission === 'granted'
-  }
-  if (granted) {
-    mod.sendNotification({ title, body })
+export async function sendSystemNotification(title: string, body: string): Promise<boolean> {
+  try {
+    if (isTauri) return await invoke<boolean>('send_system_notification', { title, body }) === true
+    if (await notificationPermission() !== 'granted') return false
+    new Notification(title, { body })
+    return true
+  } catch {
+    return false
   }
 }
 

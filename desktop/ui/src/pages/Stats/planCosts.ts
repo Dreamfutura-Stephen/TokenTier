@@ -1,6 +1,6 @@
 import { resolveBilling, summarizeBilling } from '../../lib/billing.ts'
 import type { Account, BillingConfig } from '../../lib/billingTypes'
-import type { LocalChannels } from '../../lib/localChannels'
+import { accountLabel, type LocalChannels } from '../../lib/localChannels.ts'
 import { monthlyRate } from '../../lib/pricing/subscriptions.ts'
 import type { Catalog } from '../../lib/pricing/types'
 import { localUsageAgents, type RequestLog } from '../../lib/usageMetrics.ts'
@@ -49,6 +49,12 @@ function devicePlan(log: RequestLog, snapshot: LocalChannels | undefined, now: n
   { plan?: string; region?: 'cn' | 'en' } | undefined {
   if (!snapshot || log.channelId != null || log.billingAccountId) return
   const { quota, channels } = snapshot
+  // Never price an unidentified call against a different current login.
+  const known = quota.accounts?.filter(a => a.id === log.agentType)
+  if (known?.length) {
+    const owner = known.find(a => a.number === log.subscriptionNumber)
+    return owner ? { plan: owner.plan ?? undefined, region: owner.region ?? undefined } : undefined
+  }
   const checked = log.agentType === 'codex' ? quota.codexChecked ?? quota.checked : quota.checked
   if (!checked || now < checked || now - checked > 240) return
   const id = log.provider?.toLowerCase()
@@ -69,7 +75,7 @@ function planPrice(recorded: string | null | undefined, group: Group, current?: 
   const conflict = recorded === null
   const live = !account && !recorded && current?.plan
   const name = conflict ? '' : recorded || account?.plan || live || ''
-  const region = live ? current?.region : account?.currency === 'CNY' ? 'cn' : account?.currency === 'USD' ? 'en' : undefined
+  const region = live || (!account && recorded === current?.plan) ? current?.region : account?.currency === 'CNY' ? 'cn' : account?.currency === 'USD' ? 'en' : undefined
   // Older Claude Max logs without the multiplier can mean either 5x or 20x.
   const ambiguous = recorded === 'Claude Max'
   const rate = ambiguous ? undefined : monthlyRate(name, agent, region)
@@ -91,11 +97,16 @@ export function planCosts(logs: RequestLog[], range: Range, config: Config, now:
   for (const log of logs) {
     const { mode, account, conflict } = resolveBilling(log, config)
     if (mode === 'api') api.push(log)
+    // Calls outside a known login interval do not imply another subscription.
+    if (!account && mode === 'subscription' && log.subscriptionNumber === null) {
+      unknown++
+      continue
+    }
     if (mode === 'unknown') unknown++
     const reference = mode === 'unknown' && !conflict && includeCurrent && !!devicePlan(log, snapshot, +now / 1000)?.plan
     if (!reference && mode !== 'subscription') continue
     // One subscription can cover several models. Never allocate its fee per model.
-    const key = account ? 'account:' + account.id : JSON.stringify([log.agentType, log.channelId, reference])
+    const key = account ? 'account:' + account.id : JSON.stringify([log.agentType, log.channelId, reference, log.subscriptionNumber])
     const group = groups.get(key) ?? { account, agent: log.agentType, reference, months: new Map<string, RequestLog[]>() }
     const month = dayOf(log).slice(0, 7)
     const items = group.months.get(month) ?? []
@@ -110,14 +121,15 @@ export function planCosts(logs: RequestLog[], range: Range, config: Config, now:
   for (const [key, group] of groups) {
     // Unknown local calls can coexist with confirmed calls on the same agent.
     // Keep them excluded, and avoid displaying a second copy of its monthly fee.
-    if (group.reference && groups.has(JSON.stringify([group.agent, undefined, false]))) continue
+    if (group.reference && groups.has(JSON.stringify([group.agent, undefined, false, undefined]))) continue
     for (const [month, items] of group.months) {
       const current = includeCurrent && (group.reference || today.startsWith(month))
         ? devicePlan(items[0], snapshot, +now / 1000) : undefined
       for (const part of planPeriods(month, items, range)) {
         const price = planPrice(part.recorded, group, current)
         const id = JSON.stringify([key, price.label, price.basis, price.currency])
-        const name = group.account?.name || localUsageAgents[group.agent as keyof typeof localUsageAgents] || group.agent
+        const agent = localUsageAgents[group.agent as keyof typeof localUsageAgents] || group.agent
+        const name = group.account?.name || accountLabel(agent, items[0].subscriptionMultiple ? items[0].subscriptionNumber : undefined)
         const row = plans.get(id) ?? { ...price, name, items: [], factor: 0, periods: [], reference: group.reference }
         const span = part.end - part.start + 1
         row.factor += span / part.days

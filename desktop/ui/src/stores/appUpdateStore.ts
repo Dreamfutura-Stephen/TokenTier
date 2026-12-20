@@ -18,6 +18,19 @@ export function updateBusy(phase: Phase) {
   return phase === 'checking' || phase === 'downloading' || phase === 'restarting'
 }
 
+// Auto-launch can precede Wi-Fi coming online. Retry failed checks only,
+// honoring changes to the startup preference while the app was offline.
+export function watchAppUpdates() {
+  if (!isTauri) return
+  void useAppUpdate.getState().check(true)
+  const reconnect = () => {
+    const { phase, check } = useAppUpdate.getState()
+    if (phase === 'checkFailed' && useAppStore.getState().checkOnStartup) void check()
+  }
+  window.addEventListener('online', reconnect)
+  return () => window.removeEventListener('online', reconnect)
+}
+
 export const useAppUpdate = create<State>((set, get) => ({
   phase: 'idle',
   release: null,

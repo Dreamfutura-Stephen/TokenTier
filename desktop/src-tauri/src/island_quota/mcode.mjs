@@ -1,9 +1,20 @@
 // MiniMax Code's /usage client. Unlike mmx, it uses the desktop's shared login.
-// Run in an isolated process. No credential, identity or raw response goes to TokenTier.
+// Run in an isolated process. No credential, full name or raw response goes to TokenTier.
 import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { dirname, join, basename } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
+import { createHash } from 'node:crypto'
+
+// Mask in the child process. Never export the domain, numeric ID or full name.
+function mask(value) {
+  if (typeof value !== 'string' || value.length > 256) return
+  const match = /^([\p{L}\p{N}._-]+)(?:\+[\p{L}\p{N}._-]+)?(?:@[\p{L}\p{N}.-]+)?$/u.exec(value.trim())
+  if (!match || match[1].includes('..')) return
+  const chars = [...match[1]]
+  const prefix = chars.slice(0, 3).join('')
+  if (chars.length > 3 && /\p{L}/u.test(prefix)) return prefix + '***'
+}
 
 // mcode 0.8 ships its client as hashed ESM chunks, without a JSON /usage command.
 // Look for its three interfaces instead of relying on build-specific export names.
@@ -109,7 +120,20 @@ async function query() {
     remainingPercent: Number.isSafeInteger(value.remainingPercent) ? value.remainingPercent : undefined,
     resetAtMs: Number.isSafeInteger(value.resetAtMs) ? value.resetAtMs : undefined,
   } : undefined
-  const result = { tier, region, network: interrupted || undefined, fiveHour: window(quota?.fiveHour), weekly: window(quota?.weekly) }
+  // The official client uses realUserID for the plan billing context.
+  // Never use the access token: it rotates independently of the subscription.
+  // Some leases omit the account. The same quota call then resolves it in
+  // memory. Use only that result, never make a second profile request.
+  const id = value => typeof value === 'string' && value.trim() !== '0' ? value.trim() : ''
+  const resolved = service.resolvedIdentity
+  const resolvedID = id(resolved?.realUserID)
+  const user = id(lease.realUserID) || resolvedID
+  const owner = resolvedID === user ? resolved : lease
+  const profile = user
+    ? createHash('sha256').update(region + '/' + user).digest('hex').slice(0, 16) : undefined
+  const maskedName = profile ? mask(owner.userName) ?? mask(owner.userEmail) : undefined
+  const expiresAt = Number.isSafeInteger(expiresAtMs) && expiresAtMs > Date.now() ? Math.floor(expiresAtMs / 1000) : undefined
+  const result = { tier, region, profile, maskedName, expiresAt, network: interrupted || undefined, fiveHour: window(quota?.fiveHour), weekly: window(quota?.weekly) }
   await new Promise(resolve => process.stdout.write(JSON.stringify(result), resolve))
   return 0
 }

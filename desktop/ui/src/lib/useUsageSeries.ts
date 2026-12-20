@@ -6,11 +6,12 @@ import { usageSeries } from './usageSeries'
 
 export function useUsageSeries(logs: RequestLog[]) {
   const config = usePricingConfig()
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const zh = i18n.language.startsWith('zh')
   return useMemo(() => usageSeries(logs, config, kind => {
     if (kind === 'official') return t('channelCard.officialApi')
     if (kind === 'relay') return t('logs.relay')
     if (kind === 'api') return 'API · ' + t('fees.unknown')
     return t('fees.' + kind)
-  }), [logs, config, t])
+  }, zh), [logs, config, t, zh])
 }

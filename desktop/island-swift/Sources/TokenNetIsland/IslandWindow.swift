@@ -11,7 +11,31 @@ private let hoverCloseDelay: TimeInterval = 0.55
 
 // MARK: - Shared state (drives all SwiftUI transitions)
 
+struct IslandNotice: Identifiable {
+    let id = UUID()
+    let title: String
+    let body: String
+}
+
 class IslandState: ObservableObject {
+    @Published var notice: IslandNotice?
+
+    func presentNotice(_ payload: [String: Any], visible: Bool) {
+        guard visible,
+              let title = (payload["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let body = (payload["body"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !title.isEmpty, !body.isEmpty else { return }
+        let message = IslandNotice(title: title, body: body)
+        notice = message
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            self?.dismissNotice(message)
+        }
+    }
+
+    func dismissNotice(_ message: IslandNotice) {
+        if notice?.id == message.id { notice = nil }
+    }
+
     @Published var expanded: Bool = false
     var expandedHeight: CGFloat = 360
     var compactSize = CGSize(width: 180, height: 34)
@@ -25,6 +49,7 @@ class IslandState: ObservableObject {
     @Published var quota = DeviceQuota()
     @Published var apps = OpenAgents()
     @Published var activity = IslandActivity()
+    @Published var collapsedQuotaChannels = Set<String>()
     var selection: QuotaSelection {
         QuotaSelection(quota: quota, apps: apps, activity: activity, balances: balances)
     }
@@ -108,6 +133,7 @@ class IslandWindowController: NSWindowController {
     }
 
     func hideIsland() {
+        state.notice = nil
         openTask?.cancel(); openTask = nil
         closeTask?.cancel(); closeTask = nil
         withAnimation(.smooth(duration: 0.2)) { state.expanded = false }

@@ -7,10 +7,11 @@ import { relayHistoryId, saveQuotaReadings } from '../../lib/quotaHistory'
 import { invoke } from '../../lib/tauri'
 import { useAppStore } from '../../stores/appStore'
 import { useBillingStore } from '../../stores/billingStore'
-import { useSources } from '../../stores/sourceStore'
+import { canQueryRelay, relayKeys, useSources } from '../../stores/sourceStore'
 
 const errors: Record<string, [string,string]> = {
   permission_denied: ['请在数据源管理中开启额度查询。', 'Enable quota access in Data sources.'],
+  relay_permission_denied: ['请在数据源管理中允许查询此网关的额度。', 'Enable balance checks for this gateway in Data sources.'],
   invalid_address: ['请输入 HTTPS 地址，本机可用 HTTP。地址不能包含密钥或查询参数。', 'Use HTTPS or local HTTP without credentials or query parameters.'],
   unauthorized: ['请检查 API 密钥及其查询权限。', 'Check your API key and its permissions.'],
   unsupported: ['无法识别额度接口，请检查地址或手动选择平台。', 'Check the address or select a platform manually.'],
@@ -23,7 +24,8 @@ const errors: Record<string, [string,string]> = {
 export default function RelayDialog({ account, close }: { account?: Account; close: () => void }) {
   const { t, i18n } = useTranslation()
   const zh = i18n.language.startsWith('zh')
-  const allowed = useSources(s => !!s.data?.quota.enabled)
+  const sources = useSources(s => s.data)
+  const allowed = sources?.quota.enabled
   const dialog = useRef<HTMLDialogElement>(null)
   const [customAddress, setCustomAddress] = useState('')
   const [platform, setPlatform] = useState<RelayPlatform | 'auto'>(account?.relay?.platform ?? 'auto')
@@ -31,6 +33,9 @@ export default function RelayDialog({ account, close }: { account?: Account; clo
   const address = fixedAddress || customAddress
   const official = officialRelay(address)
   const selected = platform === 'auto' ? official : platform
+  const permitted = selected ? canQueryRelay(sources, selected)
+    : relayKeys.some(id => (!address || !relayAddresses[id]) && canQueryRelay(sources, id))
+  const denied = errors.relay_permission_denied[zh ? 0 : 1]
   const hint = selected && relayPlatforms[selected]?.[zh ? 'zh' : 'en']
   const [name, setName] = useState(account?.name ?? '')
   const [busy, setBusy] = useState(false)
@@ -50,7 +55,7 @@ export default function RelayDialog({ account, close }: { account?: Account; clo
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (busy || !allowed) return
+    if (busy || !permitted) return
     const url = cleanApiAddress(address)
     if (!url || (!url.startsWith('https://') && !['localhost','127.0.0.1','[::1]'].includes(new URL(url).hostname))) return setError(errors.invalid_address[zh ? 0 : 1])
     if (!name.trim() || useBillingStore.getState().config.accounts.some(a =>
@@ -68,7 +73,7 @@ export default function RelayDialog({ account, close }: { account?: Account; clo
       const checked = Math.floor(Date.now() / 1000)
       const id = account?.id ?? crypto.randomUUID()
       const historyId = await relayHistoryId(id, url, key, result)
-      if (!useSources.getState().data?.quota.enabled) throw 'permission_denied'
+      if (!canQueryRelay(useSources.getState().data, result.platform)) throw 'relay_permission_denied'
       await save({ ...account, id, name: name.trim(), mode: 'api', rules: account?.rules ?? [],
         apiUrl: url, relay: { ...result, checked, historyId } })
       if (!result.unlimited && result.remaining != null && (!result.expiresAt || result.expiresAt > checked)) {
@@ -109,21 +114,21 @@ export default function RelayDialog({ account, close }: { account?: Account; clo
           </div>
           <label>{zh ? '中转站 API 地址' : 'Relay API URL'}<input type="url" required maxLength={500} placeholder="https://api.example.com/v1"
             readOnly={!!fixedAddress} value={address} disabled={busy} onChange={e => { setCustomAddress(e.target.value); setError('') }} /></label>
-          <label>{zh ? 'API 密钥' : 'API key'}<input key={platform + ':' + address} name="key" required type="password" autoComplete="off" disabled={busy} placeholder="sk-…" />
+          <label>{zh ? 'API 密钥' : 'API key'}<input key={platform + ':' + address} name="key" required type="password" autoComplete="off" disabled={busy || !permitted} placeholder="sk-…" />
             <span>{zh ? '密钥仅发送至上方站点，不在本机保存。' : 'Your key is sent only to the site above and is never saved.'}</span>
           </label>
           <p>{hint || (zh ? '无法自动识别时，请手动选择平台。' : 'Choose a platform if auto-detection fails.')}
             {zh ? ' 查询成功后使用站点读数，不导入调用记录，暂停本机估算扣减。' : ' A successful check replaces local estimates with the site reading. No calls are imported.'}</p>
-        </> : <>
-          <p>{errors.permission_denied[zh ? 0 : 1]}</p>
+        </> : <p>{errors.permission_denied[zh ? 0 : 1]}</p>}
+        {error ? <p role="alert">{error}</p> : allowed && !permitted && <p role="alert">{denied}</p>}
+        {(!permitted || error === denied) &&
           <button type="button" className="be-inline" onClick={() => { close(); useAppStore.getState().setPage('sources') }}>{t('nav.sources')} ↗</button>
-        </>}
-        {error && <p role="alert">{error}</p>}
+        }
       </div>
       <footer>
         {account?.relay && <button type="button" className="be-inline" disabled={busy} onClick={manual}>{zh ? '切回手动估算' : 'Use manual estimate'}</button>}
         <button type="button" disabled={busy} onClick={close}>{t('common.cancel')}</button>
-        {allowed && <button type="submit" disabled={busy} className="be-primary">{busy ? t('common.loading') : zh ? '授权并查询' : 'Authorize and check'}</button>}
+        {allowed && <button type="submit" disabled={busy || !permitted} className="be-primary">{busy ? t('common.loading') : zh ? '授权并查询' : 'Authorize and check'}</button>}
       </footer>
     </form>
   </dialog>

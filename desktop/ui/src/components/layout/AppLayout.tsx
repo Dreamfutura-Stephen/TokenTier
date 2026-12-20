@@ -1,4 +1,4 @@
-import { useSources } from '../../stores/sourceStore'
+import { canQueryRelay, useSources } from '../../stores/sourceStore'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import WindowChrome, { TITLEBAR_HEIGHT } from './WindowChrome'
@@ -6,10 +6,13 @@ import Sidebar from './Sidebar'
 import { useAppStore, type NavPage } from '../../stores/appStore'
 import { saveQuotaReadings, subscriptionReadings } from '../../lib/quotaHistory'
 import type { LocalChannels } from '../../lib/localChannels'
-import { isTauri, isWindowsPlatform, listen, setIslandVisible as setNativeIslandVisible } from '../../lib/tauri'
+import { invoke, isTauri, isWindowsPlatform, listen, setIslandVisible as setNativeIslandVisible } from '../../lib/tauri'
 import NotificationHost from '../NotificationHost'
 import { apiQuotaTarget } from '../ApiQuotaValue'
-import { useGatewayStore, type Channel } from '../../stores/gatewayStore'
+import { channelQuota } from '../../lib/quota'
+import { channelLabel, confirmedResets, expiryMessage, planExpiries, resetMessage, subscriptionWarnings, takeReminders } from '../../lib/planExpiry'
+import { useBillingStore } from '../../stores/billingStore'
+import { useGatewayStore } from '../../stores/gatewayStore'
 import { useNotificationStore } from '../../stores/notificationStore'
 
 const Sources = lazy(() => import('../../pages/Sources'))
@@ -96,76 +99,102 @@ function useExternalNavigation() {
   return { quotaTarget, closeQuota: () => setQuotaTarget(undefined) }
 }
 
-function getAvailablePercent(channel: Channel) {
-  if (channel.quotaUnit === 'percent') {
-    const used = channel.usedPercent ?? channel.quotaUsed
-    return typeof used === 'number' ? Math.max(0, 100 - used) : null
-  }
-
-  if (typeof channel.balance === 'number') {
-    const limit = channel.balanceLimit ?? channel.quotaLimit
-    return limit && limit > 0 ? Math.max(0, (channel.balance / limit) * 100) : null
-  }
-
-  if (typeof channel.quotaUsed === 'number' && channel.quotaLimit && channel.quotaLimit > 0) {
-    return Math.max(0, ((channel.quotaLimit - channel.quotaUsed) / channel.quotaLimit) * 100)
-  }
-
-  if (typeof channel.usedPercent === 'number') {
-    return Math.max(0, 100 - channel.usedPercent)
-  }
-
-  return null
-}
-
 function NotificationQuotaMonitor() {
-  const { t } = useTranslation()
-  const channels = useGatewayStore((state) => state.channels)
-  const loadChannels = useGatewayStore((state) => state.loadChannels)
-  const config = useNotificationStore((state) => state.config)
-  const emitNotification = useNotificationStore((state) => state.emit)
-  const warnedRef = useRef(new Set<string>())
+  const { t, i18n } = useTranslation()
+  const channels = useGatewayStore(s => s.channels)
+  const accounts = useBillingStore(s => s.config.accounts)
+  const sub2api = useSources(s => canQueryRelay(s.data, 'sub2api'))
+  const config = useNotificationStore(s => s.config)
+  const emit = useNotificationStore(s => s.emit)
+  const warned = useRef(new Set<string>())
+  const previous = useRef<LocalChannels | undefined>(undefined)
+  const [snapshot, setSnapshot] = useState<LocalChannels>()
 
   useEffect(() => {
+    void useGatewayStore.getState().loadChannels()
     if (!isTauri) return
-    // Store the native poller's measurements even when no report is mounted.
-    const listener = listen<Omit<LocalChannels, 'channels'>>('quota-checked', ({ payload }) => {
+    let active = true
+    function accept(data: LocalChannels) {
+      if (!active || !useSources.getState().data?.quota.enabled) return
       const now = Date.now() / 1000
-      saveQuotaReadings(subscriptionReadings({ ...payload, channels: [] }, now), now)
+      saveQuotaReadings(subscriptionReadings(data, now), now)
+      setSnapshot(old => old && old.quota.checked > data.quota.checked ? old : data)
+    }
+    // Subscribe first so a completed native poll cannot be missed on launch.
+    const listener = listen<Omit<LocalChannels, 'channels'>>('quota-checked', ({ payload }) => {
+      accept({ ...payload, channels: [] })
     }).catch(() => undefined)
-    return () => { void listener.then(dispose => dispose?.()) }
+    void listener.then(async () => {
+      if (active) accept(await invoke<LocalChannels>('get_local_channels'))
+    }).catch(() => undefined)
+    return () => { active = false; void listener.then(dispose => dispose?.()) }
   }, [])
 
   useEffect(() => {
-    void loadChannels()
-  }, [loadChannels])
+    if (config.planExpiry && (sub2api || channels.some(c => c.billingAccountId && c.expiresAt))) {
+      void useBillingStore.getState().load()
+    }
+  }, [config.planExpiry, sub2api, channels])
 
   useEffect(() => {
-    if (!config.quotaWarning) return
-
-    channels.forEach((channel) => {
-      const availablePercent = getAvailablePercent(channel)
-      if (availablePercent == null) return
-
-      const key = `${channel.id}:${config.quotaThreshold}`
-      if (availablePercent <= config.quotaThreshold && !warnedRef.current.has(key)) {
-        warnedRef.current.add(key)
-        emitNotification({
-          type: 'quotaWarning',
-          title: t('settings.quotaWarning'),
-          body: t('settings.quotaWarningTriggered', {
-            name: channel.name,
-            percent: Math.max(0, Math.round(availablePercent)),
-            threshold: config.quotaThreshold,
-          }),
-        })
+    if (!config.planExpiry) return
+    const check = () => {
+      const sources = useSources.getState().data
+      if (!sources?.quota.enabled) return
+      const plans = planExpiries(snapshot, channels, accounts, canQueryRelay(sources, 'sub2api'))
+      for (const plan of takeReminders(plans, useNotificationStore.getState().config, new Date())) {
+        void emit({ type: 'planExpiry', ...expiryMessage(plan, i18n.language) })
       }
+    }
+    check()
+    // Keep monitoring in the tray. A resumed WebView catches up only for today.
+    let active = true
+    const ticks = isTauri ? listen('notification-tick', () => {
+      if (active) check()
+    }).catch(() => undefined) : undefined
+    const timer = window.setInterval(check, 30_000)
+    window.addEventListener('focus', check)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      active = false
+      void ticks?.then(dispose => dispose?.())
+      window.clearInterval(timer)
+      window.removeEventListener('focus', check)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [config, snapshot, channels, accounts, sub2api, emit, i18n])
 
-      if (availablePercent > config.quotaThreshold + 5) {
-        warnedRef.current.delete(key)
-      }
-    })
-  }, [channels, config.quotaThreshold, config.quotaWarning, emitNotification, t])
+  useEffect(() => {
+    if (!snapshot?.quota.checked) return
+    const prior = previous.current
+    previous.current = snapshot
+    if (!useNotificationStore.getState().config.quotaRefresh || !useSources.getState().data?.quota.enabled) return
+    for (const { name, percent } of confirmedResets(prior, snapshot, Date.now() / 1000)) {
+      void emit({ type: 'quotaRefresh', title: t('settings.quotaRefresh'), body: resetMessage(name, percent, i18n.language) })
+    }
+  }, [snapshot, emit, t, i18n])
+
+  useEffect(() => {
+    if (!config.quotaWarning || !useSources.getState().data?.quota.enabled) return
+    const now = Date.now() / 1000
+    function warn(id: string, name: string, percent: number) {
+      const key = id + ':' + config.quotaThreshold
+      if (percent > config.quotaThreshold + 5) warned.current.delete(key)
+      if (percent > config.quotaThreshold || warned.current.has(key)) return
+      warned.current.add(key)
+      void emit({
+        type: 'quotaWarning',
+        title: t('settings.quotaWarning'),
+        body: t('settings.quotaWarningTriggered', { name, percent: Math.round(percent), threshold: config.quotaThreshold }),
+      })
+    }
+    for (const channel of channels) {
+      if (channel.status !== 'ACTIVE' || channel.planType === 'local') continue
+      const { percent } = channelQuota(channel, now)
+      if (percent != null) warn('channel:' + channel.id, channelLabel(channel), percent)
+    }
+    for (const { key, name, percent } of subscriptionWarnings(snapshot, now)) warn(key, name, percent)
+  }, [channels, snapshot, config.quotaThreshold, config.quotaWarning, emit, t])
 
   return null
 }

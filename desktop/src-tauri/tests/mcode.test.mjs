@@ -22,13 +22,17 @@ function client(t) {
   write('chunks/chunk-login.js', `
     // Shared MCode OAuth requires explicit
     export function session() {
-      return {credentialStore: {}, readValidLease: async () => process.env.EXPIRED ? null : {}}
+      return {credentialStore: {}, readValidLease: async () => process.env.EXPIRED ? null : { realUserID: process.env.PROFILE, accessToken: process.env.TEST_TOKEN }}
     }
   `)
   write('chunks/chunk-plan.js', `
     export class Account {
       constructor(options) { this.options = options }
       async getTokenPlanAccountStatus() {
+        if (process.env.RESOLVED) this.resolvedIdentity = {
+          realUserID: process.env.RESOLVED, userName: process.env.USER_NAME,
+          userEmail: process.env.USER_EMAIL, accessToken: process.env.TEST_TOKEN,
+        }
         if (process.env.UNEXPECTED) await this.options.fetchImpl('https://example.invalid/')
         if (process.env.SLOW) {
           for (const path of ['/v1/api/user/info', '/matrix/api/v1/user/get_user_extra_info',
@@ -47,7 +51,7 @@ function client(t) {
           }
         }
         return { hasTokenPlan: !process.env.INACTIVE, quotaState: process.env.UNAVAILABLE ? 'unavailable' : 'available',
-          summary: { tier: process.env.TIER, creditBalance: 'private', expiresAtMs: process.env.LAPSED ? 1 : Date.now()+60000 },
+          summary: { tier: process.env.TIER, creditBalance: 'private', expiresAtMs: process.env.LAPSED ? 1 : Number(process.env.EXPIRES_MS) },
           quota: {
           account: 'private', fiveHour: { remainingPercent: 0, unlimited: false, resetAtMs: 1234, id: 'private', tier: 'private' }
         }}
@@ -97,6 +101,40 @@ test('MiniMax retries a temporary outage once, separates network and login issue
   assert.deepEqual(JSON.parse(partial), { tier: 'Build', region: 'cn', network: true })
 })
 
+test('MiniMax profile markers separate accounts without exporting the login or rotating credentials', t => {
+  const { run } = client(t)
+  const read = (PROFILE, TEST_TOKEN) => {
+    const [code, body] = run({ PROFILE, TEST_TOKEN })
+    assert.equal(code, 0)
+    assert.ok(!body.includes(PROFILE) && !body.includes(TEST_TOKEN))
+    return JSON.parse(body).profile
+  }
+  const one = read('private-one', 'token-a')
+  assert.match(one, /^[a-f0-9]{16}$/)
+  assert.equal(read('private-one', 'token-b'), one)
+  assert.notEqual(read('private-two', 'token-b'), one)
+})
+
+test('MiniMax uses an already resolved billing identity without disclosing names or credentials', t => {
+  const { run } = client(t)
+  const data = { RESOLVED: '5455321215442', TEST_TOKEN: 'private-token', USER_NAME: 'ExampleUser', USER_EMAIL: 'john@secret.example' }
+  const result = changes => {
+    const [code, body] = run({ ...data, ...changes })
+    assert.equal(code, 0)
+    assert.doesNotMatch(body, /5455321215442|private-token|ExampleUser|john|secret\.example|@/)
+    return JSON.parse(body)
+  }
+  assert.equal(result().maskedName, 'Exa***')
+  assert.equal(result().profile, result({ PROFILE: data.RESOLVED }).profile)
+  assert.match(result().profile, /^[a-f0-9]{16}$/)
+  assert.equal(result({ USER_NAME: '' }).maskedName, 'joh***')
+  assert.equal(result({ USER_NAME: '测试名字' }).maskedName, '测试名***')
+  for (const USER_NAME of ['abc', '1212334', 'foo***', 'foo…', 'foo bar', 'foo@bar@baz', 'abc+tag']) {
+    assert.equal(result({ USER_NAME, USER_EMAIL: '' }).maskedName, undefined)
+  }
+  assert.equal(result({ PROFILE: 'another-account' }).maskedName, undefined)
+})
+
 test('only quota fields leave the client, including a real zero balance', t => {
   const { run } = client(t)
   const [status, response] = run()
@@ -130,4 +168,14 @@ test('MiniMax keeps enough time for the final quota check after three slow membe
   const [status, response] = client(t).run({ SLOW: 'yes', TIER: 'Build' })
   assert.equal(status, 0)
   assert.equal(JSON.parse(response).fiveHour.remainingPercent, 0)
+})
+
+test('MiniMax exports only the actual plan expiry in seconds, even without limits', t => {
+  const { run } = client(t)
+  for (const UNAVAILABLE of ['1', '']) {
+    const [code, response] = run({ TIER: 'Build', EXPIRES_MS: '4102444800250', UNAVAILABLE })
+    assert.equal(code, 0)
+    assert.equal(JSON.parse(response).expiresAt, 4102444800)
+    assert.doesNotMatch(response, /private|creditBalance|expiresAtMs/)
+  }
 })

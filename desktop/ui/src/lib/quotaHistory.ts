@@ -1,30 +1,40 @@
-import { currentWindows, type LocalChannels } from './localChannels.ts'
+import { currentWindows, subscriptionId, type LocalChannels } from './localChannels.ts'
 import type { RelayQuota } from './billingTypes'
 import type { Channel } from '../stores/gatewayStore'
 
-export type Point = [at: number, remaining: number, reset: number | null]
+const proTiers = [100, 200, 500] as const
+type ProTier = typeof proTiers[number]
+export type Point = [at: number, remaining: number, reset: number | null, proTier?: ProTier]
+
+export function codexProTier(plan?: string) {
+  return proTiers.find(tier => plan === 'ChatGPT Pro ' + tier)
+}
 type Reading = { id: string; point: Point }
 export type History = Record<string, Point[]>
 const key = 'tokentier.quota-history.v1'
 const year = 366 * 86400
 const maxPoints = 6000
 
-// Persist only application identifiers, timestamps, window durations and measured values.
+// Only the numeric Pro tier can accompany a measurement. Never store account labels.
 export function subscriptionReadings(snapshot: LocalChannels | undefined, now: number, includeCached = false): Reading[] {
   if (!snapshot || !Number.isSafeInteger(snapshot.quota.checked)) return []
+  const accounts = snapshot.quota.accounts ?? []
   const sources = [
-    { id: 'codex', cached: snapshot.quota.cached, checked: snapshot.quota.codexChecked, windows: snapshot.codexMode === 'api' ? [] : snapshot.quota.windows },
+    { id: 'codex', plan: snapshot.quota.plan, cached: snapshot.quota.cached, checked: snapshot.quota.codexChecked, windows: snapshot.codexMode === 'api' ? [] : snapshot.quota.windows },
     ...(snapshot.quota.installed ?? []).filter(agent => agent.id !== 'codex' && /^[a-z0-9_-]{1,32}$/.test(agent.id)),
-  ]
-  return sources.flatMap(source => {
-    if (source.cached && (!includeCached || !source.checked)) return []
+  ].filter(source => !accounts.some(a => a.id === source.id))
+  return [...accounts, ...sources].flatMap(source => {
+    const cached = source.cached || ('current' in source && !source.current)
+    if (cached && (!includeCached || !source.checked)) return []
     const checked = source.checked ?? snapshot.quota.checked
     if (!Number.isSafeInteger(checked)) return []
-    return currentWindows(snapshot, now, source.windows ?? [], checked, source.cached)
+    const key = 'number' in source ? subscriptionId(source) : source.id
+    const tier = source.id === 'codex' ? codexProTier(source.plan ?? undefined) : undefined
+    return currentWindows(snapshot, now, source.windows ?? [], checked, cached)
       .filter(w => Number.isSafeInteger(w.minutes) && Number.isFinite(w.remaining) && (w.reset == null || Number.isSafeInteger(w.reset)))
       .map((w): Reading => ({
-        id: source.id + ':' + w.minutes,
-        point: [checked, w.remaining, w.reset ?? null],
+        id: key + ':' + w.minutes,
+        point: tier ? [checked, w.remaining, w.reset ?? null, tier] : [checked, w.remaining, w.reset ?? null],
       }))
   })
 }
@@ -72,8 +82,10 @@ export function decodeHistory(data: string | null): History {
   try {
     const raw = JSON.parse(data ?? '{}')
     for (const [id, series] of Object.entries(raw)) {
-      if (!Array.isArray(series) || !/^(?:[a-z0-9_-]{1,32}:\d+|balance:[a-f0-9]{32}:(?:USD|CNY|credits))$/.test(id)) continue
-      const points = series.filter(p => Array.isArray(p) && p.length === 3 && Number.isSafeInteger(p[0])
+      if (!Array.isArray(series) || !/^(?:[a-z0-9_-]{1,32}(?:@[1-9]\d{0,9}(?:-[a-f0-9]{16})?)?:\d+|balance:[a-f0-9]{32}:(?:USD|CNY|credits))$/.test(id)) continue
+      const points = series.filter(p => Array.isArray(p)
+        && (p.length === 3 || (p.length === 4 && /^codex[:@]/.test(id) && proTiers.includes(p[3])))
+        && Number.isSafeInteger(p[0])
         && p[0] > 0 && Number.isFinite(p[1]) && (p[2] == null || Number.isSafeInteger(p[2]))
         && (id.startsWith('balance:') || (p[1] >= 0 && p[1] <= 100 && (p[2] == null || p[2] > p[0]))))
       if (points.length) result[id] = points.slice(-maxPoints)
@@ -95,8 +107,8 @@ export function appendReadings(history: History, additions: Reading[], now: numb
     const series = next[id] ?? []
     if (point[0] <= (series.at(-1)?.[0] ?? 0)) continue
     // Keep recent samples for forecasts. Older history needs only changes and periodic anchors.
-    const retained = series.filter(([at, value, reset], i) => !i || at >= now - 86400
-      || value !== series[i - 1][1] || reset !== series[i - 1][2]
+    const retained = series.filter(([at, value, reset, tier], i) => !i || at >= now - 86400
+      || value !== series[i - 1][1] || reset !== series[i - 1][2] || tier !== series[i - 1][3]
       || Math.floor(at / 10800) !== Math.floor(series[i - 1][0] / 10800))
     next[id] = [...retained, point].slice(-maxPoints)
     changed = true
@@ -135,7 +147,8 @@ export function periodHistory(series: Point[], range: { start: string; end: stri
 
 export function sameQuotaCycle(previous: Point, next: Point) {
   const gap = next[0] - previous[0]
-  return gap > 0 && gap <= 1800 && previous[2] === next[2] && previous[1] >= next[1] && previous[1] <= 100
+  return gap > 0 && gap <= 1800 && previous[2] === next[2] && previous[3] === next[3]
+    && previous[1] >= next[1] && previous[1] <= 100
 }
 
 type Forecast = {

@@ -1,9 +1,9 @@
 import { relayName, type RelayScope } from '../../lib/relayPlatforms.ts'
 import type { ApiDeductions } from '../../lib/billing'
 import type { BillingConfig } from '../../lib/billingTypes'
-import type { LocalChannels, QuotaIssue } from '../../lib/localChannels'
-import { quotaRows } from '../../lib/quota.ts'
-import { appendReadings, quotaForecast, subscriptionReadings, type History, type Point } from '../../lib/quotaHistory.ts'
+import { accountDisplay, subscriptionId, type LocalChannels, type QuotaIssue } from '../../lib/localChannels.ts'
+import { codexCredits, quotaRows, type CreditUsage } from '../../lib/quota.ts'
+import { appendReadings, codexProTier, quotaForecast, subscriptionReadings, type History, type Point } from '../../lib/quotaHistory.ts'
 import { localUsageAgents } from '../../lib/usageMetrics.ts'
 import type { Channel } from '../../stores/gatewayStore'
 
@@ -14,9 +14,12 @@ export function cycle(minutes: number, zh: boolean) {
 }
 
 type Row = {
+  creditUsage?: CreditUsage
   id: string
   name: string
   plan?: string
+  maskedName?: string
+  accountNumber?: number
   minutes?: number
   unit: string
   points: Point[]
@@ -45,9 +48,15 @@ export function quotaData(snapshot: LocalChannels | undefined, history: History,
     if (ch.planType === 'subscription') subscriptions.set(ch.agentType, ch.planLabel)
   }
   if (snapshot?.codexMode === 'api') subscriptions.delete('codex')
-  else if (snapshot?.codexMode === 'subscription' || snapshot?.quota.plan) subscriptions.set('codex', snapshot.quota.plan)
+  else if (snapshot?.codexMode === 'subscription' || snapshot?.quota.plan || codexCredits(snapshot, now)) subscriptions.set('codex', snapshot?.quota.plan)
   for (const agent of installed) {
     if (agent.plan || (agent.id === 'minimax' && agent.issue === 'network')) subscriptions.set(agent.id, agent.plan)
+  }
+  const accounts = new Map((snapshot?.quota.accounts ?? []).map(a => [subscriptionId(a), a]))
+  const identified = new Set([...accounts.values()].map(a => a.id))
+  for (const [key, account] of accounts) {
+    subscriptions.delete(account.id)
+    subscriptions.set(key, account.plan ?? undefined)
   }
   const rows: Row[] = []
   const unavailable: string[] = []
@@ -56,38 +65,49 @@ export function quotaData(snapshot: LocalChannels | undefined, history: History,
   for (const id of [...live.keys(), ...Object.keys(merged)]) {
     if (id.startsWith('balance:') || (id.startsWith('codex:') && snapshot?.codexMode === 'api')) continue
     const agent = id.split(':')[0]
+    // Old unscoped data or a previous authorization cannot identify a current account.
+    if (identified.has(agent) || (agent.includes('@') && !accounts.has(agent))) continue
     if (!windows.has(agent)) windows.set(agent, new Set())
     windows.get(agent)!.add(id)
   }
-  for (const agent of new Set([...windows.keys(), ...subscriptions.keys()])) {
+  for (const key of new Set([...windows.keys(), ...subscriptions.keys()])) {
+    const account = accounts.get(key)
+    const agent = account?.id ?? key
     const device = devices.get(agent)
     const name = device?.name ?? localUsageAgents[agent as keyof typeof localUsageAgents] ?? agent
-    const base = { name, plan: subscriptions.get(agent), subscription: true, unit: '%', issue: device?.issue }
-    const keys = windows.get(agent)
-    if (!keys) {
-      rows.push({ ...base, id: agent, points: [], status: 'missing' })
-      continue
-    }
-    for (const id of [...keys].sort((a,b) => Number(a.split(':')[1]) - Number(b.split(':')[1]))) {
+    const base = { name, plan: subscriptions.get(key), subscription: true, unit: '%',
+      ...(account && accountDisplay(account, snapshot?.quota.accounts ?? [])), issue: account && !account.current ? undefined : device?.issue }
+    const creditUsage = agent === 'codex' ? codexCredits(snapshot, now, account) : undefined
+    const keys = windows.get(key)
+
+    const first = rows.length
+    for (const id of [...(keys ?? [])].sort((a,b) => Number(a.split(':')[1]) - Number(b.split(':')[1]))) {
       const points = merged[id]
       const last = points.at(-1)!
-      const cached = agent === 'codex' ? snapshot?.quota.cached : device?.cached
+      const cached = account ? account.cached || !account.current : agent === 'codex' ? snapshot?.quota.cached : device?.cached
       const fresh = !cached && live.get(id)?.[0] === last[0] && last[0] <= now
       const minutes = Number(id.split(':')[1])
       const expired = (last[2] != null && last[2] <= now) || last[0] > now || now - last[0] >= minutes * 60
-      const inactive = agent === 'codex' ? snapshot?.quota.signedOut :
+      const changedTier = last[3] != null && !!base.plan && last[3] !== codexProTier(base.plan)
+      if (account && !account.current && (expired || !live.has(id))) continue
+      const inactive = account ? changedTier : agent === 'codex' ? snapshot?.quota.signedOut || changedTier :
         !cached && (device?.issue === 'login' || (device?.issue === 'noLimit' && !device.plan))
       const current = expired || inactive ? undefined : last[1]
       rows.push({
         ...base, id, minutes, points, current, percent: current,
+        creditUsage: rows.length === first ? creditUsage : undefined,
         checked: last[0], reset: last[2] ?? undefined,
         status: inactive ? 'missing' : expired ? 'expired' : fresh ? 'live' : 'last',
         forecast: fresh && !expired && !inactive ? quotaForecast(points, now) : undefined,
       })
     }
+    if (rows.length === first && (creditUsage || (!keys && (!account || account.current)))) {
+      rows.push({ ...base, id: key, creditUsage, points: [], checked: creditUsage && (account?.checked ?? snapshot?.quota.checked),
+        status: creditUsage && account?.cached ? 'last' : 'missing' })
+    }
   }
   for (const agent of installed) {
-    if (!windows.has(agent.id) && !subscriptions.has(agent.id)) unavailable.push(agent.name)
+    if (!identified.has(agent.id) && !windows.has(agent.id) && !subscriptions.has(agent.id)) unavailable.push(agent.name)
   }
 
   // Use the dashboard's billing associations. A configured expiry is not a rolling reset.
@@ -98,7 +118,7 @@ export function quotaData(snapshot: LocalChannels | undefined, history: History,
       const { historyId: id, unit, checked, expiresAt, unlimited, platform } = item.relay
       const points = merged[id] ?? []
       others.push({ id, name, unit, checked, points, subscription: false, expires: expiresAt ?? undefined,
-        plan: relayName(platform), relayScope: item.relay.scope, unlimited: !quota?.expired && unlimited,
+        creditUsage: item.creditUsage, plan: relayName(platform), relayScope: item.relay.scope, unlimited: !quota?.expired && unlimited,
         current: quota?.remaining, percent: quota?.percent, status: quota?.expired ? 'expired' : 'manual' })
       continue
     }
@@ -113,13 +133,13 @@ export function quotaData(snapshot: LocalChannels | undefined, history: History,
         current: quota?.expired ? undefined : latest[1], status: quota?.expired ? 'expired' : 'manual', subscription: false })
     }
     if (balances.length) continue
-    if (!subscription && quota?.remaining == null) {
+    if (!subscription && quota?.remaining == null && !item.creditUsage) {
       if (channel) unavailable.push(name)
       continue
     }
     const target = subscription ? rows : others
     const plan = [item.detail, channel?.planLabel].filter((part, i, list) => part && list.indexOf(part) === i).join(' · ')
-    target.push({ id: item.id, name, plan, subscription, points: [], expires,
+    target.push({ id: item.id, name, plan, creditUsage: item.creditUsage, subscription, points: [], expires,
       unit: item.manualUnit || (quota?.unit === 'balance' && channel?.currency) || quota?.unit || '',
       current: quota?.remaining, percent: quota?.percent,
       status: quota?.expired ? 'expired' : quota?.remaining == null ? 'missing' : item.manualUnit ? 'manual' : 'channel' })

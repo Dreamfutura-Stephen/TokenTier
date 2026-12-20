@@ -10,6 +10,8 @@ pub struct Agent {
     name: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) plan: Option<String>,
+    #[serde(rename = "expiresAt", skip_serializing_if = "Option::is_none")]
+    pub(super) expires_at: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) region: Option<&'static str>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -28,6 +30,7 @@ impl Agent {
             id,
             name,
             plan: None,
+            expires_at: None,
             region: None,
             windows: vec![],
             issue: None,

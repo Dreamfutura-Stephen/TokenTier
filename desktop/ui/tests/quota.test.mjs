@@ -183,3 +183,20 @@ test('MiniMax failure, loading, reset and a true zero have distinct states', () 
   assert.equal(quotaRows(desktop, [], [], empty, now + 241)[0].issue, 'expired')
   assert.equal(quotaRows(desktop, [], [], empty, now)[0].windows[0].remaining, 0)
 })
+
+test('the current Codex tier alone owns the quota windows after a plan change', () => {
+  const device = { ...snapshot, quota: { ...snapshot.quota, plan: 'ChatGPT Pro 200' } }
+  const logs = [100, 200, 500].map(tier => ({
+    agentType: 'codex', provider: 'OpenAI', planType: 'subscription', planLabel: 'ChatGPT Pro ' + tier, totalTokens: tier,
+  }))
+  const rows = quotaRows(device, [], logs, empty, now)
+  assert.equal(rows.length, 3)
+  for (const log of logs) {
+    const row = rows.find(r => r.detail === log.planLabel)
+    assert.equal(row.tokens, log.totalTokens)
+    assert.equal(row.windows?.length ?? 0, log.totalTokens === 200 ? 2 : 0)
+  }
+  const api = quotaRows({ ...device, codexMode: 'api' }, [], [], empty, now)
+  assert.equal(api[0].detail, 'OpenAI')
+  assert.equal(api[0].windows.length, 0)
+})

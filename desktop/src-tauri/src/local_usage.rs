@@ -159,6 +159,8 @@ pub struct IslandUsage {
     agents: BTreeMap<String, Vec<[u64; 3]>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     plans: BTreeMap<String, Vec<[u64; 3]>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    tasks: BTreeMap<String, Vec<[u64; 3]>>,
     #[serde(skip)]
     pub(super) activity: Vec<PlanActivity>,
 }
@@ -204,6 +206,7 @@ impl Snapshot {
         let mut models = Breakdown::default();
         let mut agents = Breakdown::default();
         let mut plans = Breakdown::default();
+        let mut tasks = island::Tasks::default();
         let mut logins = Logins::new(quota, checked);
         // History::snapshot sorts newest first, so each bucket is contiguous.
         for log in &self.logs {
@@ -231,6 +234,7 @@ impl Snapshot {
                 models.add(island_model(&log.model), start, log.total_tokens, 12_000);
                 agents.add(agent, start, log.total_tokens, 5_000);
                 plans.add(plan, start, log.total_tokens, 5_000);
+                tasks.record(agent, log, start);
             }
         }
         buckets.reverse();
@@ -250,6 +254,7 @@ impl Snapshot {
             models: models.finish(),
             agents: agents.finish(),
             plans: plans.finish(),
+            tasks: tasks.finish(),
             activity: logins.finish(),
         }
     }
@@ -982,7 +987,8 @@ mod tests {
                 "buckets": [[now - 190 * 86_400, 1, 1], [now - 1800, 8, 1], [now - 900, 40, 2]],
                 "models": {"": [[now - 1800, 8, 1], [now - 900, 40, 2]]},
                 "agents": {"codex": [[now - 900, 13, 1]], "dsh": [[now - 900, 27, 1]], "claude": [[now - 1800, 8, 1]]},
-                "plans": {"": [[now - 1800, 8, 1], [now - 900, 40, 2]]}
+                "plans": {"": [[now - 1800, 8, 1], [now - 900, 40, 2]]},
+                "tasks": {"": [[now - 1800, 8, 1], [now - 900, 40, 2]]}
             })
         );
     }
@@ -1001,9 +1007,13 @@ mod tests {
                 },
             );
         }
-        let usage = history
-            .snapshot(BTreeSet::new())
-            .island_usage(1_800_000_000);
+        let mut snapshot = history.snapshot(BTreeSet::new());
+        for log in &mut snapshot.logs {
+            log.session_id = Some(log.event_id.clone());
+        }
+        let usage = snapshot.island_usage(1_800_000_000);
+        assert_eq!(usage.tasks.len(), 257);
+        assert_eq!(usage.tasks[""], [[1_800_000_000, 44, 44]]);
         assert_eq!(usage.models.len(), 257);
         assert_eq!(usage.models[""], [[1_800_000_000, 44, 44]]);
         for field in [1, 2] {
@@ -1691,7 +1701,7 @@ mod tests {
         let upgraded = Cache::default().refresh(&path, &roots);
         assert_eq!(upgraded.logs.len(), 3);
         assert_eq!(upgraded.logs[0].plan_label, None);
-        assert_eq!(upgraded.logs[1].plan_label, Some("ChatGPT Pro Max"));
+        assert_eq!(upgraded.logs[1].plan_label, Some("ChatGPT Pro 500"));
         assert_eq!(upgraded.logs[2].plan_label, Some("ChatGPT Plus"));
         let stored: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(stored["plan_labels_indexed"], true);
@@ -1714,7 +1724,7 @@ mod tests {
         let initial = Cache::default().refresh(&path, &roots);
         let expected = serde_json::to_value(&initial.logs).unwrap();
         assert_eq!(expected[0]["planType"], "subscription");
-        assert_eq!(expected[0]["planLabel"], "ChatGPT Pro");
+        assert_eq!(expected[0]["planLabel"], "ChatGPT Pro 200");
         let raw = fs::read_to_string(&path).unwrap();
         assert!(!raw.contains("private-data"));
         for index in ["plans_indexed", "plan_labels_indexed"] {
@@ -1734,8 +1744,19 @@ mod tests {
         }
         // A removed source cannot be replayed. Retain counters and discard untrusted labels.
         fs::remove_file(dir.0.join("rollout.jsonl")).unwrap();
+        for (legacy, tier) in [
+            ("ChatGPT Pro Lite", "ChatGPT Pro 100"),
+            ("ChatGPT Pro", "ChatGPT Pro 200"),
+            ("ChatGPT Pro Max", "ChatGPT Pro 500"),
+        ] {
+            fs::write(&path, raw.replace("ChatGPT Pro 200", legacy)).unwrap();
+            let snapshot = Cache::default().refresh(&path, &roots);
+            assert_eq!(snapshot.logs.len(), 1);
+            assert_eq!(snapshot.logs[0].plan_label, Some(tier));
+            assert_eq!(snapshot.logs[0].total_tokens, 4);
+        }
         let mut old: serde_json::Value =
-            serde_json::from_str(&raw.replace("ChatGPT Pro", "private-account")).unwrap();
+            serde_json::from_str(&raw.replace("ChatGPT Pro 200", "private-account")).unwrap();
         old.as_object_mut().unwrap().remove("plan_labels_indexed");
         fs::write(&path, old.to_string()).unwrap();
         let snapshot = Cache::default().refresh(&path, &roots);

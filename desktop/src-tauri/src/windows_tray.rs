@@ -1,5 +1,6 @@
 //! Windows notification area flyout. Only the main WebView owns startup preferences.
-use crate::tray_behavior::{placement, Clicks, Rect, TrayPolicy};
+use crate::island_notification::Notice;
+use crate::tray_behavior::{badged_icon, placement, Clicks, Rect, TrayPolicy};
 use crate::{navigate_main_window, restore_main_window};
 use std::{
     sync::{
@@ -8,10 +9,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::{
-    AppHandle, CustomMenuItem, Manager, PhysicalPosition, PhysicalSize, SystemTray,
-    SystemTrayEvent, SystemTrayMenu, SystemTrayMenuItem,
-};
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, SystemTray, SystemTrayEvent};
 use tokio::sync::Notify;
 
 pub const PANEL: &str = "floating-island";
@@ -19,34 +17,123 @@ const TRAY_ID: &str = "tokentier";
 
 #[derive(Default)]
 pub struct Tray {
+    icon: Option<tauri::Icon>,
+    notice: Mutex<Option<(Instant, String)>>,
     started: AtomicBool,
     policy: Mutex<TrayPolicy>,
     clicks: Mutex<Clicks>,
     pub refresh: Notify,
 }
 
+impl Tray {
+    pub fn new(icon: Option<tauri::Icon>) -> Self {
+        Self {
+            icon,
+            ..Default::default()
+        }
+    }
+}
+
+pub fn notify(app: &AppHandle, message: Notice) -> Result<bool, String> {
+    let tray = app.state::<Tray>();
+    let (icon, panel) = tray.policy.lock().unwrap().notice_targets();
+    if !icon {
+        return Ok(false);
+    }
+    let Some(handle) = app.tray_handle_by_id(TRAY_ID) else {
+        return Ok(false);
+    };
+    // Explorer accepts up to 127 UTF-16 code units. Bound even all-emoji messages.
+    let tip = format!("{} · {}", message.title, message.body)
+        .chars()
+        .take(63)
+        .collect::<String>();
+    let token = Instant::now();
+    let mut active = tray.notice.lock().unwrap();
+    let mut sent = handle.set_tooltip(&tip).is_ok();
+    if let Some(icon) = tray.icon.as_ref().and_then(badged_icon) {
+        sent |= handle.set_icon(icon).is_ok();
+    }
+    if panel {
+        if let Some(window) = app.get_window(PANEL) {
+            sent |= window.emit("island-notification", message).is_ok();
+        }
+    }
+    if !sent {
+        return Ok(false);
+    }
+    *active = Some((token, tip));
+    drop(active);
+
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        let app = handle.clone();
+        let _ = handle.run_on_main_thread(move || clear_notice(&app, Some(token)));
+    });
+    Ok(true)
+}
+
+fn clear_notice(app: &AppHandle, token: Option<Instant>) {
+    let tray = app.state::<Tray>();
+    let visible = tray.policy.lock().unwrap().visible;
+    let mut active = tray.notice.lock().unwrap();
+    let Some((current, _)) = active.as_ref() else {
+        return;
+    };
+    // An earlier timer must never clear a newer notice, even with identical text.
+    if token.is_some_and(|key| key != *current) {
+        return;
+    }
+    *active = None;
+    if visible {
+        if let Some(handle) = app.tray_handle_by_id(TRAY_ID) {
+            let _ = handle.set_tooltip(tooltip());
+            if let Some(icon) = &tray.icon {
+                let _ = handle.set_icon(icon.clone());
+            }
+        }
+    }
+    if let Some(window) = app.get_window(PANEL) {
+        let _ = window.emit("island-notification", ());
+    }
+}
+
+fn tooltip() -> &'static str {
+    if crate::tray_language::current() == "zh" {
+        "TokenTier · 双击打开主窗口，右键显示菜单"
+    } else {
+        "TokenTier · Double-click to open, right-click for the menu"
+    }
+}
+
 fn menu() -> SystemTray {
-    let menu = SystemTrayMenu::new()
-        .add_item(CustomMenuItem::new("show", "打开 TokenTier"))
-        .add_item(CustomMenuItem::new("hide", "隐藏主窗口"))
-        .add_native_item(SystemTrayMenuItem::Separator)
-        .add_item(CustomMenuItem::new("stats", "数据洞察"))
-        .add_item(CustomMenuItem::new("logs", "日志"))
-        .add_item(CustomMenuItem::new("agents", "智能体配置"))
-        .add_item(CustomMenuItem::new("settings", "设置"))
-        .add_item(CustomMenuItem::new("about", "关于 TokenTier"))
-        .add_native_item(SystemTrayMenuItem::Separator)
-        .add_item(CustomMenuItem::new("restart", "重启 TokenTier"))
-        .add_item(CustomMenuItem::new("quit", "退出 TokenTier"));
     SystemTray::new()
         .with_id(TRAY_ID)
-        .with_menu(menu)
-        .with_tooltip("TokenTier · 双击打开主窗口，右键显示菜单")
+        .with_menu(crate::tray_language::menu())
+        .with_tooltip(tooltip())
+}
+
+pub fn sync_language(app: &AppHandle) -> Result<(), String> {
+    let tray = app.state::<Tray>();
+    tray.refresh.notify_one();
+    if tray.policy.lock().unwrap().visible {
+        if let Some(handle) = app.tray_handle_by_id(TRAY_ID) {
+            handle
+                .set_menu(crate::tray_language::menu())
+                .map_err(|e| e.to_string())?;
+            let active = tray.notice.lock().unwrap();
+            let tip = active.as_ref().map_or(tooltip(), |(_, tip)| tip.as_str());
+            handle.set_tooltip(tip).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
 }
 
 // A hidden tray WebView retains its DOM between opens and does not receive
 // normal island updates. Clear it immediately on any permission change.
 pub(crate) fn reset_snapshot(app: &AppHandle) {
+    clear_notice(app, None);
     if let Some(panel) = app.get_window(PANEL) {
         let _ = panel.emit("tray-reset", ());
     }
@@ -92,7 +179,13 @@ pub fn configure(app: &AppHandle, requested: TrayPolicy) -> Result<(), String> {
     });
     let active = *policy;
     drop(policy);
+    if !active.visible {
+        clear_notice(app, None);
+    }
     if !active.quick_view {
+        if let Some(window) = app.get_window(PANEL) {
+            let _ = window.emit("island-notification", ());
+        }
         tray.clicks.lock().unwrap().cancel();
         hide(app);
     }

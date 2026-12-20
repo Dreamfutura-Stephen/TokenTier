@@ -1,8 +1,21 @@
 //! Read-only optional imports. Preferences live in TokenTier, never in another app.
+mod installations;
+
 use super::*;
 use crate::{atomic_write_with_rollback, get_config_path, home_dir_path};
 
-#[derive(Default, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+const RELAY_PLATFORMS: [&str; 8] = [
+    "new-api",
+    "one-api",
+    "one-hub",
+    "done-hub",
+    "sub2api",
+    "litellm",
+    "openrouter",
+    "vercel",
+];
+
+#[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Preferences {
     pub(super) local: bool,
@@ -11,6 +24,23 @@ pub(crate) struct Preferences {
     onboarded: bool,
     magpie: bool,
     cc_switch: bool,
+    relays: BTreeMap<String, bool>,
+}
+
+impl Preferences {
+    pub(crate) fn allows_relay(&self, platform: &str) -> bool {
+        if !self.quota {
+            return false;
+        }
+        if platform == "auto" {
+            // Hosted platforms have a fixed origin. Their permission alone never
+            // authorizes probing the status of an arbitrary self-hosted site.
+            return RELAY_PLATFORMS.iter().any(|&id| {
+                !matches!(id, "openrouter" | "vercel") && self.relays.get(id) == Some(&true)
+            });
+        }
+        RELAY_PLATFORMS.contains(&platform) && self.relays.get(platform) == Some(&true)
+    }
 }
 
 #[derive(Serialize)]
@@ -27,6 +57,7 @@ pub(crate) struct Sources {
     quota: Source,
     magpie: Source,
     cc_switch: Source,
+    relays: BTreeMap<&'static str, Source>,
     legacy_agents: Vec<&'static str>,
     legacy_enabled: bool,
 }
@@ -37,7 +68,17 @@ fn preference_path() -> PathBuf {
 
 fn load(path: &Path) -> io::Result<Preferences> {
     match fs::read(path) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Ok(bytes) => {
+            // Migrate only legacy files on disk. An IPC save with omitted
+            // relay choices must never grant access to every platform.
+            let data: serde_json::Value = serde_json::from_slice(&bytes)?;
+            let legacy = data.get("relays").is_none();
+            let mut prefs: Preferences = serde_json::from_value(data)?;
+            if legacy && prefs.onboarded && prefs.quota {
+                prefs.relays = RELAY_PLATFORMS.map(|id| (id.to_owned(), true)).into();
+            }
+            Ok(prefs)
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Preferences::default()),
         Err(e) => Err(e),
     }
@@ -53,12 +94,15 @@ fn granted(prefs: Preferences) -> Preferences {
     }
 }
 
-pub(super) fn current() -> Preferences {
+pub(crate) fn current() -> Preferences {
     granted(load(&preference_path()).unwrap_or_default())
 }
 
 pub(crate) fn quota_allowed() -> bool {
     current().quota
+}
+pub(crate) fn relay_allowed(platform: &str) -> bool {
+    current().allows_relay(platform)
 }
 pub(crate) fn local_allowed() -> bool {
     current().local
@@ -75,13 +119,16 @@ pub(crate) fn subscribe() -> tokio::sync::watch::Receiver<u64> {
     CHANGES.subscribe()
 }
 
-fn paths(home: &Path) -> [PathBuf; 2] {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
+fn config_dir(home: &Path) -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| home.join(".config"));
+        .unwrap_or_else(|| home.join(".config"))
+}
+
+fn paths(home: &Path) -> [PathBuf; 2] {
     [
-        config.join("magpie/usage.jsonl"),
+        config_dir(home).join("magpie/usage.jsonl"),
         home.join(".cc-switch/cc-switch.db"),
     ]
 }
@@ -133,6 +180,7 @@ pub(crate) fn get_usage_sources() -> Result<Sources, String> {
     let home = home_dir_path()?;
     let prefs = current();
     let [magpie, cc] = paths(&home);
+    let installed = installations::Locations::new(&home);
     let legacy_enabled = fs::read(get_config_path().with_file_name("gateway_enabled.json"))
         .ok()
         .and_then(|v| serde_json::from_slice::<bool>(&v).ok())
@@ -148,13 +196,24 @@ pub(crate) fn get_usage_sources() -> Result<Sources, String> {
             enabled: prefs.quota,
         },
         magpie: Source {
-            detected: magpie.is_file(),
+            detected: magpie.is_file() || installed.found("magpie"),
             enabled: prefs.magpie,
         },
         cc_switch: Source {
-            detected: cc.is_file(),
+            detected: cc.is_file() || installed.found("cc-switch"),
             enabled: prefs.cc_switch,
         },
+        relays: RELAY_PLATFORMS
+            .map(|id| {
+                (
+                    id,
+                    Source {
+                        detected: installed.found(id),
+                        enabled: prefs.allows_relay(id),
+                    },
+                )
+            })
+            .into(),
         legacy_agents: if prefs.local {
             legacy_agents(&home)
         } else {
@@ -166,6 +225,9 @@ pub(crate) fn get_usage_sources() -> Result<Sources, String> {
 
 fn persist(path: &Path, mut prefs: Preferences, cache: &mut Cache) -> Result<(), String> {
     prefs.onboarded = true;
+    prefs
+        .relays
+        .retain(|id, enabled| prefs.quota && *enabled && RELAY_PLATFORMS.contains(&id.as_str()));
     atomic_write_with_rollback(
         path,
         &serde_json::to_vec(&prefs).map_err(|_| "preferences")?,
@@ -185,11 +247,13 @@ pub(crate) async fn set_usage_sources(
     tauri::async_runtime::spawn_blocking(move || {
         let mut state = cache.lock().map_err(|_| "busy")?;
         let previous = current();
+        let quota = preferences.quota;
+        let local_changed = previous.local != preferences.local;
         persist(&preference_path(), preferences, &mut state)?;
-        if !preferences.quota {
+        if !quota {
             crate::island_quota::clear_cache();
         }
-        if previous.local != preferences.local {
+        if local_changed {
             crate::local_calls::reset();
         }
         #[cfg(windows)]
@@ -271,6 +335,61 @@ pub(super) fn append(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_an_existing_explicit_quota_grant_migrates_to_all_relay_platforms() {
+        let root = std::env::temp_dir().join(format!("tt-relay-grants-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let file = root.join("prefs.json");
+        let old = |data| {
+            fs::write(&file, serde_json::to_vec(&data).unwrap()).unwrap();
+            granted(load(&file).unwrap())
+        };
+        for data in [
+            json!({"quota":true}),
+            json!({"onboarded":true,"quota":false}),
+            json!({"onboarded":true,"quota":true,"relays":{}}),
+        ] {
+            let prefs = old(data);
+            assert!(!prefs.allows_relay("auto"));
+            assert!(RELAY_PLATFORMS.iter().all(|p| !prefs.allows_relay(p)));
+        }
+        let old_grant = old(json!({"onboarded":true,"quota":true}));
+        assert_eq!(RELAY_PLATFORMS.len(), 8);
+        assert!(RELAY_PLATFORMS.iter().all(|p| old_grant.allows_relay(p)));
+        let hosted = old(json!({
+            "onboarded": true, "quota": true, "relays": {"openrouter": true, "vercel": true}
+        }));
+        assert!(hosted.allows_relay("vercel") && hosted.allows_relay("openrouter"));
+        assert!(!hosted.allows_relay("auto") && !hosted.allows_relay("new-api"));
+        let mut cache = Cache::default();
+        for (new_value, allowed) in [
+            (json!({"quota":true}), false),
+            (
+                json!({"quota":true,"relays":{"new-api":true,"bogus":true}}),
+                true,
+            ),
+            (json!({"quota":false,"relays":{"new-api":true}}), false),
+            (json!({}), false),
+        ] {
+            persist(
+                &file,
+                serde_json::from_value(new_value).unwrap(),
+                &mut cache,
+            )
+            .unwrap();
+            let saved = load(&file).unwrap();
+            assert!(saved.onboarded);
+            assert_eq!(saved.allows_relay("auto"), allowed);
+            assert_eq!(saved.allows_relay("new-api"), allowed);
+            assert!(!saved.allows_relay("one-api") && !saved.allows_relay("bogus"));
+            assert!(!saved.relays.contains_key("bogus"));
+            assert!(saved.quota || !saved.relays.values().any(|&v| v));
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn first_run_skip_enable_and_revoke_clear_memory() {
         let root = std::env::temp_dir().join(format!("tt-consent-{}", std::process::id()));

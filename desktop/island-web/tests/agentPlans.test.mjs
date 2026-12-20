@@ -9,11 +9,17 @@ const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1]
   .replace(/const \{ appWindow \} = await import\(.*\);/, '')
 
 // Load the real HTML entrypoint with just the Tauri bridge and DOM used by the quota tab.
-async function tray(windows = true) {
-  const calls = [], events = {}, elements = {}
+async function tray(windows = true, overrides = {}) {
+  const calls = [], events = {}, elements = {}, groups = []
   const chart = { querySelector() { return { focus() {} } }, querySelectorAll() { return [] } }
   const getElementById = id => elements[id] ??= {
-    before() {}, setAttribute() {}, removeAttribute() {}, querySelector(selector) {
+    offsetWidth: 0, clientWidth: 0,
+    before() {}, setAttribute() {}, removeAttribute() {}, querySelectorAll(selector) {
+      if (selector !== '.quota-channel') return []
+      groups.length = 0
+      for (const match of this.innerHTML.matchAll(/<details class="quota-channel"( open)?>/g)) groups.push({ open: !!match[1] })
+      return groups
+    }, querySelector(selector) {
       if (selector === '.usage-trend') return chart
       if (selector === '.usage-calendar') return { ...chart }
     }, style: {},
@@ -33,9 +39,10 @@ async function tray(windows = true) {
     },
     appWindow: { listen(event, handler) { events[event] = handler }, emit() {} },
     invoke: (name, data) => calls.push([name, data.page]),
+    ...overrides,
   })
   return {
-    calls,
+    calls, elements, groups, events,
     open(id) { elements[id].onclick() },
     expand() { events['island-expand'](); return elements.content.innerHTML },
     collapse() { events['island-collapse']() },
@@ -47,7 +54,7 @@ async function tray(windows = true) {
     },
     reset() { events['tray-reset']({}); return elements.content.innerHTML },
     show(payload, permissions = { quotaAllowed: true, usageAllowed: true, localAllowed: true }) {
-      events['island-data']({ payload: { ...payload, ...permissions } })
+      events['island-data']({ payload: { lang: 'zh', ...payload, ...permissions } })
       return windows ? elements.content.innerHTML : elements['pill-content'].innerHTML
     },
     click(apiQuota) {
@@ -63,6 +70,81 @@ const quota = { checked: now, installed: [codex], plan: 'ChatGPT Plus',
   windows: [{ minutes: 10080, remaining: 14, reset: now + 3600 }] }
 const local = { ...codex, mode: 'api', provider: 'OpenAI', target: 'local/codex/openai' }
 const cards = html => [...html.matchAll(/<section class="card">(.*?)<\/section>/gs)].map(match => match[1])
+
+test('the Windows tray and compact island follow Pro tier changes without guessing a tier', async () => {
+  for (const view of [await tray(), await tray(false)]) {
+    for (const plan of ['ChatGPT Pro 100', 'ChatGPT Pro 200', 'ChatGPT Pro 500', 'ChatGPT Pro']) {
+      const html = view.show({ quota: { ...quota, plan } })
+      assert.deepEqual(html.match(/ChatGPT Pro(?: \d+)?/g), [plan])
+      assert.match(html, /14%/)
+    }
+  }
+})
+
+test('numbered accounts split identical subscriptions and calls in the tray and compact pill', async () => {
+  const previous = { id: 'codex', number: 1, multiple: true, current: false, checked: now,
+    plan: 'ChatGPT Pro 200', windows: [{ minutes: 300, remaining: 7 }] }
+  const current = { ...previous, number: 2, current: true, windows: [{ minutes: 300, remaining: 81 }] }
+  const expired = { ...previous, number: 3, windows: [{ minutes: 300, remaining: 0, reset: now }] }
+  const frame = { quota: { ...quota, accounts: [previous, current, expired] }, localCalls: ['codex'],
+    planActivity: [1, 2].map(n => ({ source: 'subscription/codex/' + n, agent: 'codex', tokens: 10 * n, calls: 1, seconds: 60 })) }
+  const view = await tray()
+  const rows = cards(view.show(frame))
+  assert.equal(rows.length, 2)
+  assert.match(rows[0], /ChatGPT Pro 200（2号）.*81%.*正在调用.*20 Token/)
+  assert.match(rows[1], /ChatGPT Pro 200（1号）.*上次读取.*7%/)
+  assert.doesNotMatch(rows[1], /正在调用|Token|agent-usage/)
+  const pill = (await tray(false)).show(frame)
+  assert.match(pill, /200（2号）.*81%.*200（1号）.*上次读取.*7%/)
+  assert.doesNotMatch(pill, /Plus|14%|3号/)
+  const offline = view.show({ ...frame, quota: { ...quota, accounts: [previous] } })
+  assert.match(offline, /未匹配额度/)
+  assert.doesNotMatch(offline, /正在调用|Plus/)
+  const single = view.show({ ...frame, quota: { ...quota, accounts: [{ ...current, multiple: false }] } })
+  assert.match(single, /ChatGPT Pro 200<.*20 Token/)
+  assert.doesNotMatch(single, /号|10 Token/)
+})
+
+test('switching to an account with no windows never borrows the previous login’s quota or unscoped calls', async () => {
+  const view = await tray()
+  const update = current => {
+    const accounts = [1, 2].map(number => ({ id: 'codex', number, multiple: true, checked: now,
+      plan: 'ChatGPT Pro 200', current: number === current, windows: number === 1 ? quota.windows : [] }))
+    return cards(view.show({ quota: { ...quota, accounts }, localCalls: ['codex'],
+      planActivity: [{ source: 'subscription/codex', agent: 'codex', tokens: 500, calls: 2, seconds: 5 }] }))
+  }
+  assert.match(update(1)[0], /200（1号）.*14%.*正在调用/)
+  const [before, after] = update(2)
+  assert.match(before, /200（1号）.*上次读取/)
+  assert.doesNotMatch(before, /正在调用/)
+  assert.match(after, /200（2号）.*暂未获取额度.*正在调用/)
+  assert.doesNotMatch(after, /14%|500 Token/)
+  assert.doesNotMatch(update(null)[0], /正在调用/)
+  assert.match(update(1)[0], /200（1号）.*14%.*正在调用/)
+})
+
+test('cached subscription accounts do not claim API calls or another provider’s number', async () => {
+  const view = await tray()
+  const previous = { id: 'codex', current: false, number: 1, checked: now, windows: quota.windows, plan: 'ChatGPT Pro 100' }
+  const mini = { ...previous, id: 'minimax', current: true, plan: 'M Plan · Build' }
+  const rows = cards(view.show({ quota: { ...quota, accounts: [previous, mini] }, agentPlans: [local],
+    localCalls: ['codex', 'minimax'] }))
+  assert.equal(rows.length, 3)
+  assert.match(rows[0], /API · OpenAI.*正在调用.*Codex/)
+  assert.match(rows[1], /ChatGPT Pro 100<.*上次读取/)
+  assert.doesNotMatch(rows[1], /正在调用/)
+  assert.match(rows[2], /MiniMax Build<.*正在调用.*MiniMax Code/)
+})
+
+test('the tray keeps separate Pro tiers in the same usage bar', async () => {
+  const view = await tray()
+  view.show({ usage: { checked: now, buckets: [[now, 60, 3]], plans: {
+    'ChatGPT Pro 100': [[now, 10, 1]], 'ChatGPT Pro 200': [[now, 20, 1]], 'ChatGPT Pro 500': [[now, 30, 1]],
+  } } })
+  view.open('usage')
+  const plans = view.select('dimension', 'plans')
+  assert.match(plans, /flex-grow:30.*flex-grow:20.*flex-grow:10.*ChatGPT Pro 500.*ChatGPT Pro 200.*ChatGPT Pro 100/)
+})
 
 test('permissions default to off and revocation clears cached tray data', async () => {
   const view = await tray()
@@ -157,10 +239,10 @@ test('shared sources appear once and old calls cannot override a local task', as
   assert.match(subscription, /ChatGPT Plus.*正在调用.*Codex.*任务中/)
   assert.match(shared, /API · Shared/)
   assert.doesNotMatch(shared, /正在调用|Cursor/)
-  assert.match(result, /近 5 分钟.*Cursor/)
+  assert.doesNotMatch(result, /近 5 分钟|Cursor/)
   const ended = view.show({ quota, localCalls: [], recentLocalIds: ['codex'] })
-  assert.match(ended, /近 5 分钟.*Codex/)
-  assert.doesNotMatch(ended, /正在调用|请求中|任务中/)
+  assert.match(ended, /ChatGPT Plus.*14%/)
+  assert.doesNotMatch(ended, /正在调用|请求中|任务中|近 5 分钟|Codex/)
 })
 
 test('same-named channels stay separate and do not claim a local task', async () => {
@@ -196,7 +278,8 @@ test('MiniMax tier names stay distinct and never imply current activity', async 
   const result = view.show({ quota: { checked: now, installed }, recentLocalIds: ['minimax'],
     agents: [{ agentType: 'cursor', name: 'Cursor', status: 'Running' }] })
   assert.match(result, /<strong>MiniMax Build<\/strong>.*5 小时.*剩余 100%.*周额度.*剩余 0%.*MiniMax Token Plan · mmx.*29%/)
-  assert.match(result, /近 5 分钟.*MiniMax Code.*<details>.*WorkBuddy/)
+  assert.match(result, /<details>.*WorkBuddy/)
+  assert.doesNotMatch(result, /近 5 分钟|MiniMax Code/)
   assert.doesNotMatch(result, /正在调用/)
   assert.doesNotMatch(result, /Cursor/)
   const token = view.show({ quota: { checked: now, installed: [{ ...mini, plan: 'Token Plan · Plus' }] },
@@ -208,18 +291,17 @@ test('MiniMax tier names stay distinct and never imply current activity', async 
 test('only explicit activity is live and legacy timestamps have no inferred source', async () => {
   const view = await tray()
   const result = view.show({ quota, activeAgentIds: ['codex'] })
-  assert.match(result, /近 5 分钟.*Codex/)
-  assert.doesNotMatch(result, /正在调用/)
-  assert.doesNotMatch(result.split('近 5 分钟').pop(), /ChatGPT Plus/)
+  assert.match(result, /ChatGPT Plus.*14%/)
+  assert.doesNotMatch(result, /近 5 分钟|Codex|正在调用/)
   assert.doesNotMatch(view.show({ quota, activeAgentIds: [], localCalls: [], recentLocalIds: [] }), /近 5 分钟|Codex CLI/)
 })
 
 test('detected activity does not guess a missing tier, duplicate recent callers or expose unsafe agent names', async () => {
   const view = await tray()
-  const result = view.show({ quota: { ...quota, plan: undefined }, localCalls: ['codex'],
+  const result = view.show({ quota: { ...quota, plan: undefined }, localCalls: ['codex', '<Cursor>'],
     recentLocalIds: ['codex', '<Cursor>'] })
-  assert.match(result, /<strong>ChatGPT<\/strong>.*任务中.*近 5 分钟.*&lt;Cursor&gt;/)
-  assert.doesNotMatch(result, /Plus|Pro|<Cursor>|近 5 分钟.*Codex/)
+  assert.match(result, /<strong>ChatGPT<\/strong>.*任务中.*未匹配额度.*&lt;Cursor&gt;/)
+  assert.doesNotMatch(result, /Plus|Pro|<Cursor>|近 5 分钟/)
 })
 
 test('compact island uses a readable plan before an active tool without limits', async () => {
@@ -291,7 +373,7 @@ test('cached plans on cold start survive a closed client with no live activity',
   assert.doesNotMatch(view.show({quota:cached},{quotaAllowed:false}),/Relay|14%|68%/)
 })
 
-test('each plan keeps its own recent or live callers and matching cycle estimates', async () => {
+test('each plan keeps only live callers and matching cycle estimates until they stop', async () => {
   const view = await tray()
   const mini = { id: 'minimax', name: 'MiniMax Code', plan: 'M Plan · Build',
     windows: [{ minutes: 300, remaining: 93, reset: now + 2000 }, { minutes: 10080, remaining: 35, reset: now + 3000 }] }
@@ -302,15 +384,21 @@ test('each plan keeps its own recent or live callers and matching cycle estimate
       { minutes: 10080, reset: now + 3000, percent: 65, tokens: 10000, calls: 54, seconds: 3730 },
     ] }
   const frame = {quota: {...quota, installed: [codex, mini]}, recentLocalIds: ['minimax','codex'],
-    localCalls: ['codex'], planActivity: [stats, {...stats, agent:'codex', source:'subscription/codex', tokens:500, windows:[]} ] }
+    localCalls: ['codex','minimax'], planActivity: [stats, {...stats, agent:'codex', source:'subscription/codex', tokens:500, windows:[]} ] }
   const html = view.show(frame)
   const [pro, build] = cards(html)
   assert.match(pro, /Codex.*500 Token/)
   assert.doesNotMatch(pro, /MiniMax|近 5 分钟/)
-  assert.match(build, /MiniMax Code.*近 5 分钟.*1 小时 2 分.*54 次.*10K Token/)
+  assert.match(build, /MiniMax Code.*正在调用.*1 小时 2 分.*54 次.*10K Token/)
   assert.match(build, /5 小时.*≈6.25%.*周额度.*≈65%/)
   assert.doesNotMatch(build, /≈99%|Codex/)
   assert.equal(html.match(/MiniMax Code/g)?.length, 1)
+  const partial = view.show({ ...frame, localCalls: ['codex'] })
+  assert.match(partial, /Codex.*500 Token.*MiniMax Build.*93%.*35%/)
+  assert.doesNotMatch(partial, /MiniMax Code|10K Token|近 5 分钟|≈65%/)
+  const stopped = view.show({ ...frame, localCalls: [] })
+  assert.match(stopped, /ChatGPT Plus.*14%.*MiniMax Build.*93%.*35%/)
+  assert.doesNotMatch(stopped, /Codex|MiniMax Code|Token|agent-usage|callers|activity-note|近 5 分钟/)
   const rotated = view.show({ ...frame, quota: { ...quota, installed: [codex, {
     ...mini, windows: [mini.windows[0], { ...mini.windows[1], reset: now + 4000 }] }] } })
   assert.match(rotated, /MiniMax Code.*3 次.*700 Token/)
@@ -329,7 +417,8 @@ test('usage tabs repartition one total, retaining the time range and unassigned 
   const usage = { checked: now, buckets: [[now,100,3],old],
     models: { demo: [[now,100,3],old] },
     plans: { 'Plus <team>': [[now,100,3]], '': [old] },
-    agents: { codex: [[now,80,2]], gemini: [[now,20,1]], '': [old] } }
+    agents: { codex: [[now,80,2]], gemini: [[now,20,1]], '': [old] },
+    tasks: { [`codex:${now}:1`]: [[now,80,2]], [`codex:${now}:2`]: [[now,20,1]], '': [old] } }
   view.show({ usage }, { usageAllowed: true })
   view.open('usage')
   assert.match(view.chart.innerHTML, /data-dimension="models" aria-pressed="true".*demo/)
@@ -337,6 +426,10 @@ test('usage tabs repartition one total, retaining the time range and unassigned 
   assert.match(agents, /<strong>100<.*flex-grow:80.*flex-grow:20.*Codex.*Gemini CLI/)
   assert.doesNotMatch(agents, /demo|未识别智能体/)
   assert.match(view.select('days', '7'), /<strong>150<.*未识别智能体/)
+  const tasks = view.select('dimension', 'tasks')
+  assert.match(tasks, /<strong>150<.*data-days="7" aria-pressed="true".*data-dimension="tasks" aria-pressed="true">任务/)
+  assert.match(tasks, /flex-grow:80.*flex-grow:20.*Codex · \d+\/\d+ \d+:\d+:\d+.*未归类.*Codex · .*#2/)
+  assert.doesNotMatch(tasks, /codex:|Gemini/)
   const plans = view.select('dimension', 'plans')
   assert.match(plans, /<strong>150<.*data-days="7" aria-pressed="true".*Plus &lt;team&gt;.*未识别套餐/)
   assert.doesNotMatch(plans, /<team>|Codex|Gemini/)
@@ -345,17 +438,54 @@ test('usage tabs repartition one total, retaining the time range and unassigned 
   assert.doesNotMatch(view.chart.innerHTML, /Plus/)
 })
 
+test('task hover shows only that period’s sessions and restores the full list on exit', async () => {
+  const view = await tray()
+  const before = now - 2 * 86400
+  const current = [now, 20, 2], previous = [before, 80, 4]
+  view.show({ usage: { checked: now, buckets: [previous, current],
+    tasks: { [`codex:${before}:1`]: [previous], [`codex:${now}:1`]: [current] } } })
+  view.open('usage')
+  view.select('days', '7')
+  const rows = [0, 1].map(() => ({ cells: [{}, {}, {}, {}], classList: { toggle() {} } }))
+  const bar = { dataset: { index: 6 }, setAttribute() {}, classList: { add() {} } }
+  const list = { style: {}, offsetHeight: 60, querySelector: () => ({}) }
+  view.chart.querySelector = selector => selector === '.model-list' ? list
+    : selector === '.bar.active' ? null : { focus() {} }
+  view.chart.querySelectorAll = selector => selector === '[data-index]' ? [bar] : rows
+  view.select('dimension', 'tasks')
+  bar.onmouseenter()
+  assert.deepEqual(rows.map(row => row.hidden), [true, false])
+  assert.equal(rows[1].cells[3].textContent, '100.0%')
+  view.chart.onmouseleave()
+  assert.deepEqual(rows.map(row => row.hidden), [false, false])
+  assert.equal(rows[1].cells[3].textContent, '20.0%')
+})
+
 test('the same agent in two sources does not transfer recent activity to a new login', async () => {
   const view = await tray()
   const item = { source: 'subscription/codex', agent:'codex', calls: 2, seconds:60, tokens:80, recent:false }
   const channel = { ...local, channelId: 8, target: 'channel/8', provider: 'Shared' }
-  const result = view.show({ quota, agentPlans:[channel], recentLocalIds:['codex'],
-    planActivity:[item, {...item, source:channel.target, tokens: 20, recent:true}] })
-  const [pro, api] = cards(result)
-  assert.match(pro, /ChatGPT Plus.*80 Token/)
-  assert.doesNotMatch(pro, /近 5 分钟|20 Token/)
-  assert.match(api, /API · Shared.*近 5 分钟.*20 Token/)
-  assert.equal(result.match(/近 5 分钟/g).length, 1)
+  const frame = { quota, agentPlans:[channel], recentLocalIds:['codex'],
+    planActivity:[item, {...item, agent:'cursor', tokens:25, recent:true},
+      {...item, source:channel.target, tokens:20, recent:true}] }
+  assert.doesNotMatch(view.show(frame), /Codex|Cursor|Token|近 5 分钟/)
+  const [pro, api] = cards(view.show({ ...frame, localCalls: ['codex'] }))
+  assert.match(pro, /ChatGPT Plus.*正在调用.*80 Token/)
+  assert.doesNotMatch(pro, /近 5 分钟|20 Token|Cursor|25 Token/)
+  assert.match(api, /API · Shared/)
+  assert.doesNotMatch(api, /正在调用|近 5 分钟|Token/)
+})
+
+test('live API usage ends with the local call without hiding the balance', async () => {
+  const view = await tray()
+  const frame = { quota, agentPlans: [{ ...local, balance: { remaining: 13, unit: 'USD' } }],
+    planActivity: [{ source: local.target, agent: 'codex', tokens: 57, calls: 1, seconds: 60, recent: true }] }
+  const active = view.show({ ...frame, localCalls: ['codex','codex'] })
+  assert.match(active, /API · OpenAI.*13 USD.*Codex.*正在调用.*57 Token/)
+  assert.equal(active.match(/正在调用/g).length, 1)
+  const idle = view.show(frame)
+  assert.match(idle, /API · OpenAI.*13 USD/)
+  assert.doesNotMatch(idle, /正在调用|Codex|近 5 分钟|57 Token/)
 })
 
 test('compact quota groups readable plans and all windows, followed by standalone balances', async () => {
@@ -376,6 +506,50 @@ test('compact quota groups readable plans and all windows, followed by standalon
   assert.doesNotMatch(view.show(data,{}),/Team|Plus|Build|Relay/)
 })
 
+test('compact island plays a single horizontal pass and retains the cooldown across refreshes and reopening', async () => {
+  const timers = new Set()
+  const motion = { matches: false }
+  const view = await tray(false, {
+    matchMedia: () => motion,
+    setTimeout(fn, delay) { const timer = { fn, delay }; timers.add(timer); return timer },
+    clearTimeout(timer) { timers.delete(timer) },
+    Date: class extends Date { static now() { return now * 1000 } },
+  })
+  const pill = view.elements['pill-content']
+  const viewport = view.elements['pill-viewport']
+  viewport.clientWidth = 478
+  pill.offsetWidth = 478
+  let pass
+  pill.animate = (frames, options) => (pass = { frames, options, cancel() {} })
+  view.show({ quota })
+  assert.equal(timers.size, 0)
+  pill.offsetWidth = 758
+  const update = plan => view.show({ quota: { ...quota, plan } })
+  update('ChatGPT Pro')
+  const [first] = timers
+  assert.equal(first.delay, 3000)
+  update('ChatGPT Pro 200')
+  assert.deepEqual([...timers], [first])
+  timers.delete(first)
+  first.fn()
+  assert.equal(pass.frames.at(-1).transform, 'translateX(-280px)')
+  assert.equal(pass.options.duration, 10000)
+  assert.equal(pass.options.endDelay, 2000)
+  pass.onfinish()
+  assert.equal([...timers][0].delay, 180000)
+  view.expand()
+  assert.equal(timers.size, 0)
+  view.collapse()
+  assert.equal([...timers][0].delay, 180000)
+  pill.offsetWidth = 350
+  update('ChatGPT Plus')
+  assert.equal(timers.size, 0)
+  motion.matches = true
+  pill.offsetWidth = 758
+  update('ChatGPT Pro')
+  assert.equal(timers.size, 0)
+})
+
 test('compact quota distinguishes cached values and can show an API balance alone', async () => {
   const view = await tray(false)
   assert.match(view.show({quota:{...quota,cached:true,checked:now-3600}}), /ChatGPT Plus.*上次读取.*14%/)
@@ -393,4 +567,147 @@ test('reopening defaults to quota unless only usage is enabled', async () => {
   view.collapse()
   view.show({}, { usageAllowed: true })
   assert.match(view.expand(), /正在读取本机用量/)
+})
+
+test('fresh desktop tray starts in English and follows language changes for quota and usage', async () => {
+  const view = await tray()
+  assert.equal(view.elements.quota.textContent, 'Quota')
+  assert.match(view.show({ quota, lang: 'en' }), /Weekly/)
+  assert.match(view.show({ quota, lang: 'zh' }), /周额度/)
+  assert.equal(view.elements.quota.textContent, '额度')
+  view.open('usage')
+  assert.match(view.show({ quota, lang: 'en' }), /Reading local usage/)
+  assert.match(view.show({ quota, lang: 'zh' }), /正在读取本机用量/)
+})
+
+const accountPair = (id, plan) => [1, 2].map(number => ({
+  id, plan, number, checked: now, current: number === 1, windows: quota.windows,
+  multiple: true, maskedName: number === 1 ? 'abc***' : 'sam***',
+}))
+const mini = { id: 'minimax', name: 'MiniMax Code', plan: 'Build', windows: quota.windows }
+
+test('only channels with multiple visible accounts have headers, and a lone account stays visible after collapse', async () => {
+  const view = await tray()
+  const accounts = accountPair('codex', 'ChatGPT Pro 200')
+  const limit = { ...quota, installed: [codex, mini], accounts }
+  const first = view.show({ quota: limit })
+  assert.deepEqual(view.groups.map(g => g.open), [true])
+  assert.match(first, /<summary>GPT<small>· 2 个账号<.*abc\*{3}.*sam\*{3}.*<\/details>.*MiniMax Build/)
+  view.groups[0].open = false
+  view.groups[0].ontoggle()
+  const expired = { ...accounts[1], windows: [{ minutes: 300, remaining: 0, reset: now }] }
+  const single = view.show({ quota: { ...limit, accounts: [accounts[0], accounts[0], expired] } })
+  assert.doesNotMatch(single, /quota-channel|sam\*{3}/)
+  assert.match(single, /ChatGPT Pro 200（abc\*{3}）.*14%.*MiniMax Build/)
+  assert.equal(cards(single).length, 2)
+  assert.match(view.show({ quota: limit, lang: 'en' }), /<summary>GPT<small>· 2 accounts</)
+})
+
+test('quota channels default open and keep separate collapse state across refreshes and reordering', async () => {
+  const view = await tray()
+  const claude = { id: 'claude', name: 'Claude', plan: 'Max', windows: quota.windows }
+  const accounts = [...accountPair('codex', 'ChatGPT Plus'), ...accountPair('minimax', 'Build')]
+  const limit = { ...quota, installed: [claude, codex, mini], accounts }
+  const first = view.show({ quota: limit })
+  assert.deepEqual(view.groups.map(g => g.open), [true, true])
+  assert.match(first, /Max.*<summary>GPT.*ChatGPT Plus.*<summary>MiniMax.*MiniMax Build/)
+  view.groups[0].open = false
+  view.groups[0].ontoggle()
+  view.show({ quota: { ...limit, installed: [mini, claude, codex] } })
+  assert.deepEqual(view.groups.map(g => g.open), [true, false])
+  view.open('usage')
+  view.open('quota')
+  assert.deepEqual(view.groups.map(g => g.open), [true, false])
+  view.groups[1].open = true
+  view.groups[1].ontoggle()
+  view.show({ quota: limit })
+  assert.deepEqual(view.groups.map(g => g.open), [true, true])
+})
+
+test('multiple quota windows or repeated API sources do not create account groups', async () => {
+  const view = await tray()
+  const frame = { quota: { ...quota, windows: [...quota.windows, { minutes: 300, remaining: 60 }] },
+    agentPlans: [local, local], balances: [{ name: 'A', remaining: 2 }, { name: 'B', remaining: 4 }] }
+  assert.doesNotMatch(view.show({ quota: frame.quota }), /quota-channel/)
+  assert.doesNotMatch(view.show(frame), /quota-channel/)
+})
+
+test('masked prefixes are display-only and duplicate or invalid prefixes keep stable numbers', async () => {
+  const view = await tray()
+  const load = (...masks) => ({ quota: { ...quota, accounts: masks.map((maskedName, i) => ({
+    id: 'codex', plan: 'ChatGPT Pro 200', current: i === 0, checked: now,
+    windows: quota.windows, multiple: true, number: i + 1, maskedName
+  })) } })
+  const unique = load('abc***', 'sam***')
+  assert.match(view.show(unique), /200（abc\*\*\*）.*200（sam\*\*\*）/)
+  assert.match((await tray(false)).show(unique), /200（abc\*\*\*）/)
+  const same = view.show(load('abc***', 'abc***', 'full@example.com', '<b>***'))
+  assert.match(same, /abc\*\*\*.*1号.*abc\*\*\*.*2号.*3号.*4号/)
+  assert.doesNotMatch(same, /full@example.com|<b>\*\*\*/)
+  assert.match(view.show({ ...unique, lang: 'en' }), /200 \(abc\*\*\*\)/)
+})
+
+
+test('tray notice is text only, survives refresh and opening, and clears on expiry or reset', async () => {
+  const view = await tray()
+  const send = payload => view.events['island-notification']({ payload })
+  const notice = view.elements['tray-notice']
+  send({ title: 'Test', body: '<img onerror="alert(1)">' })
+  view.events['tray-open']()
+  view.show({ quota })
+  assert.equal(notice.hidden, false)
+  assert.equal(view.elements['notice-body'].textContent, '<img onerror="alert(1)">')
+  assert.ok(!view.calls.length)
+  send({ title: 'New alert', body: 'Second' })
+  assert.equal(view.elements['notice-title'].textContent, 'New alert')
+  send(null)
+  assert.equal(notice.hidden, true)
+  assert.equal(view.elements['notice-body'].textContent, '')
+  send({ title: 'New alert', body: 'Third' })
+  view.reset()
+  assert.equal(notice.hidden, true)
+})
+
+test('confirmed key credits and manual estimates only appear with expanded quota access', async () => {
+  const view = await tray()
+  const frame = { quota: { checked: now, installed: [codex] },
+    balances: [{ name: 'Relay', unit: 'USD', remaining: 1.25, limit: 3, usedCredits: 7345 }],
+    agentPlans: [{ ...local, manual: true, balance: { name: 'Manual', remaining: 12, limit: 20, unit: 'credits', usedCredits: 8 } }] }
+  const open = view.show(frame)
+  assert.match(open, /剩余 1.25 USD/)
+  assert.match(open, /已用 7,345 积分/)
+  assert.match(open, /估算已用 8 积分/)
+  assert.doesNotMatch((await tray(false)).show(frame), /已用/)
+  assert.doesNotMatch(view.show(frame, { quotaAllowed: false }), /已用|7,345|1.25 USD/)
+  const row = { name:'Relay', remaining:5, limit:12, unit:'credits' }
+  for (const usedCredits of [undefined, null, -9, Infinity, '7']) {
+    assert.doesNotMatch(view.show({quota:{checked:now}, balances:[{...row, usedCredits}]}), /已用/)
+  }
+  assert.match(view.show({quota:{checked:now}, balances:[{...row, usedCredits:0}]}), /已用 0 积分/)
+})
+
+test('Codex credits attach once to the fresh active subscription, never a cached or alternate account', async () => {
+  const view = await tray()
+  const windows = [{minutes:300,remaining:32}, {minutes:10080,remaining:51}]
+  const current = {id:'codex', number:1, current:true, checked:now, windows, creditUsage:{used:123.5,resetsAt:now+60}}
+  const other = {...current, number:2, current:false, creditUsage:{used:555}}
+  const legacy = {...quota, windows, creditUsage:{used:99}}
+  const render = item => view.show({quota:{...legacy,accounts:[other, item, {...current,id:'minimax'}]}})
+  assert.equal(view.show({quota:legacy}).match(/已用 99 积分/g).length, 1)
+  const valid = render(current)
+  assert.deepEqual(valid.match(/已用 [\d.]+ 积分/g), ['已用 123.5 积分'])
+  for (const patch of [{cached:true}, {checked:now-241}, {creditUsage:undefined}, {creditUsage:{used:1,resetsAt:now}}, {creditUsage:{used:-5}}]) {
+    assert.doesNotMatch(render({...current,...patch}), /已用/)
+  }
+  assert.doesNotMatch(view.show({quota:legacy,agentPlans:[local]}), /已用/)
+})
+
+test('credit-only readings keep balances unknown and leave compact amounts untouched', async () => {
+  const frame = { quota: { checked:now, creditUsage:{used:35} },
+    balances:[{name:'Relay', unit:'USD', usedCredits:4}] }
+  const open = (await tray()).show(frame)
+  assert.match(open, /已用 35 积分/)
+  assert.match(open, /Relay.*已用 4 积分/)
+  assert.doesNotMatch(open, /剩余|undefined|NaN|暂未获取额度/)
+  assert.doesNotMatch((await tray(false)).show(frame), /已用|Relay|剩余/)
 })

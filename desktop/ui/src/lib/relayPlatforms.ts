@@ -3,7 +3,7 @@ import { cleanApiAddress } from './providerDetails.ts'
 const billingHint = { zh: '按站点账单估算余额，实际金额以站点为准。', en: 'Estimates the balance from the site’s billing data.' }
 
 export const relayPlatforms = {
-  'new-api': { name: 'New API', zh: '分别查询令牌额度与可用的账户余额。', en: 'Checks the key limit and account balance when available.' },
+  'new-api': { name: 'New API', zh: '分别查询密钥额度和账户余额，站点提供时显示各自已用积分。', en: 'Checks key and account balances, including separate credit usage when available.' },
   'one-api': { name: 'One API', ...billingHint },
   'one-hub': { name: 'One Hub', ...billingHint },
   'done-hub': { name: 'Done Hub', ...billingHint },

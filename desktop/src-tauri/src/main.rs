@@ -7,12 +7,15 @@ mod tray_behavior;
 mod windows_tray;
 
 mod app_update;
+mod tray_language;
 mod agent_channels;
 mod agent_installations;
 mod billing_config;
 mod official_purchases;
 mod channel_balance;
 mod relay_quota;
+mod system_notification;
+mod island_notification;
 mod island_plans;
 mod island_quota;
 mod local_calls;
@@ -31,7 +34,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::Manager;
 #[cfg(not(windows))]
-use tauri::{CustomMenuItem, SystemTray, SystemTrayEvent, SystemTrayMenu, SystemTrayMenuItem};
+use tauri::{SystemTray, SystemTrayEvent};
 
 #[cfg(target_os = "macos")]
 #[allow(unexpected_cfgs)]
@@ -211,6 +214,7 @@ struct IslandSystemSnapshot {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct IslandSnapshot {
+    lang: &'static str,
     cmd: &'static str,
     local_allowed: bool,
     quota_allowed: bool,
@@ -296,6 +300,7 @@ fn build_island_snapshot_from(
     api_quotas: &island_plans::ApiQuotas,
     current: &local_usage::IslandUsage,
     send_usage: bool,
+    local_calls: Vec<&'static str>,
 ) -> Result<IslandSnapshot, String> {
     // Rapid start/finish events must not spawn new system probes for every request.
     let system_stats = match system {
@@ -313,12 +318,13 @@ fn build_island_snapshot_from(
     let recent = if local_allowed { island_active_ids(current.active_at.clone(), now) } else { vec![] };
     let usage_allowed = sources::usage_allowed();
     Ok(IslandSnapshot {
+        lang: tray_language::current(),
         cmd: "update_data",
         local_allowed,
         quota_allowed,
         usage_allowed,
         recent_local_ids: recent.clone(),
-        local_calls: local_calls::current(),
+        local_calls,
         active_agent_ids: recent,
         quota: if quota_allowed { quota } else { Default::default() },
         agent_plans,
@@ -352,11 +358,17 @@ fn publish_island_snapshot(app: &tauri::AppHandle, snapshot: IslandSnapshot) -> 
 }
 
 #[tauri::command]
-fn set_island_lang(lang: String) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    return send_island_ipc_payload(&format!("{{\"cmd\":\"set_lang\",\"lang\":\"{}\"}}", lang));
-    #[cfg(not(target_os = "macos"))]
-    Ok(())
+fn set_island_lang(app: tauri::AppHandle, lang: String) -> Result<(), String> {
+    if !tray_language::change(&lang) { return Ok(()); }
+    #[cfg(windows)]
+    return windows_tray::sync_language(&app);
+    #[cfg(not(windows))]
+    {
+        #[cfg(target_os = "macos")]
+        // The helper can still be starting. Every snapshot also carries the language.
+        let _ = send_island_ipc_payload(&json!({"cmd":"set_lang","lang":tray_language::current()}).to_string());
+        app.tray_handle().set_menu(tray_language::menu()).map_err(|e| e.to_string())
+    }
 }
 
 // Launch the Swift Dynamic Island subprocess.
@@ -957,7 +969,10 @@ fn set_island_visible(
     tray_visible: Option<bool>,
 ) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    return send_island_ipc(if visible { "show" } else { "hide" });
+    {
+        island_notification::set_enabled(visible);
+        send_island_ipc(if visible { "show" } else { "hide" })
+    }
     #[cfg(windows)]
     {
         windows_tray::configure(&app, tray_behavior::TrayPolicy {
@@ -1067,30 +1082,7 @@ fn save_custom_providers(providers: Vec<CustomProvider>) -> Result<(), String> {
 
 #[cfg(not(windows))]
 fn desktop_builder() -> tauri::Builder<tauri::Wry> {
-    // 创建系统托盘菜单
-    let show = CustomMenuItem::new("show".to_string(), "显示主窗口");
-    let hide = CustomMenuItem::new("hide".to_string(), "隐藏主窗口");
-    let status = CustomMenuItem::new("status".to_string(), "查看状态");
-    let agents = CustomMenuItem::new("agents".to_string(), "智能体管理");
-    let settings = CustomMenuItem::new("settings".to_string(), "设置");
-    let about = CustomMenuItem::new("about".to_string(), "关于 TokenNet");
-    let restart = CustomMenuItem::new("restart".to_string(), "重启服务");
-    let quit = CustomMenuItem::new("quit".to_string(), "退出");
-
-    let tray_menu = SystemTrayMenu::new()
-        .add_item(show)
-        .add_item(hide)
-        .add_native_item(SystemTrayMenuItem::Separator)
-        .add_item(status)
-        .add_item(agents)
-        .add_native_item(SystemTrayMenuItem::Separator)
-        .add_item(settings)
-        .add_item(about)
-        .add_native_item(SystemTrayMenuItem::Separator)
-        .add_item(restart)
-        .add_item(quit);
-
-    let system_tray = SystemTray::new().with_menu(tray_menu);
+    let system_tray = SystemTray::new().with_menu(tray_language::menu());
 
     tauri::Builder::default()
         .system_tray(system_tray)
@@ -1168,11 +1160,12 @@ async fn main() {
         agent_config_backups: agent_config_backups_state.clone(),
     };
 
+    let context = tauri::generate_context!();
     #[cfg(not(windows))]
     let builder = desktop_builder();
     #[cfg(windows)]
     let builder = tauri::Builder::default()
-        .manage(windows_tray::Tray::default())
+        .manage(windows_tray::Tray::new(context.system_tray_icon().cloned()))
         .on_system_tray_event(windows_tray::on_event);
 
     let app = builder
@@ -1279,12 +1272,26 @@ async fn main() {
                 let api_quotas = app_handle.state::<island_plans::ApiQuotas>();
                 let state = app_handle.state::<AppState>();
                 let mut system = None;
+                // Keep deadlines live when the OS throttles hidden WebView timers.
+                let mut tick = Instant::now();
                 loop {
+                    if tick.elapsed() >= Duration::from_secs(30) {
+                        tick = Instant::now();
+                        if sources::quota_allowed() {
+                            if let Some(main) = app_handle.get_window("main") {
+                                let _ = main.emit("notification-tick", ());
+                            }
+                        }
+                    }
+                    let calls = local_calls::current(&app_handle);
                     #[cfg(windows)]
                     {
                         // No hidden WebView updates. Opening or reloading requests a full frame.
                         if !app_handle.get_window(windows_tray::PANEL).is_some_and(|w| w.is_visible().unwrap_or(false)) {
-                            tray.refresh.notified().await;
+                            tokio::select! {
+                                _ = tray.refresh.notified() => {},
+                                _ = tokio::time::sleep(Duration::from_secs(10)) => {},
+                            }
                             retry = true;
                             continue;
                         }
@@ -1299,6 +1306,7 @@ async fn main() {
                             &api_quotas,
                             &current,
                             retry || current.has_changed(),
+                            calls,
                         )
                     }
                     .and_then(|snapshot| publish_island_snapshot(&app_handle, snapshot));
@@ -1334,6 +1342,8 @@ async fn main() {
             billing_config::save_billing_config,
             channel_balance::get_deepseek_balance,
             relay_quota::query_relay_quota,
+            system_notification::notification_permission,
+            system_notification::send_system_notification,
             get_channels,
             get_agent_installation_statuses,
             report_agent::report_apps,
@@ -1355,10 +1365,11 @@ async fn main() {
             island_expand,
             island_collapse,
             set_island_visible,
+            island_notification::publish_island_notification,
             close_main_window,
             set_island_lang,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building TokenNet");
 
     app.run(move |app_handle, event| {

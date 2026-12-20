@@ -18,7 +18,9 @@ pub(super) enum Issue {
 }
 
 pub(super) struct Reading {
+    pub identity: Option<super::accounts::Identity>,
     pub plan: Option<String>,
+    pub expires_at: Option<u64>,
     pub region: Option<&'static str>,
     pub windows: Vec<Window>,
     pub issue: Option<Issue>,
@@ -76,7 +78,21 @@ fn reading(data: &Value, now: u64) -> Result<Reading, Issue> {
         }
     }
     Ok(Reading {
+        identity: data["profile"]
+            .as_str()
+            .filter(|s| s.len() == 16)
+            .and_then(|s| u64::from_str_radix(s, 16).ok())
+            .map(|fingerprint| super::accounts::Identity {
+                fingerprint,
+                masked_name: data["maskedName"]
+                    .as_str()
+                    .filter(|s| super::accounts::safe_mask(s))
+                    .map(str::to_owned),
+            }),
         plan,
+        expires_at: data["expiresAt"]
+            .as_u64()
+            .filter(|&end| end > now && end <= 253_402_300_799),
         region: match data["region"].as_str() {
             Some("cn") => Some("cn"),
             Some("en") => Some("en"),
@@ -113,6 +129,29 @@ fn parse(plan: &Value, now: u64) -> Vec<Window> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn plan_expiration_is_independent_of_limits() {
+        let now = 1700002000;
+        for invalid in [
+            json!(null),
+            json!(-1),
+            json!(now),
+            json!("private"),
+            json!(1700003000000_u64),
+        ] {
+            assert!(reading(&json!({"tier":"Build", "expiresAt":invalid}), now)
+                .unwrap()
+                .expires_at
+                .is_none());
+        }
+        assert_eq!(
+            reading(&json!({"tier":"Build", "expiresAt": now + 600}), now)
+                .unwrap()
+                .expires_at,
+            Some(now + 600)
+        );
+    }
 
     #[test]
     fn tier_is_independent_of_windows_and_cannot_expose_unknown_values() {

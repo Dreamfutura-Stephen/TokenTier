@@ -1,15 +1,34 @@
 import { useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
+import { isTauri, listen } from '../lib/tauri'
+import { useSources } from '../stores/sourceStore'
 import { useNotificationStore } from '../stores/notificationStore'
 
 const iconForType = {
   quotaWarning: 'warning',
   quotaRefresh: 'sync',
+  planExpiry: 'event_upcoming',
   taskDone: 'check_circle',
   taskFail: 'error',
   system: 'notifications_active',
 }
 
 export default function NotificationHost() {
+  const { t } = useTranslation()
+  const local = useSources(s => s.data?.local.enabled)
+  useEffect(() => {
+    if (!isTauri || !local) return
+    let active = true
+    const subscription = listen<string>('codex-task-result', ({ payload }) => {
+      if (!active || !useSources.getState().data?.local.enabled) return
+      if (payload !== 'taskDone' && payload !== 'taskFail') return
+      void useNotificationStore.getState().emit({
+        type: payload, title: 'Codex', body: t('settings.' + payload),
+      })
+    }).catch(() => undefined)
+    return () => { active = false; void subscription.then(dispose => dispose?.()) }
+  }, [local, t])
+
   const toasts = useNotificationStore((state) => state.toasts)
   const removeToast = useNotificationStore((state) => state.removeToast)
   const markRead = useNotificationStore((state) => state.markRead)

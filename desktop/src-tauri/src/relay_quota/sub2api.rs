@@ -93,6 +93,8 @@ fn parse(body: &Value) -> Result<RelayQuota, &'static str> {
         limit,
         unlimited: remaining.is_none(),
         account_remaining: None,
+        used_credits: None,
+        account_used_credits: None,
         expires_at,
     })
 }

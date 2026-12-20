@@ -5,7 +5,20 @@ import { persist } from 'zustand/middleware'
 export type NavPage = 'workbench' | 'sources' | 'agents' | 'providers' | 'stats' | 'logs' | 'settings' | 'terminal'
 export type SettingsSection = 'general' | 'sources' | 'appearance' | 'shortcuts' | 'agents-config' | 'notifications' | 'about'
 export type Theme = 'dark' | 'light' | 'system'
-export type Lang = 'zh' | 'en' | 'zh-tw' | 'ja' | 'ko' | 'es' | 'fr'
+const languages = ['en', 'zh', 'zh-tw', 'ja', 'ko', 'es', 'fr'] as const
+export type Lang = typeof languages[number]
+const isLanguage = (value: unknown): value is Lang => languages.some(lang => lang === value)
+
+function initialLanguage(): Lang {
+  try {
+    // Zustand handles current preferences. Only consult legacy storage on migration.
+    if (!window.localStorage.getItem('tokentier-app-state')) {
+      const previous = JSON.parse(window.localStorage.getItem('tokennet-app-state') ?? 'null')?.state?.lang
+      if (isLanguage(previous)) return previous
+    }
+  } catch { /* No valid preferences available. */ }
+  return 'en'
+}
 
 export const ACCENT_PRESETS = [
   { key: 'yellow', label: 'Laser Yellow', labelKey: 'settings.accentYellow', dark: '#d4ff00', light: '#596b00', on: '#3a4500' },
@@ -97,7 +110,7 @@ export const useAppStore = create<AppState>()(
       theme: 'dark',
       setTheme: (theme) => set({ theme }),
 
-      lang: 'zh',
+      lang: initialLanguage(),
       setLang: (lang) => set({ lang }),
 
       accent: DEFAULT_ACCENT,
@@ -122,7 +135,7 @@ export const useAppStore = create<AppState>()(
           ...current,
           checkOnStartup: saved?.checkOnStartup ?? true,
           theme: saved?.theme ?? current.theme,
-          lang: saved?.lang ?? current.lang,
+          lang: isLanguage(saved?.lang) ? saved.lang : current.lang,
           accent: saved?.accent ?? DEFAULT_ACCENT,
           islandVisible: saved?.islandVisible ?? current.islandVisible,
           trayVisible: saved?.trayVisible ?? current.trayVisible,

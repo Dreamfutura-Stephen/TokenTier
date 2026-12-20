@@ -3,18 +3,12 @@ import Combine
 
 // MARK: - Island Localisation
 // Driven by {"cmd":"set_lang","lang":"zh"} IPC message from the Tauri app.
-// Supported codes: "zh" (default), "en", "ja"
+// Supported codes: "zh", "en" (default), "ja"
 
 final class IslandStrings: ObservableObject {
     static let shared = IslandStrings()
 
-    @Published private(set) var lang: String = {
-        // Seed from system locale on first launch
-        let code = Locale.current.language.languageCode?.identifier ?? "zh"
-        if code.hasPrefix("ja") { return "ja" }
-        if code.hasPrefix("zh") { return "zh" }
-        return "en"
-    }()
+    @Published private(set) var lang: String = "en"
 
     func apply(lang: String) {
         let normalized: String
@@ -22,7 +16,7 @@ final class IslandStrings: ObservableObject {
         else if lang.hasPrefix("zh") { normalized = "zh" }
         else                         { normalized = "en" }
         guard normalized != self.lang else { return }
-        DispatchQueue.main.async { self.lang = normalized }
+        self.lang = normalized
     }
 
     // MARK: - Strings
@@ -33,6 +27,27 @@ final class IslandStrings: ObservableObject {
     var dashboard:    String { s(zh: "打开看板", en: "Open dashboard", ja: "ダッシュボードを開く") }
     var settings:     String { s(zh: "设置",      en: "Settings",     ja: "設定") }
     var brandName:    String { "tokentier" }
+    func accountCount(_ count: Int) -> String {
+        s(zh: "\(count) 个账号", en: "\(count) accounts", ja: "\(count) アカウント")
+    }
+    func accountTitle(_ title: String, number: Int?, mask: String? = nil) -> String {
+        if let mask {
+            let label = mask + (number.map { " #\($0)" } ?? "")
+            return title + (lang == "en" ? " (\(label))" : "（\(label)）")
+        }
+        guard let number else { return title }
+        return title + s(zh: "（\(number)号）", en: " (#\(number))", ja: "（\(number)番）")
+    }
+    func usagePlanTitle(_ group: String) -> String {
+        guard let start = group.lastIndex(of: "（"), group.last == "）" else { return group }
+        let title = String(group[..<start])
+        let suffix = group[start...].dropFirst().dropLast()
+        if suffix == "未归属" {
+            return title + s(zh: "（未归属）", en: " (unassigned)", ja: "（未割り当て）")
+        }
+        guard suffix.last == "号", let number = Int(suffix.dropLast()) else { return group }
+        return accountTitle(title, number: number)
+    }
     var lastReading: String { s(zh: "上次读数", en: "Last reading", ja: "前回の値") }
     var updated: String { s(zh: "更新于", en: "Updated", ja: "更新") }
     var reset: String { s(zh: "重置", en: "Resets", ja: "リセット") }
@@ -48,7 +63,6 @@ final class IslandStrings: ObservableObject {
     var calling: String { s(zh: "正在调用", en: "Active agents", ja: "呼び出し中") }
     var unmatchedQuota: String { s(zh: "未匹配额度", en: "Quota unknown", ja: "利用枠が不明") }
     var taskActive: String { s(zh: "任务中", en: "Task in progress", ja: "タスク実行中") }
-    var recentCalls: String { s(zh: "近 5 分钟", en: "Last 5 minutes", ja: "過去5分間") }
     var openTool: String { s(zh: "打开应用", en: "Open app", ja: "アプリを開く") }
     var openUsage: String { s(zh: "查看用量", en: "View usage", ja: "使用量を見る") }
     var retryQuota: String { s(zh: "重新获取", en: "Retry", ja: "再取得") }
@@ -65,7 +79,13 @@ final class IslandStrings: ObservableObject {
         case .model: return model
         case .plan: return s(zh: "套餐", en: "Plan", ja: "プラン")
         case .agent: return s(zh: "智能体", en: "Agent", ja: "エージェント")
+        case .task: return s(zh: "任务", en: "Task", ja: "タスク")
         }
+    }
+    var taskGrouping: String {
+        s(zh: "按会话统计，显示智能体和首次记录时间。无法区分的调用归入「未归类」。",
+          en: "Each task is a session, labeled by agent and first recorded call. Unmatched calls are unassigned.",
+          ja: "セッションごとに集計し、エージェントと最初の記録時刻を表示します。判別できない呼び出しは未分類です。")
     }
     var unassigned: String { s(zh: "未归类", en: "Unassigned", ja: "未分類") }
     var lastDay: String { s(zh: "近 24 小时", en: "Last 24h", ja: "過去24時間") }
@@ -173,6 +193,13 @@ final class IslandStrings: ObservableObject {
     var totalQuota: String { s(zh: "共", en: "Total", ja: "合計") }
     var balance: String { s(zh: "余额", en: "Balance", ja: "残高") }
     var credits: String { s(zh: "积分", en: "credits", ja: "クレジット") }
+    func creditUsage(_ value: Double, estimated: Bool) -> String {
+        let amount = value.formatted(.number.precision(.fractionLength(0...6)))
+        return s(zh: (estimated ? "估算已用 " : "已用 ") + amount + " 积分",
+                 en: (estimated ? "Estimated usage · " : "Used ") + amount + " credits",
+                 ja: (estimated ? "推定使用量 " : "使用済み ") + amount + " クレジット")
+    }
+
     var weekdays: [String] { lang == "en" ? ["Mon", "Wed", "Fri", "Sun"] : lang == "ja" ? ["月", "水", "金", "日"] : ["一", "三", "五", "日"] }
 
     // MARK: - Private helper

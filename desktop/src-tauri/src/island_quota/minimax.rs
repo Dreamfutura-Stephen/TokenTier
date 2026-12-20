@@ -4,9 +4,9 @@ use serde_json::Value;
 use std::{path::Path, process::Stdio};
 use tokio::process::Command;
 
-pub(super) async fn read(path: &Path) -> Vec<Window> {
+pub(super) async fn read(path: &Path) -> (Option<u64>, Vec<Window>) {
     let Ok(search_path) = std::env::join_paths(super::local::command_paths()) else {
-        return vec![];
+        return Default::default();
     };
     let Ok(child) = Command::new(path)
         .env("PATH", search_path)
@@ -18,23 +18,44 @@ pub(super) async fn read(path: &Path) -> Vec<Window> {
         .kill_on_drop(true)
         .spawn()
     else {
-        return vec![];
+        return Default::default();
     };
     let Ok(output) = child.wait_with_output().await else {
-        return vec![];
+        return Default::default();
     };
     if !output.status.success() {
-        return vec![];
+        return Default::default();
     }
-    parse(&output.stdout, super::now())
+    let Ok(root) = serde_json::from_slice::<Value>(&output.stdout) else {
+        return Default::default();
+    };
+    let windows = parse(&root, super::now());
+    let identity = if windows.is_empty() {
+        None
+    } else {
+        account(&root)
+    };
+    (identity, windows)
 }
 
-fn parse(bytes: &[u8], now: u64) -> Vec<Window> {
-    let Ok(root) = serde_json::from_slice::<Value>(bytes) else {
-        return vec![];
-    };
-    let data = root.get("data").unwrap_or(&root);
-    if [&root, data].iter().any(|value| {
+fn account(root: &Value) -> Option<u64> {
+    let data = root.get("data").unwrap_or(root);
+    for key in ["account_id", "group_id", "user_id"] {
+        let value = &data[key];
+        let id = value
+            .as_u64()
+            .map(|n| n.to_string())
+            .or_else(|| crate::usage_parser::label(value));
+        if let Some(id) = id.filter(|s| s != "0" && !s.contains('*')) {
+            return Some(crate::usage_parser::fingerprint(("mmx", key, id)));
+        }
+    }
+    None
+}
+
+fn parse(root: &Value, now: u64) -> Vec<Window> {
+    let data = root.get("data").unwrap_or(root);
+    if [root, data].iter().any(|value| {
         value
             .pointer("/base_resp/status_code")
             .is_some_and(|code| code != 0)
@@ -95,8 +116,7 @@ mod tests {
             "weekly_start_time":1700000000000_u64, "weekly_end_time":1700604800000_u64
         }]});
         for response in [data.clone(), json!({"data":data})] {
-            let bytes = response.to_string();
-            let windows = parse(bytes.as_bytes(), 1700001000);
+            let windows = parse(&response, 1700001000);
             assert_eq!(windows.len(), 2);
             assert_eq!(windows[0].minutes, 300);
             assert_eq!(windows[0].remaining, 0);
@@ -104,9 +124,24 @@ mod tests {
             assert_eq!(windows[1].minutes, 10080);
             assert_eq!(windows[1].remaining, 76);
             assert_eq!(windows[1].reset, Some(1700604800));
-            assert_eq!(parse(bytes.as_bytes(), 1700018000).len(), 1);
-            assert!(parse(bytes.as_bytes(), 1700604800).is_empty());
+            assert_eq!(parse(&response, 1700018000).len(), 1);
+            assert!(parse(&response, 1700604800).is_empty());
         }
+    }
+
+    #[test]
+    fn mmx_ignores_model_names_and_api_keys_for_account_identity() {
+        assert_eq!(
+            account(&json!({"data":{"group_id":123}})),
+            account(&json!({"group_id":"123"}))
+        );
+        assert_ne!(
+            account(&json!({"group_id":123})),
+            account(&json!({"group_id":124}))
+        );
+        assert!(
+            account(&json!({"api_key":"private", "group_id":0, "model_name":"general"})).is_none()
+        );
     }
 
     #[test]
@@ -114,14 +149,14 @@ mod tests {
         let mut row = json!({"model_name":"general", "current_interval_status":3,
             "current_interval_total_count":0, "current_interval_usage_count":0,
             "current_interval_remaining_percent":100, "start_time":1000, "end_time":301000});
-        let check = |row: &Value| parse(json!({"model_remains":[row]}).to_string().as_bytes(), 2);
+        let check = |row: &Value| parse(&json!({"model_remains":[row]}), 2);
         assert!(check(&row).is_empty());
         row["current_interval_status"] = json!(1);
         assert_eq!(check(&row)[0].remaining, 100);
         let duplicate = json!({"model_remains":[row, row]});
-        assert!(parse(duplicate.to_string().as_bytes(), 2).is_empty());
+        assert!(parse(&duplicate, 2).is_empty());
         let failed = json!({"base_resp":{"status_code":1}, "data":{"model_remains":[row]}});
-        assert!(parse(failed.to_string().as_bytes(), 2).is_empty());
+        assert!(parse(&failed, 2).is_empty());
         row["model_name"] = json!("video");
         assert!(check(&row).is_empty());
         row["model_name"] = json!("general");
@@ -129,7 +164,7 @@ mod tests {
             row["current_interval_remaining_percent"] = invalid;
             assert!(check(&row).is_empty());
         }
-        assert!(parse(br#"{"available_amount":"123"}"#, 2).is_empty());
-        assert!(parse(b"not JSON", 2).is_empty());
+        assert!(parse(&json!({"available_amount":"123"}), 2).is_empty());
+        assert!(parse(&Value::Null, 2).is_empty());
     }
 }

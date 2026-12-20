@@ -34,7 +34,10 @@ pub struct IslandBalance {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) checked: Option<u64>,
     pub(super) name: String,
-    pub(super) remaining: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) remaining: Option<f64>,
+    #[serde(rename = "usedCredits", skip_serializing_if = "Option::is_none")]
+    pub(super) used_credits: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) limit: Option<f64>,
     pub(super) unit: String,
@@ -77,8 +80,9 @@ pub fn island_balance(ch: &Channel, now: u64) -> Option<IslandBalance> {
         _ => return None,
     }
     .filter(|limit| *limit > 0.0);
+    let mut used_credits = None;
     let remaining = match (&quota.balance, kind) {
-        (Some(value), "balance") => value.as_f64()?,
+        (Some(value), "balance") => value.as_f64(),
         _ => {
             let used = if kind == "percent" {
                 quota.used_percent.as_ref().or(quota.quota_used.as_ref())
@@ -89,9 +93,16 @@ pub fn island_balance(ch: &Channel, now: u64) -> Option<IslandBalance> {
             if used < 0.0 {
                 return None;
             }
-            (limit? - used).max(0.0)
+            if kind == "credits" {
+                // Overage is lost if usage is inferred from a clamped balance.
+                used_credits = Some(used);
+            }
+            limit.map(|n| (n - used).max(0.0))
         }
     };
+    if remaining.is_none() && used_credits.is_none() {
+        return None;
+    }
     let unit = match kind {
         "percent" => "%",
         "balance" => quota
@@ -105,6 +116,7 @@ pub fn island_balance(ch: &Channel, now: u64) -> Option<IslandBalance> {
         checked: None,
         name: ch.name.clone(),
         remaining,
+        used_credits,
         limit,
         unit: unit.to_owned(),
     })
@@ -244,7 +256,26 @@ mod tests {
             "quotaUnit": "tokens", "quotaUsed": 125, "quotaLimit": 100
         }))
         .unwrap();
-        assert_eq!(super::island_balance(&ch, now).unwrap().remaining, 0.0);
+        assert_eq!(
+            super::island_balance(&ch, now).unwrap().remaining,
+            Some(0.0)
+        );
+        assert!(json!(super::island_balance(&ch, now))
+            .get("usedCredits")
+            .is_none());
+        ch.quota = serde_json::from_value(json!({
+            "quotaUnit": "credits", "quotaUsed": 125, "quotaLimit": 100
+        }))
+        .unwrap();
+        assert_eq!(
+            json!(super::island_balance(&ch, now)),
+            json!({"name":"Demo","unit":"credits","remaining":0.0,"limit":100.0,"usedCredits":125.0})
+        );
+        ch.quota = serde_json::from_value(json!({"quotaUnit":"credits","quotaUsed":125})).unwrap();
+        assert_eq!(
+            json!(super::island_balance(&ch, now)),
+            json!({"name":"Demo","unit":"credits","usedCredits":125.0})
+        );
         ch.status = "INACTIVE".into();
         assert!(super::island_balance(&ch, now).is_none());
     }

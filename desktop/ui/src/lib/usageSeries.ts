@@ -3,8 +3,8 @@ import type { RequestLog } from './usageMetrics'
 import { createUsagePlanResolver, type UsageKind } from './usagePlan.ts'
 
 // Keep the raw model for pricing. Only grouping and drill-down use this composite identity.
-export function usageSeries(logs: RequestLog[], config: BillingConfig, kindLabel: (kind: UsageKind) => string) {
-  const resolve = createUsagePlanResolver(config)
+export function usageSeries(logs: RequestLog[], config: BillingConfig, kindLabel: (kind: UsageKind) => string, zh = false) {
+  const resolve = createUsagePlanResolver(config, zh)
   const plans = new Map<string, string>()
   const models = new Map<string, { model: string; plan: string }>()
   const series = new Map<RequestLog, string>()

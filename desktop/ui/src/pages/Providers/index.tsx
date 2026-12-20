@@ -1,3 +1,5 @@
+import CreditUsageDetails from '../../components/CreditUsageDetails'
+import { accountLabel } from '../../lib/localChannels'
 import { relayLabel, unlimitedLabel } from '../../lib/relayPlatforms.ts'
 import { useMemo, useState, type ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -113,19 +115,19 @@ export default function Providers() {
           </th>)}
         </tr></thead><tbody>{subscriptions.map(windows => {
           const row = windows[0]
-          const icon = row.id.split(':')[0]
+          const icon = row.id.split(/[:@]/)[0]
           return <tr key={row.id}>
             <th scope="row"><div className="pv-brand">
               {['codex','minimax','mmx','claude'].includes(icon) && <ProviderIcon providerId={icon === 'codex' ? 'openai' : icon === 'claude' ? 'anthropic' : 'minimax'} size={18}/>}
               {row.name}</div></th>
-            <td>{row.plan || '—'}</td>
+            <td>{accountLabel(row.plan || '—', row.accountNumber, zh, row.maskedName)}<CreditUsageDetails usage={row.creditUsage} /></td>
             {periods.map(period => {
               const w = windows.find(item => item.minutes === period)
               if (!w) return <td key={period ?? 'other'}>—</td>
               const reset = w.reset ?? w.expires
               return <td key={period ?? 'other'}>
                 <div className="pv-level">
-                  {w.percent != null && <progress value={w.percent} max={100} aria-label={[row.name, period && cycle(period, zh)].filter(Boolean).join(' ')} />}
+                  {w.percent != null && <progress value={w.percent} max={100} aria-label={[accountLabel(row.name, row.accountNumber, zh, row.maskedName), period && cycle(period, zh)].filter(Boolean).join(' ')} />}
                   {w.current == null ? (zh ? '未获取' : 'Unavailable') : number(w.current) + (w.unit === '%' ? '%' : ' ' + unit(w.unit))}
                 </div>
                 {w.status === 'last' && w.checked && <small>{zh ? '上次读取' : 'Last seen'} {stamp(w.checked, i18n.language)}</small>}
@@ -156,16 +158,18 @@ export default function Providers() {
             const code = row.manualUnit ?? (quota?.unit === 'balance' ? row.channel?.currency : quota?.unit)
             return <tr key={row.id}>
               <th scope="row">{account?.name ?? row.name}{url && <small>{url}</small>}
+                {allowed && row.relay && <small>{relayLabel(row.relay, zh)} · {stamp(row.relay.checked, i18n.language)}</small>}
                 {account && !deduction?.counted && !row.channel && !config.assignments.some(a => a.accountId === account.id) &&
                   <small>{zh ? '未关联本机用量' : 'No usage linked'}</small>}</th>
               <td>{row.relay && !allowed ? (zh ? '未授权' : 'Access disabled') : quota?.expired ? (zh ? '已到期' : 'Expired')
                 : row.relay?.unlimited ? unlimitedLabel(row.relay.scope, zh) : quota?.remaining == null ? '—' : <>{number(quota.remaining)}
                 {quota.limit != null && ' / ' + number(quota.limit)} {unit(code)}</>}
+                {(!row.relay || allowed) && <CreditUsageDetails usage={row.creditUsage} />}
                 {allowed && !quota?.expired && row.relay?.accountRemaining != null &&
                   <small>{zh ? '账户余额' : 'Account balance'} {number(row.relay.accountRemaining)} {unit(code)}</small>}
-                {allowed && row.relay && <small>{relayLabel(row.relay, zh)}<br/>{stamp(row.relay.checked, i18n.language)}</small>}
-                {deduction && <small title={account?.apiQuotaFrom ? stamp(account.apiQuotaFrom - 1, i18n.language) : undefined}>
+                {deduction && (!row.creditUsage || deduction.skipped || usage.scanning || !usage.usageAllowed) && <small title={account?.apiQuotaFrom ? stamp(account.apiQuotaFrom - 1, i18n.language) : undefined}>
                   {!usage.usageAllowed ? (zh ? '未授权用量' : 'Usage disabled') : usage.scanning ? t('common.loading')
+                    : row.creditUsage ? (zh ? '未计价 ' : 'Unpriced ') + deduction.skipped
                     : (zh ? '已扣 ' : 'Used ') + number(deduction.spent) + (deduction.skipped ? (zh ? ' · 未计价 ' : ' · Unpriced ') + deduction.skipped : '')}
                 </small>}</td>
               <td>{rule && rule.kind !== 'debit' ? (rule.multiplier ?? '1') + '×' : '—'}</td>

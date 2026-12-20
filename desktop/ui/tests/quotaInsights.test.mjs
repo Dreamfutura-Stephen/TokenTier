@@ -104,3 +104,15 @@ test('forecast explains gaps, resets, remaining observation time, exhaustion and
     assert.equal(f.observedSeconds,900)
   }
 })
+
+test('only recognized Codex Pro tiers add a numeric marker to local quota history', () => {
+  for (const tier of [100, 200, 500]) {
+    const snapshot = { ...fixture, quota: { ...fixture.quota, plan: 'ChatGPT Pro ' + tier } }
+    const readings = subscriptionReadings(snapshot, now)
+    const history = appendReadings({}, readings, now)
+    assert.equal(history['codex:300'][0][3], tier)
+    assert.equal(history['mmx:300'][0].length, 3)
+    assert.deepEqual(decodeHistory(JSON.stringify(history)), history)
+  }
+  assert.deepEqual(decodeHistory(JSON.stringify({ 'codex:300': [[now,80,reset,'sensitive']] })), {})
+})

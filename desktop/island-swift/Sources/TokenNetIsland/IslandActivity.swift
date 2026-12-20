@@ -69,7 +69,6 @@ struct PlanActivity {
 
     let source: String
     let agent: String
-    let recent: Bool
     let tokens: Int
     let calls: Int
     let seconds: Int
@@ -84,7 +83,6 @@ struct PlanActivity {
               let seconds = data["seconds"] as? Int, seconds >= 0 else { return nil }
         self.source = source
         self.agent = agent
-        self.recent = data["recent"] as? Bool == true
         self.tokens = tokens
         self.calls = calls
         self.seconds = seconds
@@ -93,10 +91,8 @@ struct PlanActivity {
 }
 
 struct QuotaCaller: Identifiable {
-    enum Status { case active, recent, history }
     let id: String
     let name: String
-    var status = Status.active
     var usage: PlanActivity?
 }
 
@@ -104,7 +100,11 @@ struct QuotaCaller: Identifiable {
 struct QuotaPlan: Identifiable {
     let id: String
     let title: String
+    var channel = ""
+    var maskedName: String?
+    var accountNumber: Int?
     var windows: [SubscriptionQuota.Window] = []
+    var usedCredits: Double?
     var checked: Date?
     var cached = false
     var balance: IslandBalance?
@@ -112,7 +112,31 @@ struct QuotaPlan: Identifiable {
     var apiTarget: String?
     var guide: DeviceQuota.Tool?
     var callers: [QuotaCaller] = []
-    var hasReading: Bool { !windows.isEmpty || balance != nil }
+    var hasRemaining: Bool { !windows.isEmpty || balance?.remaining != nil }
+    var hasReading: Bool { hasRemaining || usedCredits != nil || balance?.usedCredits != nil }
+
+    func displayTitle(_ strings: IslandStrings) -> String {
+        strings.accountTitle(title, number: accountNumber, mask: maskedName)
+    }
+}
+
+struct QuotaGroup: Identifiable {
+    let id: String
+    var plans: [QuotaPlan] = []
+    // Every plan is already deduplicated by source, with all of its windows together.
+    var collapsible: Bool { plans.count > 1 }
+
+    // Grouping affects presentation only. Calls and balances still use the exact source.
+    static func name(_ provider: String) -> String {
+        switch provider.lowercased() {
+        case "openai", "openai api", "codex", "chatgpt", "gpt": return "GPT"
+        case "minimax", "minimax code", "minimax cli", "mmx": return "MiniMax"
+        case "anthropic", "claude", "claude code": return "Claude"
+        case "deepseek": return "DeepSeek"
+        case "": return "API"
+        default: return provider
+        }
+    }
 }
 
 struct IslandActivity {
@@ -130,19 +154,33 @@ struct IslandActivity {
 
 struct QuotaSelection {
     var plans: [QuotaPlan] = []
+    var groups: [QuotaGroup] {
+        var result: [QuotaGroup] = []
+        var positions: [String: Int] = [:]
+        for plan in plans {
+            let name = QuotaGroup.name(plan.channel)
+            let key = name.lowercased()
+            if let index = positions[key] {
+                result[index].plans.append(plan)
+            } else {
+                positions[key] = result.count
+                result.append(QuotaGroup(id: name, plans: [plan]))
+            }
+        }
+        return result
+    }
     // Preserve the card order and per-login identity, including exhausted limits.
     // Only fall back to a setup hint when no plan has a readable quota.
     var compactPlans: [QuotaPlan] {
-        let readings = plans.filter(\.hasReading)
-        return readings.isEmpty ? Array(plans.prefix(1)) : readings
+        let readings = plans.filter(\.hasRemaining)
+        return readings.isEmpty ? Array(plans.filter { !$0.hasReading }.prefix(1)) : readings
     }
 
     var guides: [DeviceQuota.Tool] = []
     var unmatched: [QuotaCaller] = []
-    var recent: [String] = []
 
     init(quota: DeviceQuota, apps: OpenAgents, activity: IslandActivity, balances: [IslandBalance]) {
-        var localAPI: [String: String] = [:]
+        var localSource: [String: String] = [:]
         var tools = quota.tools
         let foreground = [apps.foreground].compactMap { $0 }
         // A running app is useful for ordering guides only.
@@ -150,10 +188,30 @@ struct QuotaSelection {
             if let name = OpenAgents.names[id] { tools.append(.init(id: id, plan: SubscriptionQuota(nil, name: name))) }
         }
         for tool in tools {
-            if tool.hasSubscription {
-                plans.append(QuotaPlan(id: "subscription/" + tool.id, title: tool.title, windows: tool.plan.windows,
+            let channel = QuotaGroup.name(["codex","mmx","minimax","claude"].contains(tool.id) ? tool.id : tool.name)
+            if !tool.accounts.isEmpty {
+                // Explicit account readings replace the legacy per-tool windows.
+                let api = tool.sources.contains { $0.id.hasPrefix("local/") }
+                let ordered = tool.accounts.sorted { a, b in a.current == b.current ? a.number < b.number : a.current }
+                for account in ordered {
+                    if account.current ? api : account.plan.windows.isEmpty { continue }
+                    var entry = tool
+                    entry.subscription = true
+                    entry.plan = account.plan
+                    let source = "subscription/\(tool.id)/\(account.number)"
+                    if account.current { localSource[tool.id] = source }
+                    let number = account.multiple || ordered.count > 1 ? account.number : nil
+                    plans.append(QuotaPlan(id: source, title: entry.title, channel: channel, maskedName: account.maskedName, accountNumber: number,
+                                           windows: entry.plan.windows, usedCredits: entry.plan.usedCredits, checked: entry.plan.checked, cached: entry.plan.cached,
+                                           guide: entry.plan.hasUsage ? nil : entry))
+                }
+            } else if tool.hasSubscription {
+                let source = "subscription/" + tool.id
+                localSource[tool.id] = source
+                plans.append(QuotaPlan(id: source, title: tool.title, channel: channel, windows: tool.plan.windows,
+                                       usedCredits: tool.plan.usedCredits,
                                        checked: tool.plan.checked, cached: tool.plan.cached,
-                                       guide: tool.plan.windows.isEmpty ? tool : nil))
+                                       guide: tool.plan.hasUsage ? nil : tool))
             } else if tool.sources.isEmpty {
                 guides.append(tool)
             }
@@ -161,16 +219,22 @@ struct QuotaSelection {
         for tool in tools {
             for source in tool.sources where !plans.contains(where: { $0.id == source.id }) {
                 let title = source.isAPI ? (source.provider.isEmpty ? "API" : "API · " + source.provider) : source.provider
-                plans.append(QuotaPlan(id: source.id, title: title, balance: source.balance,
+                plans.append(QuotaPlan(id: source.id, title: title, channel: source.channel, balance: source.balance,
                                        manual: source.manual, apiTarget: source.isAPI ? source.id : nil))
-                if source.id.hasPrefix("local/") { localAPI[tool.id] = source.id }
+                if source.id.hasPrefix("local/") { localSource[tool.id] = source.id }
             }
         }
         for (i, balance) in balances.enumerated() {
-            plans.append(QuotaPlan(id: "balance/\(i)", title: balance.name, checked: balance.checked, cached: balance.checked != nil, balance: balance))
+            plans.append(QuotaPlan(id: "balance/\(i)", title: balance.name, channel: balance.name, checked: balance.checked, cached: balance.checked != nil, balance: balance))
+        }
+        for i in plans.indices {
+            guard let mask = plans[i].maskedName else { continue }
+            let channel = plans[i].channel
+            let collision = plans.indices.contains { $0 != i && plans[$0].channel == channel && plans[$0].maskedName == mask }
+            if !collision { plans[i].accountNumber = nil }
         }
         // Only an active local task can promote an unconfigured API in the expanded list.
-        let activeLocal = Set(activity.local.compactMap { localAPI[$0] })
+        let activeLocal = Set(activity.local.compactMap { localSource[$0] })
         func priority(_ plan: QuotaPlan) -> Int {
             if let target = plan.apiTarget {
                 if activeLocal.contains(target) { return 1 }
@@ -185,37 +249,27 @@ struct QuotaSelection {
             OpenAgents.names[id] ?? tools.first { $0.id == id }?.name
         }
         // A local task identifies the login, never a similarly named account.
-        var names = Set<String>()
         var seen = Set<String>()
         for id in activity.local where seen.insert(id).inserted {
             guard let name = name(id) else { continue }
-            names.insert(name)
             let caller = QuotaCaller(id: id, name: name)
-            let source = localAPI[id] ?? "subscription/" + id
-            if let index = plans.firstIndex(where: { $0.id == source }) {
+            if let source = localSource[id], let index = plans.firstIndex(where: { $0.id == source }) {
                 plans[index].callers.append(caller)
             } else {
                 unmatched.append(caller)
             }
         }
-        // An agent can use several accounts. Match recorded usage only by source
-        // and only show shares for the exact quota windows still on the card.
-        for var row in activity.records {
+        // History can enrich a live caller, never create one. Match its login and reset window.
+        for var row in activity.records where seen.contains(row.agent) {
             guard let i = plans.firstIndex(where: { $0.id == row.source }),
-                  let agentName = name(row.agent) else { continue }
+                  let index = plans[i].callers.firstIndex(where: { $0.id == row.agent }),
+                  plans[i].callers[index].usage == nil else { continue }
             let matched = plans[i].windows.compactMap { limit in
                 row.windows.first { $0.minutes == limit.minutes && Double($0.reset) == limit.reset?.timeIntervalSince1970 }
             }
             guard row.windows.isEmpty || !matched.isEmpty else { continue }
             row.windows = matched
-            if row.recent { names.insert(agentName) }
-            if let index = plans[i].callers.firstIndex(where: { $0.id == row.agent }) {
-                if plans[i].callers[index].usage == nil { plans[i].callers[index].usage = row }
-            } else {
-                plans[i].callers.append(QuotaCaller(id: row.agent, name: agentName,
-                                                    status: row.recent ? .recent : .history, usage: row))
-            }
+            plans[i].callers[index].usage = row
         }
-        recent = activity.recent.compactMap(name).filter { names.insert($0).inserted }
     }
 }

@@ -8,7 +8,7 @@ struct UsagePanel: View {
 
     var body: some View {
         let noHistory = usage.days.allSatisfy { $0.calls == 0 }
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             if usage.failed && noHistory {
                 Text(L.usageError).frame(maxWidth: .infinity, minHeight: 86)
             } else if usage.checked == 0 || (usage.scanning && noHistory) {
@@ -51,24 +51,25 @@ private struct UsageTrend: View {
         let calls = series.total.calls
         let peakIndex = points.indices.max { points[$0].tokens < points[$1].tokens } ?? 0
         let peak = max(1, points[peakIndex].tokens)
-        VStack(spacing: 7) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .lastTextBaseline, spacing: 5) {
-                        Text(tokens.formatted(.number.notation(.compactName).precision(.significantDigits(1...4))))
-                            .font(.system(size: 22, weight: .semibold)).foregroundColor(.white)
-                        Text("Token")
-                    }
-                    Text(calls.formatted() + " " + L.calls)
-                    if let status {
-                        Text(status).font(.system(size: 10)).foregroundStyle(.orange).help(status)
-                    }
-                }
-                Spacer(minLength: 5)
-                VStack(alignment: .trailing, spacing: 4) {
+        VStack(spacing: 5) {
+            VStack(spacing: 4) {
+                HStack(spacing: 4) {
+                    picker(UsageDimension.allCases, $dimension, title: L.title, activeColor: islandAccent)
+                    Spacer(minLength: 0)
                     picker(UsageRange.allCases, $range, title: L.title)
-                    picker(UsageDimension.allCases, $dimension, title: L.title)
-                }.fixedSize()
+                }
+                HStack(alignment: .lastTextBaseline, spacing: 5) {
+                    Text(tokens.formatted(.number.locale(Locale(identifier: L.lang))
+                        .notation(.compactName).precision(.significantDigits(1...4))))
+                        .font(.system(size: 22, weight: .semibold)).foregroundColor(.white)
+                    Text("Token")
+                    Spacer(minLength: 4)
+                    Text(calls.formatted() + " " + L.calls)
+                }
+                if let status {
+                    Text(status).font(.system(size: 10)).foregroundStyle(.orange).help(status)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             .lineLimit(1).minimumScaleFactor(0.8)
             .contentShape(Rectangle())
@@ -138,7 +139,8 @@ private struct UsageTrend: View {
         .onHover { if !$0 { hover = nil } }
     }
 
-    private func picker<T: Hashable>(_ values: [T], _ selection: Binding<T>, title: @escaping (T) -> String) -> some View {
+    private func picker<T: Hashable>(_ values: [T], _ selection: Binding<T>,
+                                     title: @escaping (T) -> String, activeColor: Color = .white) -> some View {
         HStack(spacing: 2) {
             ForEach(values, id: \.self) { value in
                 let selected = selection.wrappedValue == value
@@ -146,13 +148,14 @@ private struct UsageTrend: View {
                 Button { selection.wrappedValue = value } label: {
                     Text(label)
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(selected ? .white : .white.opacity(0.6))
-                        .padding(.horizontal, 8).frame(height: 20)
+                        .foregroundColor(selected ? activeColor : .white.opacity(0.6))
+                        .padding(.horizontal, 7).frame(height: 20)
                         .background(selected ? Color.white.opacity(0.13) : .clear,
                                     in: RoundedRectangle(cornerRadius: 5))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help((value as? UsageDimension) == .task ? L.taskGrouping : label)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
@@ -213,12 +216,14 @@ private struct UsageTable: View {
     @ObservedObject private var L = IslandStrings.shared
 
     var body: some View {
+        // When hovering a period, keep its tasks in view even if they rank far down the full list.
+        let indices = order.indices.filter { dimension != .task || point[dimension][order[$0]] != nil }
         VStack(spacing: 3) {
             HStack(spacing: 6) {
                 HStack(spacing: 4) {
                     Text(L.title(for: dimension) + " · " + period)
-                    if order.count > 4 {
-                        Text("(\(order.count))")
+                    if indices.count > 4 {
+                        Text("(\(indices.count))")
                         Image(systemName: "arrow.up.arrow.down").font(.system(size: 9))
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -228,17 +233,18 @@ private struct UsageTable: View {
             }
             .font(.system(size: 10)).foregroundStyle(.white.opacity(0.6))
             if order.count > 4 {
-                ScrollView { rows }.frame(height: 80)
+                ScrollView { rows(indices) }.frame(height: 80)
+                    .id(dimension == .task ? period : "")
             } else {
-                rows
+                rows(indices).frame(height: CGFloat(order.count) * 20, alignment: .top)
             }
         }
         .lineLimit(1)
     }
 
-    private var rows: some View {
-        VStack(spacing: 0) {
-            ForEach(order.indices, id: \.self) { index in
+    private func rows(_ indices: [Int]) -> some View {
+        LazyVStack(spacing: 0) {
+            ForEach(indices, id: \.self) { index in
                 let id = order[index]
                 let name = displayName(id)
                 let count = point[dimension][id]
@@ -262,7 +268,19 @@ private struct UsageTable: View {
 
     private func displayName(_ id: String) -> String {
         if id.isEmpty { return dimension == .model ? L.unknownModel : L.unassigned }
-        return dimension == .agent ? OpenAgents.names[id] ?? id : id
+        if dimension == .agent { return OpenAgents.names[id] ?? id }
+        if dimension == .plan { return L.usagePlanTitle(id) }
+        guard dimension == .task else { return id }
+        // The island receives a label key only, never the session ID or prompt.
+        let parts = id.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 3, let timestamp = Int(parts[1]), let ordinal = Int(parts[2]) else {
+            return L.unassigned
+        }
+        let agent = OpenAgents.names[String(parts[0])] ?? L.title(for: .task)
+        let date = Date(timeIntervalSince1970: TimeInterval(timestamp))
+        let time = Calendar(identifier: .gregorian).dateComponents([.hour, .minute, .second], from: date)
+        let clock = String(format: "%02d:%02d:%02d", time.hour ?? 0, time.minute ?? 0, time.second ?? 0)
+        return agent + " · " + dateLabel(date) + " " + clock + (ordinal > 1 ? " #\(ordinal)" : "")
     }
 
     private func share(_ count: UsageCount?) -> String {

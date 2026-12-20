@@ -9,17 +9,7 @@ import ko from './locales/ko.json'
 import es from './locales/es.json'
 import fr from './locales/fr.json'
 
-// Read persisted lang from localStorage (zustand persist key)
-function getPersistedLang(): string {
-  try {
-    const raw = localStorage.getItem('tokentier-app-state') ?? localStorage.getItem('tokennet-app-state')
-    if (raw) {
-      const parsed = JSON.parse(raw)
-      if (parsed?.state?.lang) return parsed.state.lang
-    }
-  } catch { /* ignore */ }
-  return 'zh'
-}
+import { useAppStore } from '../stores/appStore'
 
 i18n.use(initReactI18next).init({
   resources: {
@@ -31,8 +21,9 @@ i18n.use(initReactI18next).init({
     es:      { translation: es },
     fr:      { translation: fr },
   },
-  lng: getPersistedLang(),
-  fallbackLng: 'zh',
+  lng: useAppStore.getState().lang,
+  fallbackLng: 'en',
+  lowerCaseLng: true,
   interpolation: { escapeValue: false },
 })
 

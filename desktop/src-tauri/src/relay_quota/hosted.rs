@@ -64,6 +64,8 @@ fn openrouter(body: &Value) -> Result<RelayQuota, &'static str> {
         limit,
         unlimited: limit.is_none(),
         account_remaining: None,
+        used_credits: None,
+        account_used_credits: None,
         expires_at,
     })
 }
@@ -84,6 +86,8 @@ fn vercel(body: &Value) -> Result<RelayQuota, &'static str> {
         limit: None,
         unlimited: false,
         account_remaining: None,
+        used_credits: None,
+        account_used_credits: None,
         expires_at: None,
     })
 }

@@ -20,12 +20,36 @@ fn validate(config: &Value) -> Result<(), String> {
             let Some(id) = row["id"].as_str().filter(|id| !id.trim().is_empty()) else {
                 return Err("Missing billing record ID".into());
             };
+            if key == "accounts"
+                && CREDIT_FIELDS
+                    .iter()
+                    .any(|key| !valid_counter(&row["relay"], key))
+            {
+                return Err("Invalid relay credit counter".into());
+            }
             if !ids.insert(id) {
                 return Err("Duplicate billing record ID".into());
             }
         }
     }
     Ok(())
+}
+
+const CREDIT_FIELDS: [&str; 2] = ["usedCredits", "accountUsedCredits"];
+
+fn valid_counter(relay: &Value, key: &str) -> bool {
+    let Some(value) = relay.get(key) else {
+        return true;
+    };
+    let allowed = match relay["platform"].as_str() {
+        Some("new-api") => true,
+        Some("one-api" | "one-hub" | "done-hub") => key == "usedCredits",
+        _ => false,
+    };
+    allowed
+        && value
+            .as_u64()
+            .is_some_and(|n| n <= crate::relay_quota::MAX_CREDITS)
 }
 
 fn load(path: &Path) -> Result<Value, String> {
@@ -36,7 +60,20 @@ fn load(path: &Path) -> Result<Value, String> {
         }
         Err(_) => return Err("Cannot read billing configuration".into()),
     };
-    let config = serde_json::from_slice(&bytes).map_err(|_| "Invalid billing configuration")?;
+    let mut config: Value =
+        serde_json::from_slice(&bytes).map_err(|_| "Invalid billing configuration")?;
+    // A corrupt optional reading must not block access to the user's ledger.
+    if let Some(accounts) = config.get_mut("accounts").and_then(Value::as_array_mut) {
+        for relay in accounts.iter_mut().filter_map(|a| a.get_mut("relay")) {
+            for key in CREDIT_FIELDS {
+                if !valid_counter(relay, key) {
+                    if let Some(fields) = relay.as_object_mut() {
+                        fields.remove(key);
+                    }
+                }
+            }
+        }
+    }
     validate(&config)?;
     Ok(config)
 }
@@ -56,7 +93,8 @@ pub fn load_billing_config(app: tauri::AppHandle) -> Result<Value, String> {
 pub fn save_billing_config(app: tauri::AppHandle, config: Value) -> Result<(), String> {
     use tauri::Manager;
     save(&path(&app)?, &config)?;
-    app.state::<crate::island_plans::ApiQuotas>().update_relays(&config);
+    app.state::<crate::island_plans::ApiQuotas>()
+        .update_relays(&config);
     Ok(())
 }
 
@@ -243,6 +281,37 @@ mod tests {
         assert!(save(&path, &json!({"accounts":[{}],"assignments":[]})).is_err());
         assert_eq!(load(&path).unwrap(), config);
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn relay_credit_counts_survive_restart_without_accepting_invalid_snapshots() {
+        let path =
+            std::env::temp_dir().join(format!("tt-relay-credits-{}.json", std::process::id()));
+        let config = json!({"accounts":[{"id":"one","mode":"api","relay":{
+            "platform":"new-api","scope":"key","usedCredits":0,"accountUsedCredits":1200
+        }}],"assignments":[]});
+        save(&path, &config).unwrap();
+        assert_eq!(load(&path).unwrap(), config);
+        let mut broken = config.clone();
+        broken["accounts"][0]["relay"]["usedCredits"] = json!(-4);
+        assert!(save(&path, &broken).is_err());
+        assert_eq!(load(&path).unwrap(), config);
+        std::fs::write(&path, broken.to_string()).unwrap();
+        let recovered = load(&path).unwrap();
+        let relay = &recovered["accounts"][0]["relay"];
+        assert!(relay.get("usedCredits").is_none());
+        assert_eq!(relay["accountUsedCredits"], 1200);
+        let mut unsupported = config;
+        unsupported["accounts"][0]["relay"]["platform"] = json!("one-api");
+        assert!(save(&path, &unsupported).is_err());
+        unsupported["accounts"][0]["relay"]
+            .as_object_mut()
+            .unwrap()
+            .remove("accountUsedCredits");
+        save(&path, &unsupported).unwrap();
+        unsupported["accounts"][0]["relay"]["platform"] = json!("openrouter");
+        assert!(save(&path, &unsupported).is_err());
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

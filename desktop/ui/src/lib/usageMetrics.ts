@@ -41,6 +41,8 @@ export type RequestLog = {
   channelId?: number
   planType?: string
   planLabel?: string
+  subscriptionNumber?: number | null
+  subscriptionMultiple?: boolean
   usageAvailable?: boolean
   debit?: string
   debitUnit?: string

@@ -161,9 +161,13 @@ pub(crate) fn codex_plan(id: &str) -> Option<PlanLabel> {
         "free" => "ChatGPT Free",
         "go" => "ChatGPT Go",
         "plus" => "ChatGPT Plus",
-        "pro" => "ChatGPT Pro",
-        "prolite" | "pro_lite" | "pro-lite" | "pro lite" => "ChatGPT Pro Lite",
-        "promax" | "pro_max" | "pro-max" | "pro max" => "ChatGPT Pro Max",
+        // Codex has distinct wire IDs for each personal Pro tier. These labels
+        // are also the keys used by the island and the monthly price catalog.
+        "prolite" | "pro_lite" | "pro-lite" | "pro lite" | "pro100" | "pro 100" | "pro_100"
+        | "pro-100" => "ChatGPT Pro 100",
+        "pro" | "pro200" | "pro 200" | "pro_200" | "pro-200" => "ChatGPT Pro 200",
+        "promax" | "pro_max" | "pro-max" | "pro max" | "pro500" | "pro 500" | "pro_500"
+        | "pro-500" => "ChatGPT Pro 500",
         "team" => "ChatGPT Team",
         "business" | "self_serve_business_prolite" | "self_serve_business_usage_based" => {
             "ChatGPT Business"
@@ -201,6 +205,10 @@ pub(crate) fn claude_plan(id: &str, rate_tier: Option<&str>) -> Option<PlanLabel
 fn read_plan_label<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<PlanLabel>, D::Error> {
     let value = Option::<String>::deserialize(d)?;
     Ok(value.as_deref().and_then(|id| {
+        // Only the exact labels emitted by previous versions may be migrated.
+        if matches!(id, "ChatGPT Pro Lite" | "ChatGPT Pro" | "ChatGPT Pro Max") {
+            return codex_plan(id);
+        }
         codex_plan(id)
             .or_else(|| claude_plan(id, None))
             .filter(|&label| label == id && !matches!(label, "ChatGPT Free" | "OpenAI API"))
@@ -605,8 +613,12 @@ mod tests {
             Some("ChatGPT Plus")
         );
         for (id, label) in [
-            ("prolite", "ChatGPT Pro Lite"),
-            ("promax", "ChatGPT Pro Max"),
+            ("prolite", "ChatGPT Pro 100"),
+            ("pro", "ChatGPT Pro 200"),
+            ("promax", "ChatGPT Pro 500"),
+            ("pro_100", "ChatGPT Pro 100"),
+            ("Pro200", "ChatGPT Pro 200"),
+            ("ChatGPT Pro 500", "ChatGPT Pro 500"),
             ("self_serve_business_prolite", "ChatGPT Business"),
             ("edu_pro", "ChatGPT Edu Pro"),
         ] {

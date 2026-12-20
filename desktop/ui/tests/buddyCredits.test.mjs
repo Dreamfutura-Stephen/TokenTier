@@ -17,3 +17,12 @@ test('never infer a balance from token counts, component pools, percentages or a
     assert.equal(pastedCredits(text), undefined, text)
   }
 })
+
+test('an explicitly pasted usage total is separate from the balance and rejects ambiguous numbers', async () => {
+  const { pastedCreditUsage } = await import('../src/lib/buddyCredits.ts')
+  assert.equal(pastedCreditUsage('可用积分 100\n已用积分：2,300.25 积分'), 2300.25)
+  assert.equal(pastedCreditUsage('Credits used: 0'), 0)
+  for (const text of ['剩余积分 92', '已用 90', '消耗积分明细', '已用积分 100 Token', '已用积分 91%', '已用积分 2\n积分消耗 1']) {
+    assert.equal(pastedCreditUsage(text), undefined)
+  }
+})
