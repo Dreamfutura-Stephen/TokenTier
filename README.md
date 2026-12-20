@@ -8,7 +8,7 @@
 
 **TokenTier 是一款开源的 macOS 和 Windows 桌面用量看板。** 它在本机汇总你授权的 AI 编程工具记录，让你看清哪个项目消耗了最多 Token、哪份订阅快用完了，以及哪些调用产生了额外的 API 费用。
 
-如果你同时用订阅、官方 API 和中转站调用同一个模型，TokenTier 会按计费来源分开展示。你可以保留智能体原有的连接方式，无需让请求经过 TokenTier。
+如果你同时用订阅、官方 API 和中转站调用同一个模型，TokenTier 会按计费来源分开展示。
 
 ## 下载与安装
 
@@ -17,7 +17,7 @@
 | macOS 13+ · Apple 芯片和 Intel | `macOS-Universal.dmg` | 打开镜像，将 TokenTier 拖入「应用程序」。v1.3.2 已签名并通过 Apple 公证。 |
 | Windows x64 | `Windows-x64-Setup.exe` | 运行安装程序。v1.3.2 尚未签名，系统可能提示发布者未知。请核对来源和 SHA-256。 |
 
-发布页提供 `SHA256SUMS.txt`。从 v1.3.2 起，应用默认在启动时检查新版，可在「设置 → 关于」中调整。曾用旧版内置网关的用户，请先[迁移智能体连接](docs/features.md#从旧版网关迁移)。
+发布页提供 `SHA256SUMS.txt`。从 v1.3.2 起，应用默认在启动时检查新版，可在「设置 → 关于」中调整。
 
 ## 第一次使用
 
@@ -27,7 +27,7 @@
 
 ![用量看板示例，按小时查看模型消耗、近半年热力图和用量分布](docs/images/dashboard.png)
 
-*截图使用演示数据。部分旧版截图中的网关状态已移除。*
+*截图使用演示数据。*
 
 ## 你想查什么？
 
@@ -56,7 +56,7 @@ macOS 点击顶部浮岛，Windows 点击系统托盘图标。展开套餐即可
 
 | macOS 顶部浮岛 | Windows 托盘面板预览 |
 | :---: | :---: |
-| ![macOS 浮岛中的订阅和 API 余额](docs/images/macos-island.png) | ![Windows 托盘中的套餐与智能体活动](docs/images/windows-tray.png) |
+| ![macOS 浮岛中的套餐剩余额度和智能体用量](docs/images/macos-island.png) | ![Windows 托盘中的模型用量和热力图](docs/images/windows-tray.png) |
 
 智能体退出后，支持的套餐会保留当前周期上次读取的额度和时间。各智能体的额度占比由本机记录估算，多设备共用账号时可能与实际扣额不同。[查看估算方法](docs/features.md#桌面快捷入口)
 

@@ -20,6 +20,4 @@
 - 到达重置时间后等待新读数，关闭额度授权会清除订阅快照。
 - 「数据洞察 → 额度分析」用虚线连接采样中断或周期变化前后的读数。虚线只用于展示，预测仍基于实际采样。
 
-从 v1.3.0 之前的版本升级，若曾使用内置网关，请先[迁移智能体连接](https://github.com/Dreamfutura-Stephen/TokenTier/blob/v1.3.1/docs/features.md#从旧版网关迁移)。
-
-[功能说明](https://github.com/Dreamfutura-Stephen/TokenTier/blob/v1.3.1/docs/features.md) · [与 v1.3.0 比较](https://github.com/Dreamfutura-Stephen/TokenTier/compare/v1.3.0...v1.3.1)
+[功能说明](https://github.com/Dreamfutura-Stephen/TokenTier/blob/main/docs/features.md) · [与 v1.3.0 比较](https://github.com/Dreamfutura-Stephen/TokenTier/compare/v1.3.0...v1.3.1)

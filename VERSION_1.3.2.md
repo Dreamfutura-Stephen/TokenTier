@@ -18,12 +18,10 @@
 
 ## 查询更多中转站的额度
 
-在 New API、One API 基础上新增 One Hub、Done Hub、Sub2API、LiteLLM、OpenRouter 和 Vercel AI Gateway。查询只更新额度，不导入调用记录。密钥仅用于本次查询。[查看各平台的查询范围](https://github.com/Dreamfutura-Stephen/TokenTier/blob/v1.3.2/docs/gateway-quotas.md)
+在 New API、One API 基础上新增 One Hub、Done Hub、Sub2API、LiteLLM、OpenRouter 和 Vercel AI Gateway。查询只更新额度，不导入调用记录。密钥仅用于本次查询。[查看各平台的查询范围](https://github.com/Dreamfutura-Stephen/TokenTier/blob/main/docs/gateway-quotas.md)
 
 ## 从应用内更新
 
 安装本版后，默认在启动时检查 GitHub 最新正式版。发现新版本时，点击右上角「立即更新」下载，安装前会核对版本、文件大小和 SHA-256。可在「设置 → 关于 → 软件更新」手动检查或关闭启动检查。
 
-从 v1.3.0 之前的版本升级，若曾使用内置网关，请先[迁移智能体连接](https://github.com/Dreamfutura-Stephen/TokenTier/blob/v1.3.2/docs/features.md#从旧版网关迁移)。
-
-[功能说明](https://github.com/Dreamfutura-Stephen/TokenTier/blob/v1.3.2/docs/features.md) · [与 v1.3.1 比较](https://github.com/Dreamfutura-Stephen/TokenTier/compare/v1.3.1...v1.3.2)
+[功能说明](https://github.com/Dreamfutura-Stephen/TokenTier/blob/main/docs/features.md) · [与 v1.3.1 比较](https://github.com/Dreamfutura-Stephen/TokenTier/compare/v1.3.1...v1.3.2)

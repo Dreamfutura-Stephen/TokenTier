@@ -8,7 +8,7 @@
 
 **TokenTier is an open-source desktop dashboard for AI coding tools on macOS and Windows.** It brings together the records you authorize on your computer. See which projects use the most tokens, which plans might run out before they reset, and which requests add to your API bill.
 
-If you use the same model through a subscription, a direct API account and a third-party gateway, TokenTier shows each source separately. Keep your existing agent configuration. You don't need to route requests through TokenTier.
+If you use the same model through a subscription, a direct API account and a third-party API service, TokenTier shows each source separately.
 
 ## Download and install
 
@@ -17,7 +17,7 @@ If you use the same model through a subscription, a direct API account and a thi
 | macOS 13+ · Apple silicon and Intel | `macOS-Universal.dmg` | Open the disk image and drag TokenTier to Applications. The v1.3.2 release has a Developer ID signature and Apple notarization. |
 | Windows x64 | `Windows-x64-Setup.exe` | Run the installer. Windows may show an unknown publisher warning because v1.3.2 is unsigned. Verify the source and SHA-256 checksum. |
 
-Each release includes `SHA256SUMS.txt`. Starting with v1.3.2, TokenTier checks for updates on launch. Change this in **Settings → About**. If your agents still point to the built-in gateway from before v1.3.0, restore their provider or proxy settings before upgrading. [Migration guide (中文)](docs/features.md#从旧版网关迁移)
+Each release includes `SHA256SUMS.txt`. Starting with v1.3.2, TokenTier checks for updates on launch. Change this in **Settings → About**.
 
 ## Find the source of a usage spike
 
@@ -27,7 +27,7 @@ Each release includes `SHA256SUMS.txt`. Starting with v1.3.2, TokenTier checks f
 
 ![Dashboard with hourly token counts, a six-month activity heatmap and a usage breakdown](docs/images/dashboard.png)
 
-*Screenshots show sample data in Chinese. Some older screenshots include a gateway status indicator that has since been removed.*
+*Screenshots use sample data.*
 
 ## What can I check?
 
@@ -56,7 +56,7 @@ Open the floating panel at the top of your Mac screen or click the Windows tray 
 
 | macOS floating panel | Windows tray preview |
 | :---: | :---: |
-| ![Subscription limits and API balances on macOS](docs/images/macos-island.png) | ![Plans and agent activity in the Windows tray](docs/images/windows-tray.png) |
+| ![Plan quotas and agent usage on macOS](website/assets/macos-island-en.png) | ![Model usage and heatmap in the Windows tray](website/assets/windows-tray-en.png) |
 
 For supported plans, the last reading and its timestamp stay visible until the current period ends, even after the agent quits. Per-agent shares are estimates based on local records and can differ from actual usage across devices. [Calculation details (中文)](docs/features.md#桌面快捷入口)
 
@@ -67,7 +67,7 @@ For supported plans, the last reading and its timestamp stay visible until the c
 - **Network access.** Quota, price and model lookups contact the relevant services. Update checks contact GitHub. Quota checks exclude conversation text. Sending report material to a cloud agent may share it with that agent's model provider.
 - **Coverage.** Automatic quota checks depend on client support and sign-in status. MiniMax Code needs a compatible `mcode` and Node.js. WorkBuddy currently offers guidance and manual entry. Missing costs don't imply free usage. Check your provider's invoice for final charges.
 
-Further guides in Chinese cover [eight gateway platforms](docs/gateway-quotas.md), [orders and balance tracking](docs/features.md#供应商列表), and [image, video and audio pricing](docs/media-billing.md).
+Further guides in Chinese cover [quota checks for eight platforms](docs/gateway-quotas.md), [orders and balance tracking](docs/features.md#供应商列表), and [image, video and audio pricing](docs/media-billing.md).
 
 ## Run from source
 
