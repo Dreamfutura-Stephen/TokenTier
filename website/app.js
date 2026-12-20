@@ -5,13 +5,14 @@ const menu = document.getElementById('menu');
 const links = [...nav.querySelectorAll('a')];
 const sections = links.map(link => document.querySelector(link.hash));
 
-// Keep the Chinese content from the static page, including the original tab labels.
+// Keep the English content from the static page, including the original tab labels.
+const language = document.getElementById('language');
 const translations = [];
-for (const attribute of ['', 'aria-label', 'title', 'href', 'alt', 'content', 'data-alt', 'data-tip']) {
-  const key = attribute ? 'data-en-' + attribute : 'data-en';
+for (const attribute of ['', 'aria-label', 'title', 'alt', 'content', 'data-alt', 'data-tip']) {
+  const key = attribute ? 'data-i18n-' + attribute : 'data-i18n';
   for (const node of document.querySelectorAll('[' + key + ']')) {
-    const zh = attribute ? node.getAttribute(attribute) : node.textContent;
-    translations.push({ node, attribute, zh, en: node.getAttribute(key) });
+    const en = attribute ? node.getAttribute(attribute) : node.textContent;
+    translations.push({ node, attribute, en, key: node.getAttribute(key) });
   }
 }
 
@@ -19,7 +20,7 @@ function syncPreview(tab) {
   const panel = document.getElementById(tab.getAttribute('aria-controls'));
   const image = panel.querySelector('img');
   const desktop = panel.id === 'desk-view';
-  const suffix = desktop && root.lang === 'en' ? '-en' : '';
+  const suffix = desktop && !root.lang.startsWith('zh') ? '-en' : '';
   image.src = 'assets/' + tab.id + suffix + '.png';
   image.alt = tab.dataset.alt;
   if (desktop) {
@@ -31,8 +32,12 @@ function syncPreview(tab) {
 }
 
 function syncLanguage() {
-  for (const { node, attribute, zh, en } of translations) {
-    const value = root.lang === 'en' ? en : zh;
+  language.value = root.lang;
+  document.getElementById('language-code').textContent = language.selectedOptions[0].dataset.code;
+  const guide = document.getElementById('guide');
+  guide.href = guide.href.replace(/features(\.en)?\.md$/, root.lang.startsWith('zh') ? 'features.md' : 'features.en.md');
+  for (const { node, attribute, key, en } of translations) {
+    const value = siteTranslations[root.lang]?.[key] ?? en;
     if (attribute) node.setAttribute(attribute, value);
     else node.textContent = value;
   }
@@ -40,18 +45,22 @@ function syncLanguage() {
   syncTheme();
 }
 
-document.getElementById('language').addEventListener('click', () => {
-  root.lang = root.lang === 'en' ? 'zh-CN' : 'en';
+language.addEventListener('change', () => {
+  root.lang = language.value;
   try { localStorage.setItem('tokentier-lang', root.lang); } catch {}
+  const url = new URL(location.href);
+  if (url.searchParams.has('lang')) {
+    url.searchParams.set('lang', root.lang);
+    history.replaceState(history.state, '', url);
+  }
   syncLanguage();
   highlightSection();
 });
 
 function syncTheme() {
   const light = root.dataset.theme === 'light';
-  const label = root.lang === 'en'
-    ? (light ? 'Switch to dark mode' : 'Switch to light mode')
-    : (light ? '切换到深色模式' : '切换到浅色模式');
+  const label = siteTranslations[root.lang]?.[light ? 'dark' : 'light']
+    ?? (light ? 'Switch to dark mode' : 'Switch to light mode');
   theme.setAttribute('aria-label', label);
   document.querySelector('meta[name="theme-color"]').setAttribute('content', getComputedStyle(root).getPropertyValue('--bg').trim());
 }

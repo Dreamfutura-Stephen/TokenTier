@@ -25,7 +25,7 @@ test('all fragments, tab panels and SVG symbols have unique targets', () => {
 });
 
 test('the static package contains all screenshots and no mock server data', () => {
-  assert.deepEqual(readdirSync(root).sort(), ['app.js', 'assets', 'index.css', 'index.html']);
+  assert.deepEqual(readdirSync(root).sort(), ['app.js', 'assets', 'index.css', 'index.html', 'locales.js']);
   const files = new Set([...readdirSync(new URL('assets/', root))]);
   for (const [, name] of (html + css).matchAll(/assets\/([\w-]+\.png)/g)) assert.ok(files.has(name), name);
   for (const [, id] of html.matchAll(/role="tab"[^>]* id="([^"]+)"/g)) assert.ok(files.has(id + '.png'), id);
@@ -37,44 +37,48 @@ test('the public site identifies its domain and links to the official repository
   assert.ok(html.includes('rel="canonical" href="https://tokentier.app/"'));
   assert.ok(html.includes('property="og:url" content="https://tokentier.app/"'));
   const repository = 'https://github.com/Dreamfutura-Stephen/TokenTier';
-  for (const path of ['', '/blob/main/docs/features.md', '/releases', '/issues']) {
+  for (const path of ['', '/blob/main/docs/features.en.md', '/releases', '/issues']) {
     assert.ok(html.includes('href="' + repository + path + '"'), path);
   }
 });
 
-test('language follows the first supported browser choice unless the visitor saved a preference', () => {
+test('English is the static default, including for Chinese browsers, unless a language was chosen', () => {
+  assert.match(html, /<html lang="en">/);
+  assert.match(html, /<title [^>]*>TokenTier · AI agent usage and quota dashboard<\/title>/);
   const script = html.match(/<script>([\s\S]+?)<\/script>/)[1];
-  function language(languages, saved, language) {
-    const documentElement = { dataset: {} };
+  function language(saved, search = '') {
+    const documentElement = { lang: 'en', dataset: {} };
     const localStorage = {
       getItem(key) {
         if (saved instanceof Error) throw saved;
         return key === 'tokentier-lang' ? saved : null;
       }
     };
-    runInNewContext(script, { document: { documentElement }, navigator: { languages, language }, localStorage });
+    runInNewContext(script, {
+      document: { documentElement }, navigator: { languages: ['zh-CN'], language: 'zh-CN' },
+      localStorage, location: { search }, URLSearchParams
+    });
     return documentElement.lang;
   }
-  assert.equal(language(['fr', 'zh-Hant', 'en']), 'zh-CN');
-  assert.equal(language(['en-US', 'zh-CN']), 'en');
-  assert.equal(language([], undefined, 'zh_TW'), 'zh-CN');
-  assert.equal(language(['zh-CN'], 'en'), 'en');
-  assert.equal(language(['en'], 'zh-CN'), 'zh-CN');
-  assert.equal(language(['zh'], 'invalid'), 'zh-CN');
-  assert.equal(language(['zh'], new Error('Storage blocked')), 'zh-CN');
-  assert.equal(language(['de-DE']), 'en');
   assert.equal(language(), 'en');
+  assert.equal(language('zh-CN'), 'zh-CN');
+  assert.equal(language('en'), 'en');
+  assert.equal(language('invalid'), 'en');
+  assert.equal(language(new Error('Storage blocked')), 'en');
+  assert.equal(language('en', '?lang=zh-CN'), 'zh-CN');
+  assert.equal(language('zh-CN', '?lang=en'), 'en');
+  assert.equal(language('zh-CN', '?lang=invalid'), 'zh-CN');
 });
 
-test('all screenshots, platform tips and page metadata have English alternatives', () => {
+test('all screenshots, platform tips and page metadata have translation keys', () => {
   for (const [tag] of html.matchAll(/<button role="tab"[^>]+>/g)) {
-    assert.match(tag, /data-en-data-alt="[^"]+"/);
-    if (tag.includes('aria-controls="desk-view"')) assert.match(tag, /data-en-data-tip="[^"]+"/);
+    assert.match(tag, /data-i18n-data-alt="[^"]+"/);
+    if (tag.includes('aria-controls="desk-view"')) assert.match(tag, /data-i18n-data-tip="[^"]+"/);
   }
-  assert.match(html, /<title data-en="TokenTier/);
-  assert.match(html, /<img src="assets\/dashboard.png"[^>]+data-en-alt="/);
+  assert.match(html, /<title data-i18n="title"/);
+  assert.match(html, /<img src="assets\/dashboard.png"[^>]+data-i18n-alt="/);
   for (const [tag] of html.matchAll(/<meta (?:name="description"|property="og:(?:title|description)")[^>]+>/g)) {
-    assert.match(tag, /data-en-content="[^"]+"/);
+    assert.match(tag, /data-i18n-content="[^"]+"/);
   }
 });
 
@@ -101,5 +105,36 @@ test('desktop tabs keep the preview, description and language in sync', () => {
       assert.equal(tip.textContent, id);
       assert.deepEqual(content.filter(node => !node.hidden).map(node => node.dataset.platform), [id, id]);
     }
+  }
+});
+
+test('all six translations cover the static English page and restore the original labels', () => {
+  const languages = [...html.matchAll(/<option lang="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(languages, ['en', 'zh-CN', 'zh-TW', 'ja', 'ko', 'es', 'fr']);
+  const messages = runInNewContext(readFileSync(new URL('locales.js', root), 'utf8') + '\nsiteTranslations');
+  assert.deepEqual(Object.keys(messages).sort(), languages.slice(1).sort());
+  const keys = new Set(['light', 'dark', ...Array.from(html.matchAll(/ data-i18n[\w-]*="([^"]+)"/g), m => m[1])]);
+  for (const [locale, labels] of Object.entries(messages)) {
+    assert.deepEqual(new Set(Object.keys(labels)), keys, locale);
+    for (const key of keys) assert.equal(typeof labels[key], 'string', locale + ':' + key);
+  }
+
+  const js = readFileSync(new URL('app.js', root), 'utf8');
+  const heading = { textContent: 'Features', getAttribute: () => 'features' };
+  const guide = { href: 'docs/features.en.md' };
+  const language = { selectedOptions: [{ dataset: { code: 'EN' } }] };
+  const context = {
+    root: {}, siteTranslations: messages, language, syncTheme() {},
+    document: {
+      getElementById: id => id === 'guide' ? guide : {},
+      querySelectorAll: selector => selector === '[data-i18n]' ? [heading] : []
+    }
+  };
+  runInNewContext(js.slice(js.indexOf('const translations'), js.indexOf("language.addEventListener")), context);
+  for (const lang of [...languages, 'en']) {
+    context.root.lang = lang;
+    context.syncLanguage();
+    assert.equal(heading.textContent, messages[lang]?.features ?? 'Features');
+    assert.equal(guide.href, lang.startsWith('zh') ? 'docs/features.md' : 'docs/features.en.md');
   }
 });
