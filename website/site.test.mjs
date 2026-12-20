@@ -31,6 +31,8 @@ test('the static package contains all screenshots and no mock server data', () =
 });
 
 test('the public site identifies its domain and links to the official repository and docs', () => {
+  assert.equal(html.match(/rel="canonical"/g)?.length, 1);
+  assert.equal(html.match(/property="og:url"/g)?.length, 1);
   assert.ok(html.includes('rel="canonical" href="https://tokentier.app/"'));
   assert.ok(html.includes('property="og:url" content="https://tokentier.app/"'));
   const repository = 'https://github.com/Dreamfutura-Stephen/TokenTier';
