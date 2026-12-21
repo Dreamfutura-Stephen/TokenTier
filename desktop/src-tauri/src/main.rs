@@ -785,7 +785,20 @@ fn home_dir_path() -> Result<std::path::PathBuf, String> {
         .ok_or_else(|| "Cannot determine HOME directory".to_string())
 }
 
+#[cfg(not(windows))]
+fn hide_main_window(app: &tauri::AppHandle) {
+    // Dock activation can unhide an application, but not an ordered-out window.
+    #[cfg(target_os = "macos")]
+    let _ = app.hide();
+    #[cfg(not(target_os = "macos"))]
+    if let Some(window) = app.get_window("main") {
+        let _ = window.hide();
+    }
+}
+
 fn restore_main_window(app: &tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
     if let Some(window) = app.get_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
@@ -956,7 +969,9 @@ fn island_collapse(#[allow(unused_variables)] app: tauri::AppHandle) -> Result<(
 fn close_main_window(app: tauri::AppHandle) {
     #[cfg(windows)]
     windows_tray::close_main(&app);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    app.exit(0);
+    #[cfg(not(any(windows, target_os = "macos")))]
     let _ = app;
 }
 
@@ -1093,24 +1108,18 @@ fn desktop_builder() -> tauri::Builder<tauri::Wry> {
                 size: _,
                 ..
             } => {
-                // 左键点击显示/隐藏主窗口
-                let window = app.get_window("main").unwrap();
-                if window.is_visible().unwrap_or(false) {
-                    let _ = window.hide();
-                } else {
-                    let _ = window.show();
-                    let _ = window.set_focus();
+                if let Some(window) = app.get_window("main") {
+                    if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false) {
+                        hide_main_window(app);
+                    } else {
+                        restore_main_window(app);
+                    }
                 }
             }
             SystemTrayEvent::MenuItemClick { id, .. } => {
-                let window = app.get_window("main").unwrap();
                 match id.as_str() {
-                    "show" => {
-                        restore_main_window(app);
-                    }
-                    "hide" => {
-                        let _ = window.hide();
-                    }
+                    "show" => restore_main_window(app),
+                    "hide" => hide_main_window(app),
                     "status" => {
                         navigate_main_window(app, Some("stats"));
                     }
@@ -1162,6 +1171,14 @@ async fn main() {
     };
 
     let context = tauri::generate_context!();
+    // The macOS island runs in Swift. A second hidden webview would keep the
+    // process alive after the main window is destroyed.
+    #[cfg(target_os = "macos")]
+    let context = {
+        let mut context = context;
+        context.config_mut().tauri.windows.retain(|w| w.label != "dynamic-island");
+        context
+    };
     #[cfg(not(windows))]
     let builder = desktop_builder();
     #[cfg(windows)]

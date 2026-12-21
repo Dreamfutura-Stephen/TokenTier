@@ -97,7 +97,7 @@ export async function startDraggingWindow() {
 
 export async function closeWindow() {
   // Tauri v1's programmatic close bypasses the native CloseRequested handler.
-  if (isWindowsPlatform()) return invoke<void>('close_main_window')
+  if (isWindowsPlatform() || (isTauri && /^Mac/i.test(navigator.platform))) return invoke<void>('close_main_window')
   const win = await getWindow()
   await win?.close()
 }

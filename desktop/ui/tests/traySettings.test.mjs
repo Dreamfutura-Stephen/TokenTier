@@ -27,7 +27,7 @@ test('existing installs keep their quick view setting and can hide the tray with
   assert.deepEqual(prefs(), { trayVisible: true, islandVisible: true, startInTray: true, closeToTray: false, theme: 'light' })
 })
 
-test('only Windows sends tray options and routes titlebar close through the native policy', async (t) => {
+test('only Windows sends tray options and both desktop platforms use native close', async (t) => {
   const sent = []
   const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { platform: 'Win32' } })
@@ -64,6 +64,10 @@ test('only Windows sends tray options and routes titlebar close through the nati
   for (const platform of ['MacIntel', 'Linux x86_64', 'Darwin']) {
     navigator.platform = platform
     assert.equal(isWindowsPlatform(), false)
+    if (platform === 'MacIntel') {
+      await closeWindow()
+      assert.deepEqual(sent.at(-1), { cmd: 'close_main_window' })
+    }
     await setIslandVisible(true, options)
     assert.deepEqual(sent.at(-1), { cmd: 'set_island_visible', visible: true })
   }
