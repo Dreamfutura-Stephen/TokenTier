@@ -11,14 +11,13 @@ export type PriceChange = {
   after: string
 }
 
-const key = 'tokentier-rate-changes-v1'
-const limit = 1000
+export const priceHistoryKey = 'tokentier-rate-changes-v1'
 const textItems: (keyof Rates)[] = ['input', 'output', 'read', 'write', 'longWrite', 'explicitRead']
 
 export function loadChanges(raw?: string) {
   try {
-    const rows = JSON.parse(raw ?? localStorage.getItem(key) ?? '[]')
-    if (Array.isArray(rows)) return rows.slice(0, limit).filter((row): row is PriceChange =>
+    const rows = JSON.parse(raw ?? localStorage.getItem(priceHistoryKey) ?? '[]')
+    if (Array.isArray(rows)) return rows.filter((row): row is PriceChange =>
       row && Number.isSafeInteger(row.at) && row.at > 0 && row.at < 8.64e15 &&
       [row.model, row.provider, row.item, row.before, row.after].every(s => typeof s === 'string' && s.length <= 128) &&
       (Number.isSafeInteger(row.band) || ['base', 'peak', 'offPeak', 'media'].includes(row.band)))
@@ -55,13 +54,13 @@ export function appendChanges(existing: PriceChange[], previous: Catalog, next: 
       for (const item of Object.keys(rates)) add(provider, model, item, 'media', old[model]?.[item], fresh[model]?.[item])
     }
   }
-  return rows.length ? rows.concat(existing).slice(0, limit) : existing
+  return rows.length ? rows.concat(existing) : existing
 }
 
 export function recordChanges(existing: PriceChange[], previous: Catalog, next: Catalog) {
   const rows = appendChanges(existing, previous, next, Date.now())
   try {
-    if (rows !== existing) localStorage.setItem(key, JSON.stringify(rows))
+    if (rows !== existing) localStorage.setItem(priceHistoryKey, JSON.stringify(rows))
   } catch { /* Keep the current session's observations if the cache is full. */ }
   return rows
 }

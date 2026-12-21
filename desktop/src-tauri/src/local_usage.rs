@@ -812,6 +812,31 @@ impl Cache {
 #[derive(Default)]
 pub struct UsageStore(Arc<Mutex<Cache>>);
 
+pub(crate) fn validate_history(data: &[u8]) -> Result<(), String> {
+    serde_json::from_slice::<History>(data)
+        .map(|_| ())
+        .map_err(|_| "invalid".into())
+}
+
+impl UsageStore {
+    pub(crate) fn with_storage<T>(
+        &self,
+        invalidate: bool,
+        work: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut cache = self.0.lock().map_err(|_| "storage")?;
+        // Never drop or back up an out-of-date copy after a failed history write.
+        if cache.dirty || cache.imports.iter().any(|i| i.dirty) {
+            return Err("unsaved".into());
+        }
+        let result = work()?;
+        if invalidate {
+            *cache = Cache::default();
+        }
+        Ok(result)
+    }
+}
+
 #[tauri::command]
 pub async fn get_local_usage(
     app: tauri::AppHandle,
@@ -940,7 +965,13 @@ async fn read_usage<T: Send + 'static>(
         } else {
             Snapshot::default()
         };
-        sources::append(&mut snapshot, &mut state.imports, &home, prefs);
+        sources::append(
+            &mut snapshot,
+            &mut state.imports,
+            sources::paths(&home),
+            prefs,
+            &path,
+        );
         let checked = crate::unix_timestamp();
         let data = select(&snapshot, checked);
         state.last = Some((Instant::now(), checked, snapshot));

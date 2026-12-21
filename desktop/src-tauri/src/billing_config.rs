@@ -10,7 +10,7 @@ fn path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         .ok_or_else(|| "Missing application data directory".into())
 }
 
-fn validate(config: &Value) -> Result<(), String> {
+pub(crate) fn validate(config: &Value) -> Result<(), String> {
     for key in ["accounts", "assignments"] {
         let rows = config[key]
             .as_array()
@@ -92,6 +92,7 @@ pub fn load_billing_config(app: tauri::AppHandle) -> Result<Value, String> {
 #[tauri::command]
 pub fn save_billing_config(app: tauri::AppHandle, config: Value) -> Result<(), String> {
     use tauri::Manager;
+    let _guard = crate::storage::LOCK.lock().map_err(|_| "storage")?;
     save(&path(&app)?, &config)?;
     app.state::<crate::island_plans::ApiQuotas>()
         .update_relays(&config);

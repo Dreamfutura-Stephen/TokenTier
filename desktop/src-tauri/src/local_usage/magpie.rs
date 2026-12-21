@@ -1,6 +1,6 @@
 //! The local request ledger is available even when Magpie isn't running.
 //! Never read settings, account secrets, message bodies or proxy debug logs.
-use super::{island_model, External};
+use super::{merge::import_label, External};
 use crate::usage_parser::{fingerprint, recorded_plan, timestamp, Event};
 use serde_json::Value;
 use std::{
@@ -71,8 +71,7 @@ fn identifier(value: &Value) -> Option<&str> {
 }
 
 fn model(value: &Value) -> Option<&str> {
-    let name = island_model(identifier(value)?);
-    (!name.is_empty() && !name.split('/').any(|s| s.starts_with("sk-"))).then_some(name)
+    import_label(identifier(value)?)
 }
 
 fn parse(row: &Value) -> Option<External> {

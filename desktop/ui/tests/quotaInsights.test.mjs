@@ -50,7 +50,7 @@ test('manual API checks separate currencies and key changes without storing priv
   assert.deepEqual(await balanceReadings(channel, [{ currency: 'USD', total: '' }, { currency: 'USD', total: 'NaN' }], now), [])
 })
 
-test('history accepts a given check once, ignores out-of-order data, and discards old/corrupt samples', () => {
+test('history accepts a given check once, ignores out-of-order data, and ignores corrupt samples', () => {
   const readings = subscriptionReadings(fixture, now)
   const h = appendReadings({}, readings, now)
   assert.equal(appendReadings(h, readings, now), h)
@@ -58,7 +58,20 @@ test('history accepts a given check once, ignores out-of-order data, and discard
   assert.deepEqual(decodeHistory(JSON.stringify(h)), h)
   assert.deepEqual(decodeHistory('bad'), {})
   assert.deepEqual(decodeHistory('{"codex:300":[["invalid"]],"private":["sensitive"]}'), {})
-  assert.deepEqual(appendReadings(h, [], now + 370 * 86400), {})
+  assert.equal(appendReadings(h, [], now + 370 * 86400), h)
+})
+
+test('history keeps all old samples beyond one year and 6000 per series', () => {
+  const points = Array.from({length: 6001}, (_, i) => [now + i * 60, 95, null, 200])
+  const id = 'codex@1:300'
+  const original = { [id]: points }
+  const h = decodeHistory(JSON.stringify(original))
+  assert.equal(h[id]?.length, points.length)
+  const future = now + 370 * 86400
+  const last = [future, 50, null]
+  const updated = appendReadings(h, [{id, point: last}], future)
+  assert.deepEqual(updated[id], [...points, last])
+  assert.deepEqual(h, original)
 })
 
 test('only estimate from a sustained change in one continuous quota cycle', () => {

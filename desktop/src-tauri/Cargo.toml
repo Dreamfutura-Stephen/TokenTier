@@ -17,7 +17,7 @@ tauri-build = { version = "1.5.6", features = [] }
 tauri = { version = "1.5.0", features = [ "window-all", "notification-all", "macos-private-api", "system-tray", "shell-open", "dialog-open"] }
 tokio = { version = "1.32", features = ["full"] }
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+serde_json = { version = "1.0", features = ["raw_value"] }
 toml_edit = "0.22.27"
 reqwest = { version = "0.11", features = ["json", "rustls-tls"] }
 regex = "1"

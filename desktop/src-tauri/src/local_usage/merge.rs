@@ -3,7 +3,17 @@
 use super::*;
 use std::collections::HashSet;
 
-#[derive(Clone, Default)]
+pub(super) fn import_label(value: &str) -> Option<&str> {
+    let name = island_model(value);
+    (!name.is_empty()
+        && !name
+            .split('/')
+            .any(|part| part.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("sk-"))))
+    .then_some(name)
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct External {
     pub id: u64,
     pub agent: String,

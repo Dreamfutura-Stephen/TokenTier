@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
-          ref: 68f85f28d57c0e5683b153fccd39ea8ed4a0a903
+          ref: 8916cb787ed031cdca7981e1ad79bfa7b7e2c73e
           persist-credentials: false
       - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
         with:
@@ -23,7 +23,7 @@ jobs:
           package-manager-cache: false
       - name: Prepare pinned source and tooling
         run: |
-          if ((git rev-parse HEAD) -ne '68f85f28d57c0e5683b153fccd39ea8ed4a0a903') { throw 'Source revision differs' }
+          if ((git rev-parse HEAD) -ne '8916cb787ed031cdca7981e1ad79bfa7b7e2c73e') { throw 'Source revision differs' }
           rustc -V
           npm ci --prefix ui --no-audit --no-fund --registry=https://registry.npmjs.org --replace-registry-host=always
           if ($LASTEXITCODE) { throw 'npm ci failed' }
