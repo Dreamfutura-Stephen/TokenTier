@@ -1,4 +1,4 @@
-import { Fragment, useState, useMemo } from 'react'
+import { useState, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { quotaGuide, quotaPath, useAgentDetection } from '../../lib/detectedAgents'
 import { installedAgents, searchAgents, type DirectoryAgent } from '../../lib/agentDirectory'
@@ -13,7 +13,7 @@ import { agentActivity, familyId } from './agentActivity'
 import { sourceLabels } from '../Sources/labels'
 import { useBillingStore } from '../../stores/billingStore'
 import { ConnectionMap } from './ConnectionMap'
-import { agentRoutes, matches, type Selection } from './routes'
+import { agentRoutes, matches, usageBreakdown, type Selection } from './routes'
 import './agents.css'
 
 function Icon({ name }: { name: string }) {
@@ -28,8 +28,9 @@ function AgentBoard({ agents, usage }: { agents: DirectoryAgent[]; usage: Return
   const config = useBillingStore(s => s.config)
   const { logs, localChannels, observedAt } = usage
   const lang = i18n.language
-  const routes = useMemo(() => agentRoutes(agents, { logs, localChannels, observedAt }, config, lang.startsWith('zh')),
-    [agents, logs, localChannels, observedAt, config, lang])
+  const routes = useMemo(() => usage.quotaFailed ? [] : agentRoutes(agents, { localChannels, observedAt }, lang.startsWith('zh')),
+    [agents, localChannels, observedAt, lang, usage.quotaFailed])
+  const history = useMemo(() => usageBreakdown(logs, config, lang.startsWith('zh')), [logs, config, lang])
   const rows = useMemo(() => {
     const now = new Date()
     const byAgent = new Map<string, typeof logs>()
@@ -78,22 +79,31 @@ function AgentBoard({ agents, usage }: { agents: DirectoryAgent[]; usage: Return
         <span>{t('workbench.statTodayRequests')}</span><span>{t('connections.recent')}</span>
       </div>
       {groups[filter].map(({ agent, latest, tokens, calls, shared, sources }) => {
-        const paths = linked.filter(r => r.agent === agent.key)
+        const path = linked.find(r => r.agent === agent.key)
+        const records = shared ? undefined : history.get(familyId(agent.key))
         return <details key={agent.key}>
           <summary className="agent-row">
-            <span><AgentMark id={agent.key}/><span>{agent.name}{latest && shared && <small>{t('connections.shared')}</small>}</span></span>
+            <span><AgentMark id={agent.key}/><span>{agent.name}{records?.length && <small>{t('connections.history')} · {records.length}</small>}{latest && shared && <small>{t('connections.shared')}</small>}</span></span>
             <span className="agent-paths">
-              {paths.map(r => <Fragment key={JSON.stringify(r)}>
-                <span>{r.plan || t('connections.unknown')}</span>
-                <span>{r.via === 'direct' ? t('connections.direct') : r.via || t('connections.unknown')}</span>
-              </Fragment>)}
-              {!paths.length && <><span>—</span><span>—</span></>}
+              <span>{path?.plan || '—'}</span>
+              <span>{path?.via === 'direct' ? t('connections.direct') : path?.via || '—'}</span>
             </span>
             <span>{tokens == null ? '—' : format.format(tokens)}</span>
             <span>{latest ? format.format(calls) : '—'}</span>
             <span>{latest ? date.format(latest.timestampSecs * 1000) : t('connections.none')}</span>
             <Icon name="chevron_right" />
           </summary>
+          {records?.length && <div className="agent-history">
+            <table>
+              <caption>{t('connections.history')} · {t('connections.range')}</caption>
+              <thead><tr><th>{t('connections.plan')}</th><th>{t('connections.via')}</th>
+                <th>{t('connections.calls')}</th><th>Token</th></tr></thead>
+              <tbody>{records.map((row, index) => <tr key={index}>
+                <td>{row.plan || t('connections.unassigned')}</td><td>{row.via || '—'}</td>
+                <td>{format.format(row.calls)}</td><td>{row.tokens == null ? '—' : format.format(row.tokens)}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>}
           <AgentDetail engine={agent} usage={usage} activity={{ latest, tokens, calls, sources }} />
         </details>
       })}

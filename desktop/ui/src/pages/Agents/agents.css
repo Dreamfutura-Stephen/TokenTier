@@ -154,3 +154,13 @@ summary.agent-row > span:nth-child(5), .agent-row > span:last-child, .agent-row 
   .route-column button { padding: 0 5px; gap: 4px; font-size: 12px }
   .route-column .material-symbols-outlined { display: none }
 }
+.route-dash { height: 42px; display: grid; align-items: center; color: color-mix(in srgb, var(--color-text-dim) 55%, transparent) }
+.route-dash::after { content: ''; height: 1.4px; background: repeating-linear-gradient(to right, currentColor 0 4px, transparent 4px 8px) }
+.route-dash.lit { color: var(--color-primary) }
+.route-dash.lit::after { height: 2px }
+.agent-history { padding: 18px 20px 0; max-height: 320px; overflow: auto }
+.agent-history table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums }
+.agent-history caption { text-align: left; font-weight: 600; padding-bottom: 10px }
+.agent-history :is(th,td) { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--color-border) }
+.agent-history th { color: var(--color-text-dim); background: var(--color-surface); font-weight: 500 }
+.agent-history :is(th,td):nth-last-child(-n+2) { text-align: right }

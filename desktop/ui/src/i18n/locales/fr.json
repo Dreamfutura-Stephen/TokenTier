@@ -1,12 +1,16 @@
 {
   "connections": {
     "title": "Connexions",
-    "scope": "Paramètres locaux et historique",
+    "scope": "Connexions actuelles",
+    "dashed": "Pointillés si canal inconnu",
+    "history": "Utilisation",
+    "range": "Tout l’historique",
+    "calls": "Requêtes",
+    "unassigned": "Non attribué",
     "plan": "Forfait / API",
     "via": "Canal",
     "agent": "Agent",
     "direct": "Direct",
-    "unknown": "À confirmer",
     "empty": "Aucune connexion identifiée",
     "more": "Tout afficher",
     "less": "Réduire",

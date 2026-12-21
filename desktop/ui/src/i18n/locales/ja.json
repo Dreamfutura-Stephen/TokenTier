@@ -1,12 +1,16 @@
 {
   "connections": {
     "title": "接続概要",
-    "scope": "ローカル設定と利用履歴",
+    "scope": "現在の接続",
+    "dashed": "破線は経路不明",
+    "history": "利用明細",
+    "range": "全期間",
+    "calls": "リクエスト数",
+    "unassigned": "未割り当て",
     "plan": "プラン / API",
     "via": "経路",
     "agent": "エージェント",
     "direct": "直接",
-    "unknown": "未確認",
     "empty": "接続が見つかりません",
     "more": "すべて表示",
     "less": "折りたたむ",

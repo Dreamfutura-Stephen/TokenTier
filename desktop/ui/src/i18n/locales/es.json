@@ -1,12 +1,16 @@
 {
   "connections": {
     "title": "Conexiones",
-    "scope": "Configuración local y registros de uso",
+    "scope": "Conexiones actuales",
+    "dashed": "Línea discontinua para canales sin identificar",
+    "history": "Uso detallado",
+    "range": "Todo el historial",
+    "calls": "Solicitudes",
+    "unassigned": "Sin asignar",
     "plan": "Plan / API",
     "via": "Canal",
     "agent": "Agente",
     "direct": "Directo",
-    "unknown": "Sin confirmar",
     "empty": "Sin conexiones identificadas",
     "more": "Ver todo",
     "less": "Contraer",

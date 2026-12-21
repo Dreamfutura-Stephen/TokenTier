@@ -1,12 +1,16 @@
 {
   "connections": {
     "title": "连接概览",
-    "scope": "本机配置与用量记录",
+    "scope": "当前有效接入",
+    "dashed": "虚线表示渠道未识别",
+    "history": "用量明细",
+    "range": "全部记录",
+    "calls": "请求数",
+    "unassigned": "未归属",
     "plan": "套餐 / API",
     "via": "接入渠道",
     "agent": "智能体",
     "direct": "直连",
-    "unknown": "待确认",
     "empty": "暂无可识别的连接",
     "more": "展开全部",
     "less": "收起",

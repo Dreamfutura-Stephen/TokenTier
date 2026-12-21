@@ -1,12 +1,16 @@
 {
   "connections": {
     "title": "連線概覽",
-    "scope": "本機設定與用量紀錄",
+    "scope": "目前有效的連線",
+    "dashed": "虛線表示管道未識別",
+    "history": "用量明細",
+    "range": "全部紀錄",
+    "calls": "請求數",
+    "unassigned": "未歸屬",
     "plan": "方案 / API",
     "via": "連線管道",
     "agent": "智慧體",
     "direct": "直連",
-    "unknown": "待確認",
     "empty": "暫無可識別的連線",
     "more": "展開全部",
     "less": "收起",

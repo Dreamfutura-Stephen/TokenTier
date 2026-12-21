@@ -1,12 +1,16 @@
 {
   "connections": {
     "title": "Connections",
-    "scope": "Local settings and usage records",
+    "scope": "Current connections",
+    "dashed": "Dashed lines indicate an unidentified channel",
+    "history": "Usage breakdown",
+    "range": "All records",
+    "calls": "Requests",
+    "unassigned": "Unassigned",
     "plan": "Plan / API",
     "via": "Channel",
     "agent": "Agent",
     "direct": "Direct",
-    "unknown": "Unknown",
     "empty": "No connections identified",
     "more": "Show all",
     "less": "Collapse",

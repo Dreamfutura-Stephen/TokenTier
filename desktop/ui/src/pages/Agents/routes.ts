@@ -8,56 +8,74 @@ import { agentSubscription } from './agentSubscription.ts'
 export type Route = { agent: string; plan: string; via: string }
 type Usage = Pick<ReturnType<typeof useUsageLogs>, 'logs' | 'localChannels' | 'observedAt'>
 
-export function agentRoutes(agents: DirectoryAgent[], usage: Usage,
-  config: BillingConfig = { accounts: [], assignments: [] }, zh = false): Route[] {
-  const { logs, localChannels, observedAt } = usage
-  const now = Date.now() / 1000
-  const resolve = createUsagePlanResolver(config, zh)
-  const routes = new Map<string, Route>()
-  const add = (agent: string, plan: string, via: string) => {
-    routes.set(JSON.stringify([agent, plan, via]), { agent, plan, via })
-  }
-  const keys = new Map<string, string>()
-  const direct = new Map<string, { provider: string; since: number; mode: string }>()
+// Usage can describe a previous login or gateway. Only the current snapshot
+// establishes a connection. A blank transport is drawn as a dashed line.
+export function agentRoutes(agents: DirectoryAgent[], { localChannels, observedAt }: Omit<Usage, 'logs'>, zh = false): Route[] {
+  if (!localChannels) return []
+  const { quota, channels } = localChannels
+  const routes: Route[] = []
   for (const { key } of agents) {
-    // Shared quota windows don't identify a desktop application's route.
     if (key === 'codex_desktop' || key === 'claudecode_desktop') continue
     const id = familyId(key)
-    keys.set(id, key)
-    const channel = localChannels?.channels.find(c => c.agentType === id)
-    const subscription = agentSubscription(key, localChannels, observedAt)
+    const channel = channels.find(c => c.agentType === id)
     const provider = channel?.provider.toLowerCase()
-    const native = (id === 'codex' && provider === 'openai' && channel?.planType === 'subscription')
-      || (id === 'claude' && provider === 'anthropic' && !!channel?.planType)
-    if (native && channel?.since && channel.planType) direct.set(id, { provider, since: channel.since, mode: channel.planType })
-    if (subscription?.planKnown) {
-      add(key, subscription.plan || subscription.provider + (zh ? ' 订阅' : ' subscription'), native ? 'direct' : '')
-    } else if (channel?.planType === 'api' && provider === 'anthropic' && native) {
-      add(key, 'Anthropic API', 'direct')
+    const openai = id === 'codex' && provider === 'openai'
+    const anthropic = id === 'claude' && provider === 'anthropic'
+    if ((openai || anthropic) && channel?.planType === 'api') {
+      routes.push({ agent: key, plan: openai ? 'OpenAI API' : 'Anthropic API', via: 'direct' })
+      continue
     }
+    const account = quota.accounts?.find(a => a.id === id && a.current)
+    const device = quota.installed?.find(a => a.id === id)
+    const reading = account ?? (id === 'codex' ? quota : device)
+    const expiry = (account ?? device)?.expiresAt
+    if ((id === 'codex' && quota.signedOut) || reading?.cached || (!account && device?.issue)
+      || (expiry != null && expiry <= observedAt)) continue
+    const subscription = agentSubscription(key, localChannels, observedAt)
+    if (!subscription?.planKnown) continue
+    if (!subscription.plan && !subscription.windows.length && !subscription.creditUsage
+      && channel?.planType !== 'subscription' && !(id === 'codex' && localChannels.codexMode === 'subscription')) continue
+    const gateway = provider === 'magpie' ? 'Magpie' : /^cc[_-]?switch$/.test(provider ?? '') ? 'CC Switch' : ''
+    const via = (openai || anthropic) && channel?.planType === 'subscription' ? 'direct' : gateway
+    const plan = subscription.plan || subscription.provider + (zh ? ' 订阅' : ' subscription')
+    routes.push({ agent: key, plan, via })
   }
+  return routes
+}
+
+type UsageGroup = { plan: string; via: string; calls: number; tokens: number | null }
+
+export function usageBreakdown(logs: Usage['logs'], config: BillingConfig, zh: boolean, now = Date.now() / 1000) {
+  const resolve = createUsagePlanResolver(config, zh)
+  const groups = new Map<string, Map<string, UsageGroup>>()
   for (const log of logs) {
-    const agent = keys.get(log.agentType === 'gemini' ? 'gemini_cli' : log.agentType)
-    if (!agent || log.timestampSecs > now || log.excludedReason) continue
+    if (log.timestampSecs > now || log.excludedReason) continue
+    const agent = log.agentType === 'gemini' ? 'gemini_cli' : log.agentType
     const gateways = []
     if (log.sources?.includes('cc_switch')) gateways.push('CC Switch')
     if (log.sources?.includes('magpie')) gateways.push('Magpie')
-    const channel = direct.get(log.agentType)
-    const native = channel && log.planType === channel.mode && log.timestampSecs >= channel.since && channel.provider === log.provider?.toLowerCase()
-      && !log.routeAccount && !log.billingAccountId && log.channelId == null
-    const via = gateways.join(' + ') || (native ? 'direct' : '')
-    const { name, kind, inferred } = resolve(log)
+    const via = gateways.join(' + ')
+    const { id, name, kind, inferred } = resolve(log)
     // CC Switch can report the compatible API protocol in the provider field.
     const protocol = log.sources?.includes('cc_switch') && name.toLowerCase() === log.provider?.toLowerCase()
-    let plan = inferred || kind === 'unknown' || protocol || /^custom$/i.test(name) ? '' : name
+    let plan = kind === 'unknown' || protocol || /^custom$/i.test(name) ? '' : name
     if (kind === 'subscription' && plan && plan.toLowerCase() === log.provider?.toLowerCase()) {
       plan += zh ? ' 订阅' : ' subscription'
     }
     if (plan && (kind === 'official' || kind === 'api') && !/\bAPI$/i.test(plan)) plan += ' API'
-    add(agent, plan, via)
+    if (inferred && plan) plan += zh ? '（推定）' : ' (inferred)'
+    let rows = groups.get(agent)
+    if (!rows) groups.set(agent, rows = new Map())
+    // Keep different owners separate even if their visible names match.
+    const key = JSON.stringify([id, plan, via])
+    let row = rows.get(key)
+    if (!row) rows.set(key, row = { plan, via, calls: 0, tokens: null })
+    row.calls++
+    if (log.usageAvailable !== false) row.tokens = (row.tokens ?? 0) + log.totalTokens
   }
-  return Array.from(routes.values())
+  return new Map(Array.from(groups, ([key, rows]) => [key, Array.from(rows.values())]))
 }
+
 export type Selection = { field: keyof Route; value: string }
 export function matches(route: Route, selection: Selection) {
   return route[selection.field] === selection.value

@@ -1,12 +1,16 @@
 {
   "connections": {
     "title": "연결 개요",
-    "scope": "로컬 설정 및 사용 기록",
+    "scope": "현재 연결",
+    "dashed": "점선은 경로 미확인",
+    "history": "사용 내역",
+    "range": "전체 기록",
+    "calls": "요청 수",
+    "unassigned": "미할당",
     "plan": "플랜 / API",
     "via": "경로",
     "agent": "에이전트",
     "direct": "직접 연결",
-    "unknown": "미확인",
     "empty": "확인된 연결 없음",
     "more": "모두 표시",
     "less": "접기",
