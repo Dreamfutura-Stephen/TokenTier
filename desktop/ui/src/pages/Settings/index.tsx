@@ -1,3 +1,4 @@
+import BackupSettings from './BackupSettings'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isMacPlatform, useAppStore, ACCENT_PRESETS, type SettingsSection } from '../../stores/appStore'
@@ -25,8 +26,8 @@ const NAV: { id: Sect; labelKey: string }[] = [
   { id: 'about',         labelKey: 'settings.about' },
 ]
 
-function Toggle({ defaultOn = false, checked, onChange, ariaLabel }: { defaultOn?: boolean; checked?: boolean; onChange?: (next: boolean) => void; ariaLabel?: string }) {
-  const [localOn, setLocalOn] = useState(defaultOn)
+function Toggle({ checked, onChange, ariaLabel }: { checked?: boolean; onChange?: (next: boolean) => void; ariaLabel?: string }) {
+  const [localOn, setLocalOn] = useState(false)
   const controlled = typeof checked === 'boolean'
   const on = controlled ? checked : localOn
   const toggle = () => {
@@ -390,12 +391,7 @@ export default function Settings() {
               )}
             </Group>
             {isWindows && <WindowsTraySettings />}
-            <Group label={t('settings.dataCache')}>
-              <Row label={t('settings.autoCleanLog')} desc={t('settings.autoCleanLogDesc')}><Toggle defaultOn /></Row>
-              <Row label={t('settings.clearCache')} desc={t('settings.clearCacheDesc')}>
-                <button style={{ padding: '6px 14px', borderRadius: 7, background: 'rgba(255,113,108,0.08)', border: '1px solid rgba(255,113,108,0.2)', color: '#ff716c', fontFamily: 'var(--font-headline)', fontSize: 10, fontWeight: 700, cursor: 'pointer' }}>{t('settings.clearNow')}</button>
-              </Row>
-            </Group>
+            <BackupSettings />
             <Group label={t('settings.language')}>
               <Row label={t('settings.langLabel')} desc={t('settings.langDesc')}>
                 <select

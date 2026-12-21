@@ -1,0 +1,22 @@
+.storage { margin-bottom:28px; color:var(--color-text); font-size:12px }
+.storage h3 { font:400 9px var(--font-headline); color:var(--color-text-dim); text-transform:uppercase; letter-spacing:.12em; margin:0 0 4px }
+.storage-row { display:flex; align-items:center; justify-content:space-between; gap:20px; border-bottom:1px solid var(--color-border); padding:14px 0 }
+.storage h4 { font-size:13px; font-weight:400; margin:0 }
+.storage p { color:var(--color-text-dim); font-size:11px; margin:3px 0 0; line-height:1.6 }
+.storage-actions { display:flex; align-items:center; justify-content:flex-end; gap:8px; flex-shrink:0 }
+.storage button { cursor:pointer; color:var(--color-text); border:1px solid var(--color-border); font-weight:500; background:var(--color-surface); padding:7px 14px; border-radius:7px; flex-shrink:0 }
+.storage button:disabled { opacity:.55; cursor:default }
+.storage button:hover:not(:disabled) { border-color:currentColor }
+.storage .storage-folder { padding:0; margin-inline-start:10px; background:transparent; color:var(--color-primary); border:0 }
+.storage .storage-clear, .storage-warning { color:#ff8585 }
+.storage .storage-clear { border-color:#ff717144; background:#ff717111 }
+[data-theme=light] .storage .storage-clear, [data-theme=light] .storage-warning { color:#aa2727 }
+.storage .storage-switch { width:40px; height:22px; padding:3px; border-radius:99px; border:0; background:var(--color-surface-top) }
+.storage-switch::before { display:block; content:""; width:16px; height:16px; border-radius:50%; background:var(--color-text-dim) }
+.storage-switch[aria-checked=true]::before { margin-inline-start:auto; background:var(--color-on-primary) }
+.storage .storage-switch[aria-checked=true], .storage .storage-restore { background:var(--color-primary); color:var(--color-on-primary) }
+.storage [role=status]:not(:empty) { margin-top:9px }
+.storage dialog { margin:auto; border:1px solid var(--color-border); border-radius:14px; padding:24px; width:min(430px,90vw); background:var(--color-surface); color:var(--color-text); box-shadow:0 18px 64px #0004 }
+.storage dialog::backdrop { background:#0008 }
+.storage dialog h4 { font-size:16px; font-weight:600 }
+.storage dialog p { margin:12px 0 22px; font-size:13px; color:var(--color-text); line-height:1.7 }

@@ -131,3 +131,16 @@ export async function updatePrices(previous: PriceSnapshot, sources: readonly Pr
   }))
   return { catalog, checked, failed }
 }
+
+// Only downloaded sheets are disposable. Never clear the change log or unrelated WebView data.
+export function priceCache(clear = false) {
+  let bytes = 0
+  for (const source of priceSources) {
+    const name = cacheKey + source
+    const raw = localStorage.getItem(name)
+    if (raw == null) continue
+    bytes += new Blob([raw]).size
+    if (clear) localStorage.removeItem(name)
+  }
+  return bytes
+}

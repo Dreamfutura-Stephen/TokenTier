@@ -1,3 +1,4 @@
+import { watchBackups } from './stores/backupStore'
 import { watchAppUpdates } from './stores/appUpdateStore'
 import { useSources } from './stores/sourceStore'
 import { useEffect, useLayoutEffect } from 'react'
@@ -10,6 +11,7 @@ import { useAppStore, ACCENT_PRESETS } from './stores/appStore'
 
 export default function App() {
   useEffect(watchAppUpdates, [])
+  useEffect(watchBackups, [])
   useEffect(() => { void useBillingStore.getState().load() }, [])
   const needsPrices = useSources(s => !!(s.data?.local.enabled || s.data?.magpie.enabled || s.data?.ccSwitch.enabled))
   useEffect(() => needsPrices ? watchPrices() : undefined, [needsPrices])

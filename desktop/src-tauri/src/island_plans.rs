@@ -96,6 +96,18 @@ impl ApiQuotas {
         }
     }
 
+    pub(crate) fn validate_records(bytes: &[u8]) -> Result<(), String> {
+        serde_json::from_slice::<Records>(bytes).ok().filter(|m| m.values().all(ManualQuota::valid))
+            .map(|_| ()).ok_or_else(|| "invalid".into())
+    }
+
+    pub(crate) fn reload(&self) {
+        if let Ok(mut records) = self.records.lock() {
+            *records = Self::load(self.path.clone()).records.into_inner().unwrap_or_default();
+            self.changed.notify_one();
+        }
+    }
+
     // Keep only display fields in the island. Never send the billing configuration
     // (which includes account associations and endpoint URLs) to the tray.
     pub fn update_relays(&self, config: &serde_json::Value) {
@@ -143,6 +155,7 @@ impl ApiQuotas {
     }
 
     fn save(&self, key: String, value: Option<ManualQuota>) -> Result<(), &'static str> {
+        let _storage = crate::storage::LOCK.lock().map_err(|_| "storage")?;
         let mut guard = self.records.lock().map_err(|_| "locked")?;
         let mut next = guard.as_ref().ok_or("unreadable")?.clone();
         if let Some(v) = value {

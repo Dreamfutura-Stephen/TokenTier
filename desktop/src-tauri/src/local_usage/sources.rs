@@ -126,7 +126,7 @@ fn config_dir(home: &Path) -> PathBuf {
         .unwrap_or_else(|| home.join(".config"))
 }
 
-fn paths(home: &Path) -> [PathBuf; 2] {
+pub(super) fn paths(home: &Path) -> [PathBuf; 2] {
     [
         config_dir(home).join("magpie/usage.jsonl"),
         home.join(".cc-switch/cc-switch.db"),
@@ -273,7 +273,83 @@ type Stamp = (u64, std::time::SystemTime);
 pub(super) struct Import {
     stamp: Option<(Stamp, Option<Stamp>)>,
     rows: Vec<External>,
+    loaded: bool,
+    pub(super) dirty: bool,
     warnings: BTreeSet<&'static str>,
+}
+
+// Persist only the accounting projection of each source. Cross-source matching
+// stays at snapshot time so disabling one source also hides its metadata.
+fn decode_imports(data: &[u8]) -> Result<Vec<External>, String> {
+    let rows: Vec<External> = serde_json::from_slice(data).map_err(|_| "invalid_imports")?;
+    let mut ids = std::collections::HashSet::new();
+    let valid_label = |s: &str| s == "unknown" || merge::import_label(s) == Some(s);
+    for row in &rows {
+        let event = &row.event;
+        if !ids.insert(row.id)
+            || !valid_label(&row.agent)
+            || !valid_label(&event.model)
+            || !event.provider.as_deref().is_none_or(valid_label)
+            || !row.requested_model.as_deref().is_none_or(valid_label)
+            || !matches!(
+                event.plan_type.as_deref(),
+                None | Some("subscription" | "api" | "trial" | "local")
+            )
+            || !event.id.is_empty()
+            || event.bill.is_some()
+            || event.media.is_some()
+            || !(1..=253_402_300_799).contains(&event.timestamp_secs)
+            || !matches!(row.status, 0 | 100..=599)
+        {
+            return Err("invalid_imports".into());
+        }
+    }
+    Ok(rows)
+}
+
+pub(crate) fn validate_imports(data: &[u8]) -> Result<(), String> {
+    decode_imports(data).map(drop)
+}
+
+impl Import {
+    // Keep the first occurrence in a scan, as in merge::combine. A newer
+    // scan can correct an existing request, but rotation never removes one.
+    fn merge(&mut self, mut fresh: Vec<External>) {
+        if fresh.is_empty() {
+            return;
+        }
+        let mut ids = std::collections::HashSet::with_capacity(fresh.len());
+        fresh.retain(|row| ids.insert(row.id));
+        fresh.extend(self.rows.drain(..).filter(|row| !ids.contains(&row.id)));
+        self.rows = fresh;
+        self.dirty = true;
+    }
+
+    fn load(&mut self, path: &Path) -> Result<(), String> {
+        if !self.loaded {
+            match fs::read(path) {
+                Ok(bytes) => {
+                    let history = decode_imports(&bytes)?;
+                    let pending = std::mem::replace(&mut self.rows, history);
+                    self.merge(pending);
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(_) => return Err("read_imports".into()),
+            }
+            self.loaded = true;
+        }
+        Ok(())
+    }
+
+    fn save(&mut self, path: &Path) -> Result<(), String> {
+        // Never overwrite a damaged archive. Retry transient failures on later scans.
+        if self.loaded && self.dirty {
+            let bytes = serde_json::to_vec(&self.rows).map_err(|_| "encode_imports")?;
+            atomic_write_with_rollback(path, &bytes, None)?;
+            self.dirty = false;
+        }
+        Ok(())
+    }
 }
 
 fn stamp(path: &Path) -> Option<Stamp> {
@@ -284,14 +360,19 @@ fn stamp(path: &Path) -> Option<Stamp> {
 pub(super) fn append(
     snapshot: &mut Snapshot,
     imports: &mut [Import; 2],
-    home: &Path,
+    input: [PathBuf; 2],
     prefs: Preferences,
+    usage_path: &Path,
 ) {
-    for (i, path) in paths(home).iter().enumerate() {
+    for (i, path) in input.iter().enumerate() {
         let import = &mut imports[i];
         if ![prefs.magpie, prefs.cc_switch][i] {
             *import = Import::default();
             continue;
+        }
+        let archive = usage_path.with_file_name(["magpie-v1.json", "cc-switch-v1.json"][i]);
+        if import.load(&archive).is_err() {
+            snapshot.warnings.insert("cache_error");
         }
         let signature = || {
             stamp(path).map(|s| {
@@ -315,17 +396,19 @@ pub(super) fn append(
             };
             if let (Some(_), Ok(rows)) = (current, reader(path, &mut warnings)) {
                 import.stamp = current.filter(|_| signature() == current);
-                import.rows = rows;
+                import.merge(rows);
                 import.warnings = warnings;
             } else {
-                // Never reuse data from a missing source, including after an account switch.
-                *import = Import::default();
+                import.stamp = None;
                 snapshot.warnings.insert(if i == 0 {
                     "magpie_partial"
                 } else {
                     "cc_switch_partial"
                 });
             }
+        }
+        if import.save(&archive).is_err() {
+            snapshot.warnings.insert("cache_error");
         }
         snapshot.warnings.extend(&import.warnings);
     }
@@ -336,6 +419,47 @@ pub(super) fn append(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn damaged_imports_stay_untouched_and_pending_rows_can_retry() {
+        let root = std::env::temp_dir().join(format!("tt-import-retry-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let archive = root.join("magpie-v1.json");
+        let ledger = root.join("usage.jsonl");
+        fs::write(&archive, b"broken").unwrap();
+        fs::write(
+            &ledger,
+            r#"{"t":1700000000,"agent":"SK-secret","status":200,"model":"gpt-5","in":1,"out":3}"#,
+        )
+        .unwrap();
+        let mut imports = Default::default();
+        let mut scan = |magpie| {
+            let mut snapshot = Snapshot::default();
+            append(
+                &mut snapshot,
+                &mut imports,
+                [ledger.clone(), root.join("db")],
+                Preferences {
+                    magpie,
+                    ..Default::default()
+                },
+                &root.join("usage-v1.json"),
+            );
+            snapshot
+        };
+        assert!(scan(false).warnings.is_empty());
+        let partial = scan(true);
+        assert!(partial.warnings.contains("cache_error"));
+        assert_eq!(partial.logs.len(), 1);
+        assert_eq!(fs::read(&archive).unwrap(), b"broken");
+        fs::write(&archive, "[]").unwrap();
+        assert!(!scan(true).warnings.contains("cache_error"));
+        let bytes = fs::read_to_string(&archive).unwrap();
+        assert!(!bytes.to_ascii_lowercase().contains("sk-secret"));
+        assert_eq!(decode_imports(bytes.as_bytes()).unwrap().len(), 1);
+        assert!(validate_imports(bytes.replace("gpt-5", "sk-secret").as_bytes()).is_err());
+        fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn only_an_existing_explicit_quota_grant_migrates_to_all_relay_platforms() {

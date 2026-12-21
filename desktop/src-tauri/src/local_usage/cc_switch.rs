@@ -1,6 +1,6 @@
 //! CC Switch's committed request ledger, including WAL entries. No configuration,
 //! credentials, message bodies, error text, cost estimates or daily rollups.
-use super::{island_model, External};
+use super::{merge::import_label, External};
 use crate::usage_parser::{fingerprint, Event};
 use std::{collections::BTreeSet, io, path::Path};
 
@@ -77,9 +77,7 @@ fn fresh_input(app: &str, semantics: u64, input: u64, read: u64, write: u64) -> 
 }
 
 fn label(value: &str) -> Option<String> {
-    let value = island_model(value);
-    (!value.is_empty() && !value.split('/').any(|part| part.starts_with("sk-")))
-        .then(|| value.to_owned())
+    import_label(value).map(str::to_owned)
 }
 
 fn parse(row: &sqlite::Rows<'_>) -> Option<External> {
@@ -328,6 +326,66 @@ mod tests {
     impl Drop for Fixture {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(self.0.parent().unwrap());
+        }
+    }
+
+    #[test]
+    fn retained_proxies_survive_rotation_without_duplicate_calls_or_revoked_sources() {
+        use crate::local_usage::{sources, Cache, Snapshot};
+        let fixture = Fixture::new();
+        let db = fixture.create();
+        db.run(
+            "CREATE TABLE proxy_request_logs (
+            request_id TEXT PRIMARY KEY, app_type TEXT, created_at INTEGER, model TEXT,
+            input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER,
+            cache_creation_tokens INTEGER, status_code INTEGER)",
+        )
+        .unwrap();
+        db.run(
+            "INSERT INTO proxy_request_logs VALUES
+            ('request-secret','codex',1700000000,'gpt-5',40,3,0,0,200),
+            ('r2','claude',1700000010,'opus',40,3,0,0,200)",
+        )
+        .unwrap();
+        let magpie = fixture.0.with_file_name("usage.jsonl");
+        let first = r#"{"t":1700000000,"agent":"codex","status":200,"model":"gpt-5","in":40,"out":3,"session":"private-session","providerAccount":"private-account","prompt":"private-text"}"#;
+        fs::write(&magpie, format!("{first}\n{first}")).unwrap();
+        let read = |cache: &mut Cache, allow: [bool; 2]| {
+            let mut snapshot = Snapshot::default();
+            let prefs = serde_json::from_value(serde_json::json!({
+                "onboarded":true, "magpie":allow[0], "cc_switch":allow[1]
+            }))
+            .unwrap();
+            sources::append(
+                &mut snapshot,
+                &mut cache.imports,
+                [magpie.clone(), fixture.0.clone()],
+                prefs,
+                &fixture.0.with_file_name("usage-v1.json"),
+            );
+            snapshot
+        };
+        let mut cache = Cache::default();
+        assert_eq!(read(&mut cache, [true, true]).logs.len(), 2);
+        db.run("DELETE FROM proxy_request_logs").unwrap();
+        fs::write(
+            &magpie,
+            r#"{"t":1700000020,"agent":"codex","status":200,"model":"gpt-5","in":40,"out":9}"#,
+        )
+        .unwrap();
+        assert_eq!(read(&mut cache, [true, true]).logs.len(), 3);
+        drop(db);
+        fs::remove_file(&magpie).unwrap();
+        fs::remove_file(&fixture.0).unwrap();
+        let mut restarted = Cache::default();
+        assert_eq!(read(&mut restarted, [true, true]).logs.len(), 3);
+        assert_eq!(read(&mut restarted, [false, true]).logs.len(), 2);
+        assert_eq!(read(&mut restarted, [true, false]).logs.len(), 2);
+        assert!(read(&mut restarted, [false, false]).logs.is_empty());
+        for name in ["magpie-v1.json", "cc-switch-v1.json"] {
+            let saved = fs::read_to_string(fixture.0.with_file_name(name)).unwrap();
+            assert!(!saved.contains("private-") && !saved.contains("request-secret"));
+            sources::validate_imports(saved.as_bytes()).unwrap();
         }
     }
 

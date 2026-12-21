@@ -21,6 +21,8 @@ mod island_quota;
 mod local_calls;
 mod local_channels;
 mod local_usage;
+mod storage;
+mod quota_history;
 mod media_usage;
 mod price_sheet;
 mod provider_models;
@@ -1193,6 +1195,7 @@ async fn main() {
         .setup(move |app| {
             set_macos_dock_icon();
             let app_handle = app.handle();
+            storage::recover_interrupted(&app_handle).map_err(std::io::Error::other)?;
             start_desktop_ipc_server(app_handle.clone());
 
             if let Some(page_arg) = std::env::args()
@@ -1292,7 +1295,14 @@ async fn main() {
                 let mut system = None;
                 // Keep deadlines live when the OS throttles hidden WebView timers.
                 let mut tick = Instant::now();
+                let mut backup_tick = Instant::now();
                 loop {
+                    if backup_tick.elapsed() >= Duration::from_secs(1800) {
+                        backup_tick = Instant::now();
+                        if let Some(main) = app_handle.get_window("main") {
+                            let _ = main.emit("backup-tick", ());
+                        }
+                    }
                     if tick.elapsed() >= Duration::from_secs(30) {
                         tick = Instant::now();
                         if sources::quota_allowed() {
@@ -1372,6 +1382,13 @@ async fn main() {
             get_system_stats,
             get_custom_providers,
             save_custom_providers,
+            storage::backup_status,
+            storage::backup_data,
+            storage::restore_data,
+            storage::clear_temporary_cache,
+            storage::open_backup_folder,
+            quota_history::load_quota_history,
+            quota_history::append_quota_history,
             local_usage::get_local_usage,
             local_usage::sources::get_usage_sources,
             local_usage::sources::set_usage_sources,

@@ -1,4 +1,5 @@
 import { currentWindows, subscriptionId, type LocalChannels } from './localChannels.ts'
+import { invoke, isTauri } from './tauri.ts'
 import type { RelayQuota } from './billingTypes'
 import type { Channel } from '../stores/gatewayStore'
 
@@ -12,8 +13,6 @@ export function codexProTier(plan?: string) {
 type Reading = { id: string; point: Point }
 export type History = Record<string, Point[]>
 const key = 'tokentier.quota-history.v1'
-const year = 366 * 86400
-const maxPoints = 6000
 
 // Only the numeric Pro tier can accompany a measurement. Never store account labels.
 export function subscriptionReadings(snapshot: LocalChannels | undefined, now: number, includeCached = false): Reading[] {
@@ -88,35 +87,30 @@ export function decodeHistory(data: string | null): History {
         && Number.isSafeInteger(p[0])
         && p[0] > 0 && Number.isFinite(p[1]) && (p[2] == null || Number.isSafeInteger(p[2]))
         && (id.startsWith('balance:') || (p[1] >= 0 && p[1] <= 100 && (p[2] == null || p[2] > p[0]))))
-      if (points.length) result[id] = points.slice(-maxPoints)
+      if (points.length) result[id] = points
     }
   } catch { /* Don't block current readings on a corrupt cache. */ }
   return result
 }
 
-export function appendReadings(history: History, additions: Reading[], now: number): History {
+export function appendReadings(history: History, additions: Reading[], now: number, accepted?: Reading[]): History {
   const next = { ...history }
   let changed = false
-  for (const [id, series] of Object.entries(history)) {
-    if (series[0][0] >= now - year) continue
-    next[id] = series.filter(([at]) => at >= now - year)
-    if (!next[id].length) delete next[id]
-    changed = true
-  }
   for (const { id, point } of additions) {
     const series = next[id] ?? []
-    if (point[0] <= (series.at(-1)?.[0] ?? 0)) continue
-    // Keep recent samples for forecasts. Older history needs only changes and periodic anchors.
-    const retained = series.filter(([at, value, reset, tier], i) => !i || at >= now - 86400
-      || value !== series[i - 1][1] || reset !== series[i - 1][2] || tier !== series[i - 1][3]
-      || Math.floor(at / 10800) !== Math.floor(series[i - 1][0] / 10800))
-    next[id] = [...retained, point].slice(-maxPoints)
+    if (point[0] > now || point[0] <= (series.at(-1)?.[0] ?? 0)) continue
+    next[id] = [...series, point]
+    accepted?.push({ id, point })
     changed = true
   }
   return changed ? next : history
 }
 
 let history: History | undefined
+let loading: Promise<void> | undefined
+let writing: Promise<void> | undefined
+const pending: Reading[] = []
+
 export function readQuotaHistory() {
   if (!history) {
     try { history = decodeHistory(localStorage.getItem(key)) } catch { history = {} }
@@ -124,11 +118,44 @@ export function readQuotaHistory() {
   return history
 }
 
+// An existing native file (including a restored empty one) wins over an old WebView copy.
+// Don't remove the legacy key until native storage confirms a successful migration.
+export function initializeQuotaHistory(): Promise<void> {
+  if (!isTauri) return Promise.resolve()
+  return loading ??= invoke<string>('load_quota_history', { legacy: JSON.stringify(readQuotaHistory()) })
+    .then(stored => {
+      history = appendReadings(decodeHistory(stored), pending, Infinity)
+      try { localStorage.removeItem(key) } catch { /* Native file is authoritative. */ }
+    }).catch(error => {
+      loading = undefined
+      throw error
+    })
+}
+
+// Send only new samples. A failed batch stays queued for the next poll or manual backup.
+export async function flushQuotaHistory(): Promise<void> {
+  if (!isTauri) return
+  await initializeQuotaHistory()
+  if (writing || !pending.length) return writing
+  writing = (async () => {
+    while (pending.length) {
+      const count = pending.length
+      const readings: History = {}
+      for (const { id, point } of pending) (readings[id] ??= []).push(point)
+      await invoke('append_quota_history', { readings: JSON.stringify(readings) })
+      pending.splice(0, count)
+    }
+  })().finally(() => { writing = undefined })
+  return writing
+}
+
 export function saveQuotaReadings(additions: Reading[], now: number) {
   const previous = readQuotaHistory()
-  history = appendReadings(previous, additions, now)
-  if (previous !== history) {
-    try { localStorage.setItem(key, JSON.stringify(history)) } catch { /* Session-only on storage failure. */ }
+  history = appendReadings(previous, additions, now, isTauri ? pending : undefined)
+  if (isTauri) {
+    if (pending.length) void flushQuotaHistory().catch(() => console.warn('Quota history write pending'))
+  } else if (previous !== history) {
+    try { localStorage.setItem(key, JSON.stringify(history)) } catch { console.warn('Quota history storage unavailable') }
   }
 }
 
