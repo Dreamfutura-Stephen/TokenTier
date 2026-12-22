@@ -690,7 +690,7 @@ mod tests {
         );
         assert_eq!(
             json!(next.accounts[1])["creditUsage"],
-            json!({"balance":780.0,"balanceChange":-20.0,"changedAt":270, "week":{"estimated":true,"daily":[0.,0.,0.,0.,0.,0.,20.]}})
+            json!({"balance":780.0,"balanceChange":-20.0,"changedAt":270})
         );
         let mut stale = read(&mut cache, 1, 571, 760);
         compare_balances(&mut stale, &next);
@@ -717,37 +717,46 @@ mod tests {
         assert!(json!(cold.accounts[2]).get("creditUsage").is_none());
     }
     #[test]
-    fn credit_history_is_local_per_login_and_reopens_without_a_wallet() {
+    fn credit_history_discards_estimates_and_preserves_confirmed_debits_per_login() {
         let dir = std::env::temp_dir().join(format!("tt-credit-week-{}", std::process::id()));
         let path = dir.join("cache.json");
         let read = |at, id: u64, amount, previous: &Quota| {
-            let mut q = Quota {
-                checked: at,
-                ..Default::default()
-            };
-            q.identities.insert("minimax", id.into());
-            let mut agent = Agent::new("minimax", "MiniMax Code");
-            agent.credit_usage = CreditUsage::wallet(&json!(amount));
-            q.installed = Some(vec![agent]);
+            let mut q = crate::island_quota::parse(
+                &json!({"rateLimits":{"planType":"pro","individualLimit":{
+                    "unit":"credit","used":format!("{amount}"),"resetsAt":1000000
+                }}}),
+                at,
+            );
+            q.identities.insert("codex", id.into());
             Cache::apply(&path, &mut q, at, &previous.accounts);
             q
         };
         let week =
             |q: &Quota, index: usize| json!(q.accounts)[index]["creditUsage"]["week"].clone();
         let empty = Quota::default();
-        let start = read(100, 1, 800, &empty);
-        let topped = read(200, 1, 900, &start);
-        assert!(week(&topped, 0).is_null());
-        let spent = read(300, 1, 880, &topped);
-        let expected = json!({"estimated":true, "daily":[0.,0.,0.,0.,0.,0.,20.]});
+        let start = read(100, 1, 0, &empty);
+        let baseline = read(200, 1, 0, &start);
+        assert!(week(&baseline, 0).is_null());
+        let spent = read(300, 1, 20, &baseline);
+        let expected = json!({"estimated":false, "daily":[0.,0.,0.,0.,0.,0.,20.]});
         assert_eq!(week(&spent, 0), expected);
-        let duplicate = read(300, 1, 880, &topped);
+        let mut old: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        old["books"]["codex"]["entries"][0]["debits"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"at":290,"amount":800.0,"estimated":true}));
+        std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+        let duplicate = read(300, 1, 20, &baseline);
         assert_eq!(week(&duplicate, 0), expected);
-        let second = read(400, 2, 10, &spent);
+        assert!(!std::fs::read_to_string(&path)
+            .unwrap()
+            .contains(r#""estimated":true"#));
+        let second = read(400, 2, 0, &spent);
         assert!(week(&second, 1).is_null());
-        let zero = read(500, 2, 0, &second);
-        assert_eq!(week(&zero, 1)["daily"][6], 10.);
-        assert_eq!(week(&zero, 0), expected);
+        let increased = read(500, 2, 10, &second);
+        assert_eq!(week(&increased, 1)["daily"][6], 10.);
+        assert_eq!(week(&increased, 0), expected);
         let cold = read(600, 1, 500, &empty);
         assert_eq!(week(&cold, 0), expected);
         let mut offline = Quota::default();
@@ -760,7 +769,7 @@ mod tests {
         assert!(week(&later, 0).is_null());
         assert_eq!(week(&later, 1)["daily"][0], 10.);
         let disk = std::fs::read_to_string(&path).unwrap();
-        assert!(!disk.contains("balance") && !disk.contains("880.0"));
+        assert!(!disk.contains("balance"));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

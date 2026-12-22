@@ -36,12 +36,12 @@ impl Breakdown {
     }
 }
 
-// One session represents a task. Only its allowlisted agent and first observed
-// timestamp may leave the collector, never a session ID, path or prompt.
+// One session represents a task. Only expose the project leaf (or agent), first
+// observed timestamp and ordinal, never a session ID, path or prompt.
 #[derive(Default)]
 pub(super) struct Tasks<'a> {
     sessions: Breakdown,
-    starts: BTreeMap<&'a str, (&'static str, u64)>,
+    starts: BTreeMap<&'a str, (&'static str, u64, Option<&'a str>)>,
 }
 
 impl<'a> Tasks<'a> {
@@ -50,7 +50,14 @@ impl<'a> Tasks<'a> {
         self.sessions.add(session, start, log.total_tokens, 3_000);
         // Newest first. Track starts only for sessions within the IPC budget.
         if !session.is_empty() && self.sessions.by_name.contains_key(session) {
-            self.starts.insert(session, (agent, log.timestamp_secs));
+            let project = log.project_name.as_deref().map(str::trim).filter(|name| {
+                !name.is_empty()
+                    && name.len() <= 255
+                    && !name.contains(['/', '\\'])
+                    && !name.chars().any(char::is_control)
+            });
+            self.starts
+                .insert(session, (agent, log.timestamp_secs, project));
         }
     }
 
@@ -60,13 +67,19 @@ impl<'a> Tasks<'a> {
             .finish()
             .into_iter()
             .map(|(session, rows)| {
-                let Some(&(agent, first)) = self.starts.get(session.as_str()) else {
+                let Some(&(agent, first, project)) = self.starts.get(session.as_str()) else {
                     return (String::new(), rows);
                 };
                 // BTreeMap gives simultaneous sessions a stable tie-break order.
-                let number = occurrences.entry((agent, first)).or_insert(0);
+                let number = occurrences
+                    .entry((project.unwrap_or(agent), first))
+                    .or_insert(0);
                 *number += 1;
-                (format!("{agent}:{first}:{number}"), rows)
+                let key = match project {
+                    Some(name) => format!("project:{first}:{number}:{name}"),
+                    None => format!("{agent}:{first}:{number}"),
+                };
+                (key, rows)
             })
             .collect()
     }
@@ -665,17 +678,26 @@ mod tests {
         }
         let mut snapshot = history.snapshot(BTreeSet::new());
         for log in &mut snapshot.logs {
+            log.project_name = Some("项目:A".into());
             log.session_id = Some(log.event_id.rsplit_once(':').unwrap().0.to_string());
         }
         let usage = snapshot.island_usage(NOW);
         assert_eq!(usage.tasks.len(), 2);
         assert_eq!(
-            usage.tasks[&format!("codex:{}:1", NOW - 950)],
+            usage.tasks[&format!("project:{}:1:项目:A", NOW - 950)],
             [[NOW - 1800, 1, 1], [NOW - 900, 3, 1]]
         );
         assert_eq!(
-            usage.tasks[&format!("codex:{}:2", NOW - 950)],
+            usage.tasks[&format!("project:{}:2:项目:A", NOW - 950)],
             [[NOW - 1800, 2, 1]]
+        );
+        for log in &mut snapshot.logs {
+            log.project_name = Some("/private/repo".into());
+        }
+        let fallback = snapshot.island_usage(NOW);
+        assert_eq!(
+            fallback.tasks[&format!("codex:{}:1", NOW - 950)],
+            usage.tasks[&format!("project:{}:1:项目:A", NOW - 950)]
         );
     }
 

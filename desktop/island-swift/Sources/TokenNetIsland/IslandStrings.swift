@@ -90,9 +90,9 @@ final class IslandStrings: ObservableObject {
         }
     }
     var taskGrouping: String {
-        s(zh: "按会话统计，显示智能体和首次记录时间。无法区分的调用归入「未归类」。",
-          en: "Each task is a session, labeled by agent and first recorded call. Unmatched calls are unassigned.",
-          ja: "セッションごとに集計し、エージェントと最初の記録時刻を表示します。判別できない呼び出しは未分類です。")
+        s(zh: "按会话统计，显示项目名和首次调用时间，缺少项目名时显示智能体。无法区分的调用归入「未归类」。",
+          en: "Each task is a session, labeled by project (or agent if unknown) and first recorded call. Unmatched calls are unassigned.",
+          ja: "セッションごとに集計し、プロジェクト名（不明な場合はエージェント名）と最初の記録時刻を表示します。判別できない呼び出しは未分類です。")
     }
     var unassigned: String { s(zh: "未归类", en: "Unassigned", ja: "未分類") }
     var lastDay: String { s(zh: "近 24 小时", en: "Last 24h", ja: "過去24時間") }
@@ -202,13 +202,12 @@ final class IslandStrings: ObservableObject {
     var credits: String { s(zh: "积分", en: "credits", ja: "クレジット") }
     var creditBalance: String { s(zh: "积分余额", en: "Credit balance", ja: "クレジット残高") }
     var creditLimit: String { s(zh: "积分上限", en: "Credit limit", ja: "クレジット上限") }
-    func weeklyCredits(_ estimated: Bool) -> String {
-        estimated ? s(zh: "近 7 天消耗（估算）", en: "7d spent (est.)", ja: "過去7日間の消費（推定）")
-                  : s(zh: "近 7 天消耗", en: "7d spent", ja: "過去7日間の消費")
+    var weeklyCredits: String {
+        s(zh: "近 7 天消耗", en: "7d spent", ja: "過去7日間の消費")
     }
 
     func creditBreakdown(_ usage: SubscriptionCredits) -> String {
-        var lines = [weeklyCredits(usage.estimated)]
+        var lines = [weeklyCredits]
         for (index, value) in usage.daily.reversed().enumerated() {
             let range = "\(index * 24)–\((index + 1) * 24)"
             let label = s(zh: "过去 \(range) 小时", en: "\(range) h ago", ja: "\(range) 時間前")
@@ -219,19 +218,14 @@ final class IslandStrings: ObservableObject {
                            en: "Share = 7d spent ÷ (7d spent + remaining)",
                            ja: "割合 = 7日間の消費 ÷（7日間の消費 + 残高）"))
         }
-        if usage.estimated {
-            lines.append(s(zh: "余额减少可能包括积分到期，充值不计入消耗。",
-                           en: "Balance drops may include expired credits. Top-ups are excluded.",
-                           ja: "残高の減少には失効分を含む場合があります。チャージ分は除外します。"))
-        }
         return lines.joined(separator: "\n")
     }
 
-    func creditUsage(_ value: Double, estimated: Bool, limit: Double? = nil) -> String {
+    func creditUsage(_ value: Double, limit: Double? = nil) -> String {
         let amount = [value, limit].compactMap { $0?.formatted(.number.precision(.fractionLength(0...6))) }.joined(separator: " / ")
-        return s(zh: (estimated ? "估算已用 " : "已用 ") + amount + " 积分",
-                 en: (estimated ? "Estimated usage · " : "Used ") + amount + " credits",
-                 ja: (estimated ? "推定使用量 " : "使用済み ") + amount + " クレジット")
+        return s(zh: "已用 " + amount + " 积分",
+                 en: "Used " + amount + " credits",
+                 ja: "使用済み " + amount + " クレジット")
     }
 
     var weekdays: [String] { lang == "en" ? ["Mon", "Wed", "Fri", "Sun"] : lang == "ja" ? ["月", "水", "金", "日"] : ["一", "三", "五", "日"] }

@@ -21,10 +21,6 @@ pub struct ManualQuota {
 }
 
 impl ManualQuota {
-    fn estimated_credits(&self) -> Option<f64> {
-        (self.unit == "credits" && self.valid()).then_some(self.limit? - self.remaining)
-    }
-
     fn valid(&self) -> bool {
         let precision = match self.unit.as_str() {
             "CNY" | "USD" => 6,
@@ -298,7 +294,7 @@ impl ApiQuotas {
                         name: plan.provider.clone(),
                         unit: value.unit.clone(),
                         remaining: Some(value.remaining),
-                        used_credits: value.estimated_credits(),
+                        used_credits: None,
                         limit: value.limit,
                     });
                     plan.manual = true;
@@ -471,23 +467,6 @@ mod tests {
         }
         let legacy = read(json!({"unit":"credits","remaining":3,"limit":12,"checked":10}));
         assert!(legacy.get("usedCredits").is_none());
-    }
-
-    #[test]
-    fn manual_estimates_only_apply_to_a_known_credit_limit() {
-        assert_eq!(
-            manual("credits", 3., Some(10.)).estimated_credits(),
-            Some(7.)
-        );
-        assert_eq!(
-            manual("credits", 10., Some(10.)).estimated_credits(),
-            Some(0.)
-        );
-        assert_eq!(manual("credits", 10., None).estimated_credits(), None);
-        assert_eq!(manual("credits", 12., Some(10.)).estimated_credits(), None);
-        for unit in ["tokens", "requests", "CNY", "USD"] {
-            assert_eq!(manual(unit, 3., Some(10.)).estimated_credits(), None);
-        }
     }
 
     #[test]

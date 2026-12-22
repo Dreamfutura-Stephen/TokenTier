@@ -274,18 +274,17 @@ final class IslandQuotaTests: XCTestCase {
         XCTAssertEqual(state.tab, .usage)
     }
 
-    private let week: [String:Any] = ["daily":[12,10,30,40,20,68,20], "estimated":true]
+    private let week: [String:Any] = ["daily":[12,10,30,40,20,68,20], "estimated":false]
 
     func testCreditProgressRequiresPositiveSevenDayUse() {
         for daily in [[0,0,0,0,0,0,0],[1,2],[1,2,3,4,5,6,-1],[1,2,3,4,5,6,true]] as [[Any]] {
-            XCTAssertNil(SubscriptionCredits(["balance":800,"week":["daily":daily,"estimated":true]],now:now))
+            XCTAssertEqual(SubscriptionCredits(["balance":800,"week":["daily":daily,"estimated":false]],now:now)?.total, 0)
         }
         let unused: [String:Any] = ["checked":now.timeIntervalSince1970, "creditUsage":["balance":800,"used":100,"limit":200]]
         let selection = QuotaSelection(quota:DeviceQuota(unused, now:now), apps:OpenAgents(), activity:IslandActivity(), balances:[])
-        XCTAssertTrue(selection.plans.isEmpty)
+        XCTAssertEqual(selection.plans.first?.credits?.used, 100)
         let active = SubscriptionCredits(["balance":800,"week":week], now:now)
         XCTAssertEqual(active?.total,200)
-        XCTAssertEqual(active?.estimated,true)
         XCTAssertEqual(active?.fraction,0.2)
         XCTAssertEqual(SubscriptionCredits(["balance":0,"week":week], now:now)?.fraction,1)
         XCTAssertEqual(SubscriptionCredits(["limit":700,"used":500,"week":week], now:now)?.fraction,0.5)
@@ -369,16 +368,16 @@ final class IslandQuotaTests: XCTestCase {
         XCTAssertTrue(selection().plans.compactMap { $0.credits?.limit }.isEmpty)
     }
 
-    func testWalletChangeIsNotSpendAndExpiresIndependently() {
-        let stamp = now.timeIntervalSince1970
-        let data: [String:Any] = ["week":week,"balance":800.0, "balanceChange":-20.0, "changedAt":stamp-60]
-        let reading = SubscriptionCredits(data, now:now)
-        XCTAssertEqual(reading?.balance, 800)
-        XCTAssertEqual(reading?.change?.amount, -20)
-        XCTAssertNil(reading?.used)
-        for patch in [["balance":NSNull()], ["balanceChange":0], ["changedAt":stamp+1], ["changedAt":stamp-86400]] as [[String:Any]] {
-            XCTAssertNil(SubscriptionCredits(data.merging(patch) { _, v in v }, now:now)?.change)
+    func testBalanceSurvivesMissingOrEstimatedWeek() {
+        let stale: [String:Any] = ["daily":[0,0,0,0,0,0,800], "estimated":true]
+        for data in [["balance":800], ["balance":800, "week":stale, "balanceChange":-800]] as [[String:Any]] {
+            let reading = SubscriptionCredits(data, now:now)
+            XCTAssertEqual(reading?.balance, 800)
+            XCTAssertEqual(reading?.total, 0)
+            XCTAssertNil(reading?.fraction)
+            XCTAssertNil(reading?.used)
         }
+        XCTAssertNil(SubscriptionCredits(["week":stale], now:now))
     }
 
     func testCreditsWithoutBalancesStayOutOfCompactQuotas() {

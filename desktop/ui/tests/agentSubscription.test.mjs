@@ -92,7 +92,7 @@ test('Codex refresh time takes precedence over the last scan of other agents', (
 })
 
 test('agent details display only the matching account credits even without quota windows', () => {
-  const week = { daily: [0, 0, 0, 0, 1, 0, 0], estimated: true }
+  const week = { daily: [0, 0, 0, 0, 1, 0, 0], estimated: false }
   const snapshot = { ...local, quota: { checked: now, windows: [], creditUsage: { week, used: 0, limit: 10 },
     installed: [{ id: 'minimax', name: 'MiniMax Code', creditUsage: { week, balance: 5.25 } }] } }
   assert.deepEqual(agentSubscription('codex', snapshot, now).creditUsage, { kind: 'account', week, used: 0, limit: 10 })

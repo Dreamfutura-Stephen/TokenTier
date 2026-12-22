@@ -38,26 +38,30 @@ test('a channel may report a debit without a cap or above the cap', () => {
     for (const [row] of views({ channels: [{ ...ch, quotaUnit: 'tokens' }] })) assert.equal(row?.creditUsage, undefined)
   }
 })
-test('manual credit estimates keep the baseline separate from post-snapshot debits', () => {
+test('manual credit balances and local debits do not confirm spending', () => {
   const deductions = new Map([['a', { remaining: 45, spent: 5, counted: 1, skipped: 0 }]])
   const apiQuota = { unit: 'credits', remaining: 50, limit: 80 }
   for (const [row] of views({ accounts: [{ ...account, apiQuota }], deductions })) {
-    assert.equal(row.creditUsage.used, 35)
-    assert.equal(row.creditUsage.kind, 'estimated')
+    assert.equal(row.creditUsage, undefined)
   }
   for (const [row] of views({ accounts: [{ ...account, apiQuota: { ...apiQuota, limit: undefined } }] })) assert.equal(row.creditUsage, undefined)
 })
 const week = { daily: [1, 0, 0, 0, 0, 0, 2], estimated: false }
 
-test('hide all account credits without valid spending during the seven days', () => {
-  for (const invalid of [undefined, {}, { daily: [1], estimated: true }, { daily: Array(7).fill(0), estimated: true },
+test('keep balances and official counters independently of invalid or estimated history', () => {
+  for (const invalid of [undefined, {}, { ...week, estimated: true }, { daily: [1], estimated: true }, { daily: Array(7).fill(0), estimated: true },
       { daily: week.daily }, ...[-1, NaN, Infinity, '3', null].map(value => ({ daily: [value, 1, 1, 1, 1, 1, 1], estimated: false }))]) {
-    const reading = { balance: 800, used: 10, limit: 100, balanceChange: 800, changedAt: now, week: invalid }
+    const reading = { balance: 800, balanceChange: -800, changedAt: now, week: invalid }
+    assert.equal(creditProgress(reading), undefined)
     const snapshot = { channels: [], quota: { checked: now, windows: [], creditUsage: reading } }
-    for (const rows of views({ snapshot })) assert.equal(rows.length, 0)
-    snapshot.quota.accounts = [{ id: 'codex', number: 1, current: true, checked: now, windows: [], creditUsage: reading }]
+    for (const [row] of views({ snapshot })) assert.deepEqual(row.creditUsage, { kind: 'account', balance: 800 })
+    snapshot.quota.accounts = [{ id: 'codex', number: 1, current: true, multiple: true, checked: now, windows: [], creditUsage: { ...reading, used: 10, limit: 100 } }]
     snapshot.quota.installed = [{ id: 'minimax', name: 'MiniMax Code', creditUsage: reading }]
-    for (const rows of views({ snapshot })) assert.equal(rows.length, 0)
+    for (const rows of views({ snapshot })) {
+      assert.equal(rows.length, 2)
+      assert.deepEqual(rows.find(r => r.creditUsage?.used === 10).creditUsage, { kind: 'account', balance: 800, used: 10, limit: 100 })
+      assert.deepEqual(rows.find(r => r.creditUsage?.used == null).creditUsage, { kind: 'account', balance: 800 })
+    }
   }
 })
 
@@ -154,7 +158,7 @@ test('MiniMax account readings replace installed values, one per subscription an
   }
 })
 
-test('only recent signed changes with a live balance from the same reading are visible', () => {
+test('wallet changes are not displayed as consumption', () => {
   const verify = (reading, expected) => {
     const snapshot = { channels: [], quota: { checked: now, windows: [], creditUsage: reading } }
     for (const [row] of views({ snapshot })) assert.deepEqual(row.creditUsage, { kind: 'account', week, ...expected })
@@ -162,7 +166,7 @@ test('only recent signed changes with a live balance from the same reading are v
   const wallet = { week, balance: 800 }
   for (const balanceChange of [45, -20.125]) {
     const reading = { ...wallet, balanceChange, changedAt: now - 1 }
-    verify(reading, reading)
+    verify(reading, wallet)
   }
   verify({ week, used: 2, balanceChange: -4, changedAt: now }, { used: 2 })
   for (const changedAt of [undefined,now+1,now-86401,NaN]) verify({ ...wallet, balanceChange:-4, changedAt }, wallet)

@@ -428,7 +428,7 @@ test('usage tabs repartition one total, retaining the time range and unassigned 
     models: { demo: [[now,100,3],old] },
     plans: { 'Plus <team>': [[now,100,3]], '': [old] },
     agents: { codex: [[now,80,2]], gemini: [[now,20,1]], '': [old] },
-    tasks: { [`codex:${now}:1`]: [[now,80,2]], [`codex:${now}:2`]: [[now,20,1]], '': [old] } }
+    tasks: { [`project:${now}:1:项目:<demo>`]: [[now,80,2]], [`codex:${now}:2`]: [[now,20,1]], '': [old] } }
   view.show({ usage }, { usageAllowed: true })
   view.open('usage')
   assert.match(view.chart.innerHTML, /data-dimension="models" aria-pressed="true".*demo/)
@@ -438,7 +438,7 @@ test('usage tabs repartition one total, retaining the time range and unassigned 
   assert.match(view.select('days', '7'), /<strong>150<.*未识别智能体/)
   const tasks = view.select('dimension', 'tasks')
   assert.match(tasks, /<strong>150<.*data-days="7" aria-pressed="true".*data-dimension="tasks" aria-pressed="true">任务/)
-  assert.match(tasks, /flex-grow:80.*flex-grow:20.*Codex · \d+\/\d+ \d+:\d+:\d+.*未归类.*Codex · .*#2/)
+  assert.match(tasks, /flex-grow:80.*flex-grow:20.*项目:&lt;demo&gt; · \d+\/\d+ \d+:\d+:\d+.*未归类.*Codex · .*#2/)
   assert.doesNotMatch(tasks, /codex:|Gemini/)
   const plans = view.select('dimension', 'plans')
   assert.match(plans, /<strong>150<.*data-days="7" aria-pressed="true".*Plus &lt;team&gt;.*未识别套餐/)
@@ -686,7 +686,7 @@ test('tray notice is text only, survives refresh and opening, and clears on expi
   assert.equal(notice.hidden, true)
 })
 
-test('confirmed key credits and manual estimates only appear with expanded quota access', async () => {
+test('only confirmed key credits appear with expanded quota access', async () => {
   const view = await tray()
   const frame = { quota: { checked: now, installed: [codex] },
     balances: [{ name: 'Relay', unit: 'USD', remaining: 1.25, limit: 3, usedCredits: 7345 }],
@@ -694,7 +694,7 @@ test('confirmed key credits and manual estimates only appear with expanded quota
   const open = view.show(frame)
   assert.match(open, /剩余 1.25 USD/)
   assert.match(open, /已用 7,345 积分/)
-  assert.match(open, /估算已用 8 积分/)
+  assert.doesNotMatch(open, /已用 8 积分/)
   assert.doesNotMatch((await tray(false)).show(frame), /已用/)
   assert.doesNotMatch(view.show(frame, { quotaAllowed: false }), /已用|7,345|1.25 USD/)
   const row = { name:'Relay', remaining:5, limit:12, unit:'credits' }
@@ -704,21 +704,21 @@ test('confirmed key credits and manual estimates only appear with expanded quota
   assert.match(view.show({quota:{checked:now}, balances:[{...row, usedCredits:0}]}), /已用 0 积分/)
 })
 
-const week = {daily:[12,10,30,40,20,68,20], estimated:true}
+const week = {daily:[12,10,30,40,20,68,20], estimated:false}
 
 test('the tray shows a week of credit use only after recorded consumption', async () => {
   const view = await tray()
   const show = usage => view.show({quota:{checked:now, creditUsage:usage}})
-  for (const missing of [undefined, {...week,daily:[0,0,0,0,0,0,0]}, {...week,daily:[2]},
+  for (const missing of [undefined, {...week,estimated:true}, {...week,daily:[0,0,0,0,0,0,0]}, {...week,daily:[2]},
     {...week,estimated:'yes'}, {...week,daily:[0,0,0,0,0,0,-1]}, {...week,daily:[5,0,0,0,0,0,true]}]) {
-    const quiet = show({balance:800,used:100,limit:200,week:missing})
-    assert.doesNotMatch(quiet, /积分|credit-week/)
-    assert.match(quiet, /class="empty"/)
-    assert.doesNotMatch(quiet, /plan-line/)
+    const quiet = show({balance:800,week:missing})
+    assert.match(quiet, /积分余额 800/)
+    assert.doesNotMatch(quiet, /近 7 天消耗|credit-week|已用/)
   }
+  assert.match(show({used:100,limit:200}), /已用 100 \/ 200 积分/)
   const active = show({balance:800,week})
-  assert.match(active, /近 7 天消耗（估算）.*200 积分.*20%.*width:20%/)
-  assert.match(active, /过去 0–24 小时   20 积分.*过去 144–168 小时   12 积分.*积分到期/)
+  assert.match(active, /近 7 天消耗.*200 积分.*20%.*width:20%/)
+  assert.match(active, /过去 0–24 小时   20 积分.*过去 144–168 小时   12 积分/)
   assert.match(show({balance:0,week}), /width:100%/)
   assert.doesNotMatch(show({week}), /class="track"|积分余额/)
   const capped = show({used:500,limit:700,week:{...week,estimated:false}})
@@ -731,7 +731,7 @@ test('historical subscriptions show only the weekly total alongside a valid wind
   const entry = {id:'codex',number:2,current:false,cached:true,checked:now-600,windows:quota.windows,
     creditUsage:{week,balance:800,used:50,limit:100}}
   const show = patch => view.show({quota:{checked:now,accounts:[entry],...patch}})
-  assert.match(show({}), /近 7 天消耗（估算）.*200 积分/)
+  assert.match(show({}), /近 7 天消耗.*200 积分/)
   assert.doesNotMatch(show({}), /积分余额|已用 50|width:20%/)
   assert.doesNotMatch(show({signedOut:true}), /积分/)
   assert.doesNotMatch(show({accounts:[{...entry,windows:[]}]}), /积分/)
@@ -789,15 +789,12 @@ test('credit balances and spend limits belong to individual providers, separate 
   }
 })
 
-test('a wallet change has its own timestamp and never creates a spend estimate', async () => {
+test('a wallet change alone shows only the balance', async () => {
   const view = await tray()
   const render = patch => view.show({quota:{checked:now,installed:[{id:'minimax',name:'MiniMax Code',plan:'M Plan · Build',
-    creditUsage:{week,balance:800,balanceChange:-20,changedAt:now-60,...patch}}]}})
+    creditUsage:{balance:800,balanceChange:-20,changedAt:now-60,...patch}}]}})
   const result = render({})
-  assert.match(result, /积分余额 800.*\d\d:\d\d −20/)
-  assert.doesNotMatch(result, /已用|上限/)
-  assert.match(render({balanceChange:35}), /\+35/)
-  for (const patch of [{balance:undefined},{changedAt:now-86400},{changedAt:now+60},{balanceChange:'20'}]) {
-    assert.doesNotMatch(render(patch), /−20|\+20/)
-  }
+  assert.match(result, /积分余额 800/)
+  assert.doesNotMatch(result, /已用|上限|−20|近 7 天消耗/)
+  assert.doesNotMatch(render({balanceChange:35}), /\+35/)
 })

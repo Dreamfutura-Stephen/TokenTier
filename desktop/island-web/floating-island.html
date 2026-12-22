@@ -504,72 +504,63 @@ function accountCredits(now, source, checked, historical = false) {
   const walletAt = source.id === 'minimax' ? source.creditUsage?.checkedAt : undefined;
   const at = walletAt ?? checked;
   if (source.signedOut || source.mode === 'api' || source.issue === 'login') return;
-  const { used, limit, balance, resetsAt, changedAt, balanceChange, week } = source.creditUsage ?? {};
+  const { used, limit, balance, resetsAt, week } = source.creditUsage ?? {};
   const valid = n => Number.isFinite(n) && n >= 0 && n <= Number.MAX_SAFE_INTEGER;
-  if (!Array.isArray(week?.daily) || week.daily.length !== 7 || !week.daily.every(valid) || typeof week.estimated !== 'boolean') return;
-  const total = week.daily.reduce((sum, value) => sum + value, 0);
-  if (!valid(total) || !total) return;
-  const result = { week, total };
+  const result = {};
+  if (week?.estimated === false && Array.isArray(week.daily) && week.daily.length === 7 && week.daily.every(valid)) {
+    const total = week.daily.reduce((sum, value) => sum + value, 0);
+    if (valid(total) && total > 0) Object.assign(result, { week, total });
+  }
   if (!at || source.current === false || (source.cached && walletAt == null) || !freshQuota(now, at)) {
-    return historical ? result : undefined;
+    return historical && result.week ? result : undefined;
   }
   // Wallet readings are independent of the current spend counter.
-  if (valid(balance)) {
-    result.balance = balance;
-    if (Number.isSafeInteger(changedAt) && changedAt > 0 && now >= changedAt && now - changedAt < 86400 &&
-        Number.isFinite(balanceChange) && balanceChange !== 0 && valid(Math.abs(balanceChange))) {
-      result.changedAt = changedAt;
-      result.balanceChange = balanceChange;
-    }
-  }
-  if (resetsAt == null || (Number.isSafeInteger(resetsAt) && resetsAt > now && resetsAt <= 253402300799)) {
-    if (valid(used)) result.used = used;
+  if (valid(balance)) result.balance = balance;
+  if (valid(used) && (resetsAt == null || (Number.isSafeInteger(resetsAt) && resetsAt > now && resetsAt <= 253402300799))) {
+    result.used = used;
     if (valid(limit)) result.limit = limit;
-    if (result.used != null || result.limit != null) result.resetsAt = resetsAt;
+    result.resetsAt = resetsAt;
   }
-  return result;
+  if (result.week || result.balance != null || result.used != null) return result;
 }
 
-function creditDetails({ balance, used, limit, resetsAt, balanceChange, changedAt, week, total }) {
+function creditDetails({ balance, used, limit, resetsAt, week, total }) {
   const amount = value => value.toLocaleString(locale, { maximumFractionDigits: 8 });
   let text = '';
   if (balance != null) {
     text += '<span><b class="wallet">' + t('Credit balance ', '积分余额 ') + amount(balance) + '</b>';
-    if (changedAt) text += ' · ' + clock(new Date(changedAt * 1000)) +
-      (balanceChange < 0 ? ' −' : ' +') + amount(Math.abs(balanceChange));
     text += '</span>';
   }
   if (used != null) {
     text += '<span>' + t('Used ', '已用 ') + amount(used) +
       (limit != null ? ' / ' + amount(limit) : '') + ' ' + units.credits + '</span>';
-  } else if (limit != null) {
-    text += '<span>' + t('Credit limit ', '积分上限 ') + amount(limit) + '</span>';
   }
   if (resetsAt) {
     const date = new Date(resetsAt * 1000);
     text += '<small>' + t('Resets ', '重置 ') + date.toLocaleDateString(locale, { month: 'short', day: 'numeric' }) +
       ' ' + clock(date) + '</small>';
   }
+  const labels = text ? '<div class="row credit-row">' + text + '</div>' : '';
+  if (!week) return labels;
   const remaining = balance ?? (limit != null && used != null ? Math.max(0, limit - used) : null);
   const share = remaining == null ? null : total / (total + remaining);
-  const title = week.estimated ? t('7d spent (est.)', '近 7 天消耗（估算）') : t('7d spent', '近 7 天消耗');
+  const title = t('7d spent', '近 7 天消耗');
   const detail = [title];
   week.daily.slice().reverse().forEach((value, i) => {
     const range = i * 24 + '–' + (i + 1) * 24;
     detail.push(t(range + ' h ago', '过去 ' + range + ' 小时') + '   ' + amount(value) + ' ' + units.credits);
   });
   if (share != null) detail.push(t('Share = 7d spent ÷ (7d spent + remaining)', '占比 = 近 7 天消耗 ÷（近 7 天消耗 + 当前剩余）'));
-  if (week.estimated) detail.push(t('Balance drops may include expired credits. Top-ups are excluded.', '余额减少可能包括积分到期，充值不计入消耗。'));
   const ratio = share?.toLocaleString(locale, { style: 'percent', maximumFractionDigits: 2 });
   const hint = escapeText(detail.join('\n')).replaceAll('"', '&quot;').replaceAll('\n', '&#10;');
-  return (text ? '<div class="row credit-row">' + text + '</div>' : '') +
+  return labels +
     '<div class="credit-week" title="' + hint + '"><div class="row">' + title + '<b>' + amount(total) + ' ' + units.credits + '</b>' +
     (share == null ? '</div>' : '<small>' + ratio + '</small></div><div class="track"><i style="width:' + share * 100 + '%"></i></div>') + '</div>';
 }
 
-function creditUsage(used, estimated = false) {
-  if (!Number.isFinite(used) || used < 0) return '';
-  const label = estimated ? t('Estimated usage · ', '估算已用 ') : t('Used ', '已用 ');
+function creditUsage(used, manual = false) {
+  if (manual || !Number.isFinite(used) || used < 0) return '';
+  const label = t('Used ', '已用 ');
   return '<p class="guide">' + label + used.toLocaleString(locale, { maximumFractionDigits: 6 }) + ' ' + units.credits + '</p>';
 }
 
@@ -1066,12 +1057,13 @@ function groupName(name) {
       .replace(/（未归属）$/, ' (unassigned)').replace(/（推定）$/, ' (inferred)');
   }
   if (dimension !== 'tasks') return name || t('Unknown ', '未识别') + dimensions[dimension];
-  const parts = /^([a-z0-9_]*):(\d+):(\d+)$/.exec(name);
+  const parts = /^([a-z0-9_]*):(\d+):(\d+)(?::(.+))?$/u.exec(name);
   if (!parts) return t('Unassigned', '未归类');
-  const [, agent, stamp, ordinal] = parts;
+  const [, agent, stamp, ordinal, project] = parts;
+  if (project && agent !== 'project') return t('Unassigned', '未归类');
   const date = new Date(Number(stamp) * 1000);
   const time = [date.getHours(), date.getMinutes(), date.getSeconds()].map(pad).join(':');
-  return (names[agent] || t('Task', '任务')) + ' · ' + dayKey(date).slice(5).replace('-', '/') + ' ' + time +
+  return (project || names[agent] || t('Task', '任务')) + ' · ' + dayKey(date).slice(5).replace('-', '/') + ' ' + time +
     (Number(ordinal) > 1 ? ' #' + ordinal : '');
 }
 
@@ -1119,7 +1111,7 @@ function trend(summary, today) {
     ? '<div class="usage-note">' + t('Unreadable or invalid local records are excluded.', '无权读取或无法解析的本地记录不计入统计') + '</div>' : '';
   const choices = '<div class="dimensions" role="group" aria-label="' + t('Usage by', '用量分组') + '">' +
     Object.entries(dimensions).map(([key, label]) => '<button ' +
-      (key === 'tasks' ? 'title="' + t('Tasks show the agent and first call for each session. Unmatched calls are unassigned.', '按会话统计，显示智能体和首次记录时间。无法区分的调用归入「未归类」。') + '" ' : '') +
+      (key === 'tasks' ? 'title="' + t('Tasks show the project (or agent if unknown) and first call for each session. Unmatched calls are unassigned.', '按会话统计，显示项目名和首次调用时间，缺少项目名时显示智能体。无法区分的调用归入「未归类」。') + '" ' : '') +
       'data-dimension="' + key +
       '" aria-pressed="' + (key === dimension) + '">' + label + '</button>').join('') + '</div>';
   const missing = calls && !order.size ? '<div class="usage-note">' + t('No data for ', '暂无') + dimensions[dimension] + t('', '分组数据') + '</div>' : '';

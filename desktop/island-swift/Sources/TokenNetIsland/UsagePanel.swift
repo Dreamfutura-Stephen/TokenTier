@@ -272,15 +272,16 @@ private struct UsageTable: View {
         if dimension == .plan { return L.usagePlanTitle(id) }
         guard dimension == .task else { return id }
         // The island receives a label key only, never the session ID or prompt.
-        let parts = id.split(separator: ":", omittingEmptySubsequences: false)
-        guard parts.count == 3, let timestamp = Int(parts[1]), let ordinal = Int(parts[2]) else {
+        let parts = id.split(separator: ":", maxSplits: 3, omittingEmptySubsequences: false)
+        let hasProject = parts.count == 4 && parts[0] == "project" && !parts[3].isEmpty
+        guard parts.count == 3 || hasProject, let timestamp = Int(parts[1]), let ordinal = Int(parts[2]) else {
             return L.unassigned
         }
-        let agent = OpenAgents.names[String(parts[0])] ?? L.title(for: .task)
+        let label = hasProject ? String(parts[3]) : (OpenAgents.names[String(parts[0])] ?? L.title(for: .task))
         let date = Date(timeIntervalSince1970: TimeInterval(timestamp))
         let time = Calendar(identifier: .gregorian).dateComponents([.hour, .minute, .second], from: date)
         let clock = String(format: "%02d:%02d:%02d", time.hour ?? 0, time.minute ?? 0, time.second ?? 0)
-        return agent + " · " + dateLabel(date) + " " + clock + (ordinal > 1 ? " #\(ordinal)" : "")
+        return label + " · " + dateLabel(date) + " " + clock + (ordinal > 1 ? " #\(ordinal)" : "")
     }
 
     private func share(_ count: UsageCount?) -> String {

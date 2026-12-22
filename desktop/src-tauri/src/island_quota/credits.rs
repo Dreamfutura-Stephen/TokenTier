@@ -130,20 +130,16 @@ fn rounded(n: f64) -> f64 {
 impl CreditUsage {
     fn observe(&mut self, old: Self, at: u64) -> Option<Debit> {
         self.compare(old, at);
-        // A counter and a wallet may describe the same spend. Prefer the
-        // provider counter, and never bridge a reset or a change of unit.
-        let (delta, estimated) = match (old.used, self.used) {
-            (Some(before), Some(after)) if old.resets_at == self.resets_at => {
-                (after - before, false)
-            }
-            (None, None) => (old.balance? - self.balance?, true),
-            _ => return None,
-        };
-        let amount = rounded(delta);
+        // Wallet snapshots can briefly report zero. Only the provider's
+        // usage counter can confirm a debit within the same billing cycle.
+        if old.resets_at != self.resets_at {
+            return None;
+        }
+        let amount = rounded(self.used? - old.used?);
         (amount > 0.0).then_some(Debit {
             at,
             amount,
-            estimated,
+            estimated: false,
         })
     }
 }
@@ -163,7 +159,12 @@ pub(super) fn update(
     now: u64,
 ) {
     history.retain(|d| {
-        d.at > 0 && d.at <= now && now - d.at < 7 * DAY && amount(d.amount) && d.amount > 0.
+        !d.estimated
+            && d.at > 0
+            && d.at <= now
+            && now - d.at < 7 * DAY
+            && amount(d.amount)
+            && d.amount > 0.
     });
     let prior = previous
         .iter()
@@ -188,7 +189,6 @@ pub(super) fn update(
     for d in history {
         let index = 6 - ((now - d.at) / DAY) as usize;
         week.daily[index] = rounded(week.daily[index] + d.amount);
-        week.estimated |= d.estimated;
     }
     account.credit_usage.get_or_insert_default().week = Some(week);
 }

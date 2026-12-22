@@ -28,7 +28,7 @@ export function channelQuota(ch: Channel, now: number) {
 }
 
 export type CreditUsage = CreditReading & {
-  kind: 'account' | 'key' | 'billing' | 'reported' | 'estimated' | 'local'
+  kind: 'account' | 'key' | 'billing' | 'reported'
   accountUsed?: number
   platform?: RelayPlatform
 }
@@ -38,7 +38,7 @@ function credits(value: number | undefined) {
 }
 
 export function creditProgress({ week, balance, used, limit }: CreditReading) {
-  if (!week || typeof week.estimated !== 'boolean' || !Array.isArray(week.daily) || week.daily.length !== 7
+  if (!week || week.estimated !== false || !Array.isArray(week.daily) || week.daily.length !== 7
     || week.daily.some(n => credits(n) == null)) return
   const total = week.daily.reduce((sum, n) => sum + n, 0)
   if (!(total > 0) || credits(total) == null) return
@@ -66,9 +66,8 @@ export function subscriptionCredits(snapshot: LocalChannels | undefined, now: nu
   if (device?.issue === 'login') return
   const source = account ?? (id === 'codex' ? q : device)
   const reading = source?.creditUsage
-  // A positive balance or a lifetime spend counter alone is not weekly activity.
-  if (!reading || !source || !creditProgress(reading)) return
-  const { week } = reading
+  if (!reading || !source) return
+  const week = creditProgress(reading) ? reading.week : undefined
   // MiniMax may refresh the wallet while quota windows are still cached.
   const walletAt = id === 'minimax' && (!account || account.current) ? reading.checkedAt : undefined
   const cached = source.cached && walletAt == null
@@ -81,13 +80,9 @@ export function subscriptionCredits(snapshot: LocalChannels | undefined, now: nu
   const active = resetsAt == null ? !cached : (Number.isSafeInteger(resetsAt) && resetsAt > now && resetsAt <= 253402300799)
   const balance = cached ? undefined : credits(reading.balance)
   const used = active ? credits(reading.used) : undefined
-  const limit = active ? credits(reading.limit) : undefined
-  if (balance == null && used == null && limit == null && !account?.plan && !account?.windows.length) return
-  const { balanceChange, changedAt } = reading
-  const change = balance != null && balanceChange != null && balanceChange !== 0
-    && Number.isFinite(balanceChange) && Math.abs(balanceChange) <= Number.MAX_SAFE_INTEGER
-    && changedAt != null && Number.isSafeInteger(changedAt) && changedAt <= checked && now - changedAt < 86400
-  return { kind: 'account', week, ...(balance != null && { balance }), ...(change && { balanceChange, changedAt }),
+  const limit = used != null ? credits(reading.limit) : undefined
+  if (balance == null && used == null && !(week && (account?.plan || account?.windows.length))) return
+  return { kind: 'account', ...(week && { week }), ...(balance != null && { balance }),
     ...(used != null && { used }),
     ...(limit != null && { limit }), ...(resetsAt != null && (used != null || limit != null) && { resetsAt }) }
 }
@@ -140,11 +135,8 @@ export function quotaRows(snapshot: LocalChannels | undefined, channels: Channel
     const { limit, unit } = manual
     const debit = deductions?.get(account.id)
     const remaining = debit?.remaining ?? manual.remaining
-    // Manual amounts are estimates. A starting balance alone is not a grant.
-    const estimate = unit === 'credits' && limit != null && limit >= manual.remaining
-      ? credits(limit - manual.remaining + (debit?.spent ?? 0)) : undefined
-    row.creditUsage = estimate != null ? { kind: 'estimated', used: estimate }
-      : unit === 'credits' && debit?.counted && credits(debit.spent) != null ? { kind: 'local', used: debit.spent } : undefined
+    // A manual balance or a local deduction cannot confirm provider spending.
+    row.creditUsage = undefined
     row.manualUnit = unit
     row.quota = {
       unit: unit === 'credits' || unit === 'requests' || unit === 'tokens' ? unit : 'balance',

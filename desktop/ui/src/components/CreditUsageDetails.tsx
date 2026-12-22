@@ -11,22 +11,15 @@ export default function CreditUsageDetails({ usage }: { usage?: CreditUsage }) {
   const reset = usage.resetsAt ? new Date(usage.resetsAt * 1000).toLocaleString(i18n.language, {
     month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
   }) : undefined
-  const change = usage.balanceChange
-  const changed = usage.changedAt && new Date(usage.changedAt * 1000)
   const cap = usage.limit != null ? amount(usage.limit) : undefined
   const { week } = usage
   const progress = creditProgress(usage)
-  const label = progress && t(week?.estimated ? 'channelCard.creditUsage.weekEstimate' : 'channelCard.creditUsage.week', {
+  const label = progress && t('channelCard.creditUsage.week', {
     amount: amount(progress.total),
   })
   return <>
     {usage.balance != null && <small>
       {t('channelCard.creditUsage.balance', { amount: amount(usage.balance) })}
-      {change != null && changed && <> · <time dateTime={changed.toISOString()}
-        title={t('channelCard.creditUsage.change', { time: changed.toLocaleString(i18n.language) })}>
-        {changed.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}
-        {' '}{change > 0 ? '+' : '−'}{amount(Math.abs(change))}
-      </time></>}
     </small>}
     {(usage.used != null || cap) && <small title={reset && t('channelCard.creditUsage.resets', { time: reset })}>
       {usage.used != null
@@ -45,7 +38,6 @@ export default function CreditUsageDetails({ usage }: { usage?: CreditUsage }) {
         <span>{t('channelCard.creditUsage.hoursAgo', { range: `${24 * index}–${24 * (index + 1)}` })}</span>
         <span>{amount(value)}</span>
       </div>)}
-      {week.estimated && <small>{t('channelCard.creditUsage.estimateHint')}</small>}
       {progress.ratio != null && <small>{t('channelCard.creditUsage.weekRatio')}</small>}
     </details>}
     {usage.accountUsed != null && <small>{t('channelCard.creditUsage.account', { amount: amount(usage.accountUsed) })}</small>}

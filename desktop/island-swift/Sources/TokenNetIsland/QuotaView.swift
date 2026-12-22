@@ -154,16 +154,15 @@ struct DeviceQuota {
 // The wallet balance and the current spending cap are independent readings.
 struct SubscriptionCredits {
     let balance: Double?
-    let change: (amount: Double, at: Date)?
     let used: Double?
     let limit: Double?
     let reset: Date?
 
     let daily: [Double]
-    let estimated: Bool
     let total: Double
 
     var fraction: Double? {
+        guard total > 0 else { return nil }
         if let balance { return total / (total + balance) }
         if let limit, let used { return total / (total + max(0, limit - used)) }
         return nil
@@ -173,14 +172,15 @@ struct SubscriptionCredits {
         func valid(_ number: NSNumber) -> Bool {
             CFGetTypeID(number) != CFBooleanGetTypeID() && (0...9_007_199_254_740_991).contains(number.doubleValue)
         }
-        guard let week = reading?["week"] as? [String: Any],
-              let values = week["daily"] as? [NSNumber], values.count == 7, values.allSatisfy(valid),
-              let estimate = week["estimated"] as? NSNumber, CFGetTypeID(estimate) == CFBooleanGetTypeID()
-        else { return nil }
-        estimated = estimate.boolValue
-        daily = values.map(\.doubleValue)
+        let week = reading?["week"] as? [String: Any]
+        if let values = week?["daily"] as? [NSNumber], values.count == 7, values.allSatisfy(valid),
+           let estimate = week?["estimated"] as? NSNumber, CFGetTypeID(estimate) == CFBooleanGetTypeID(),
+           !estimate.boolValue, values.reduce(0.0, { $0 + $1.doubleValue }) <= 9_007_199_254_740_991 {
+            daily = values.map(\.doubleValue)
+        } else {
+            daily = []
+        }
         total = daily.reduce(0, +)
-        guard total > 0, total <= 9_007_199_254_740_991 else { return nil }
         // History belongs to a numbered account. Only a live login can supply its balance.
         let data = live ? (reading ?? [:]) : [:]
         func amount(_ key: String) -> Double? {
@@ -188,19 +188,12 @@ struct SubscriptionCredits {
             return number.doubleValue
         }
         balance = amount("balance")
-        if balance != nil, let value = data["balanceChange"] as? NSNumber,
-           CFGetTypeID(value) != CFBooleanGetTypeID(), value.doubleValue != 0, abs(value.doubleValue) <= 9_007_199_254_740_991,
-           let at = amount("changedAt"), at > 0, at.rounded() == at,
-           (0..<86400).contains(now.timeIntervalSince1970 - at) {
-            change = (value.doubleValue, Date(timeIntervalSince1970: at))
-        } else {
-            change = nil
-        }
         let seconds = amount("resetsAt")
         let live = data["resetsAt"] == nil || data["resetsAt"] is NSNull ||
             (seconds.map { $0.rounded() == $0 && $0 > now.timeIntervalSince1970 && $0 <= 253_402_300_799 } ?? false)
         used = live ? amount("used") : nil
-        limit = live ? amount("limit") : nil
+        limit = used != nil ? amount("limit") : nil
+        guard balance != nil || used != nil || total > 0 else { return nil }
         reset = used != nil || limit != nil ? seconds.map(Date.init(timeIntervalSince1970:)) : nil
     }
 }
@@ -371,23 +364,25 @@ struct QuotaView: View {
                         }
                         .lineLimit(1).minimumScaleFactor(0.8)
                     }
-                    VStack(spacing: 5) {
-                        HStack(spacing: 5) {
-                            Text(L.weeklyCredits(credits.estimated))
-                            Text(credits.total.formatted(.number.precision(.fractionLength(0...8))) + " " + L.credits)
-                                .bold().foregroundStyle(Color.cyan)
-                            Spacer(minLength: 2)
-                            if let share = credits.fraction {
-                                Text(share.formatted(.percent.precision(.fractionLength(0...2))))
-                            }
-                        }.lineLimit(1).minimumScaleFactor(0.8)
-                        if let share = credits.fraction { QuotaBar(fraction: share, tint: .cyan) }
+                    if credits.total > 0 {
+                        VStack(spacing: 5) {
+                            HStack(spacing: 5) {
+                                Text(L.weeklyCredits)
+                                Text(credits.total.formatted(.number.precision(.fractionLength(0...8))) + " " + L.credits)
+                                    .bold().foregroundStyle(Color.cyan)
+                                Spacer(minLength: 2)
+                                if let share = credits.fraction {
+                                    Text(share.formatted(.percent.precision(.fractionLength(0...2))))
+                                }
+                            }.lineLimit(1).minimumScaleFactor(0.8)
+                            if let share = credits.fraction { QuotaBar(fraction: share, tint: .cyan) }
+                        }
+                        .contentShape(Rectangle())
+                        .help(L.creditBreakdown(credits))
                     }
-                    .contentShape(Rectangle())
-                    .help(L.creditBreakdown(credits))
                 }
-                if let used = plan.balance?.usedCredits {
-                    Text(L.creditUsage(used, estimated: plan.manual))
+                if !plan.manual, let used = plan.balance?.usedCredits {
+                    Text(L.creditUsage(used))
                         .foregroundStyle(.white.opacity(0.75)).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
@@ -401,17 +396,10 @@ struct QuotaView: View {
             HStack(spacing: 6) {
                 Text(L.creditBalance)
                 Text(balance.formatted(.number.precision(.fractionLength(0...6)))).bold().foregroundStyle(islandAccent)
-                if let change = credits.change {
-                    let time = change.at.formatted(.dateTime.locale(Locale(identifier: L.lang)).hour().minute())
-                    let delta = change.amount.formatted(.number.sign(strategy: .always()).precision(.fractionLength(0...6)))
-                    Text("· " + time + " " + delta).foregroundStyle(.white.opacity(0.65))
-                }
             }
         }
         if let used = credits.used {
-            Text(L.creditUsage(used, estimated: false, limit: credits.limit))
-        } else if let limit = credits.limit {
-            Text(L.creditLimit + " " + limit.formatted(.number.precision(.fractionLength(0...6))))
+            Text(L.creditUsage(used, limit: credits.limit))
         }
         if let reset = credits.reset {
             Text(L.reset + " " + reset.formatted(.dateTime.locale(Locale(identifier: L.lang)).month().day().hour().minute()))
