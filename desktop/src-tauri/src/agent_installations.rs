@@ -66,6 +66,7 @@ const AGENTS: &[(&str, &[&str], &[&str])] = &[
     ("qoder", &["Qoder.app"], &["qoder"]),
     ("lingma", &["Lingma.app"], &["lingma"]),
     ("dsh", &["DeepSeek Harness.app"], &["dsh"]),
+    ("grokbuild", &["Grok Build.app"], &["grok"]),
     ("mmx", &[], &["mmx"]),
     ("chatgpt", &["ChatGPT.app"], &[]),
     ("cherry_studio", &["Cherry Studio.app"], &["cherry-studio"]),

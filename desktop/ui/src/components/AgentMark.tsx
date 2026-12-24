@@ -77,6 +77,7 @@ const glyphs: Record<string, [string, string]> = {
   codearts: ['data_object', '#dd7859'],
   qoder: ['code_blocks', '#56ad90'],
   lingma: ['integration_instructions', '#947ae8'],
+  grokbuild: ['auto_awesome', '#111111'],
   cherry_studio: ['bubble_chart', '#e26772'],
   doubao: ['forum', '#579be6'],
   qclaw: ['pets', '#df7761'],

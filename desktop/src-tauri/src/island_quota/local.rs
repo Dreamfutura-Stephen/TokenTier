@@ -47,6 +47,7 @@ pub(super) struct Discovery {
     pub agents: Vec<Agent>,
     pub mmx: Option<PathBuf>,
     pub mcode: Option<PathBuf>,
+    pub grok: Option<PathBuf>,
 }
 
 // Without local discovery permission, locate only the two client executables
@@ -68,6 +69,7 @@ pub(crate) fn command_paths() -> Vec<PathBuf> {
     let mut bins = vec![PathBuf::from("/opt/homebrew/bin"), "/usr/local/bin".into()];
     if let Ok(home) = crate::home_dir_path() {
         bins.push(home.join(".local/bin"));
+        bins.push(home.join(".grok/bin"));
         bins.push(home.join(".minimax-code/bin"));
     }
     bins.extend(
@@ -152,6 +154,13 @@ fn scan(apps: &[PathBuf], bins: &[PathBuf], home: Option<&Path>, include_apps: b
         "dsh",
         "",
     );
+    add(
+        "grokbuild",
+        "Grok Build",
+        &["Grok Build.app"],
+        "grok",
+        "",
+    );
     add("cursor", "Cursor", &["Cursor.app"], "cursor", "");
     add("opencode", "OpenCode", &["OpenCode.app"], "opencode", "");
     add("openclaw", "OpenClaw", &["OpenClaw.app"], "openclaw", "");
@@ -182,10 +191,15 @@ fn scan(apps: &[PathBuf], bins: &[PathBuf], home: Option<&Path>, include_apps: b
         // mmx may use a different account from the desktop app. Do not merge them.
         agents.push(Agent::new("mmx", "MiniMax Token Plan · mmx"));
     }
+    let grok = binary("grok");
+    if grok.is_some() && !agents.iter().any(|agent| agent.id == "grokbuild") {
+        agents.push(Agent::new("grokbuild", "Grok Build"));
+    }
     Discovery {
         agents,
         mmx,
         mcode: binary("mcode"),
+        grok,
     }
 }
 

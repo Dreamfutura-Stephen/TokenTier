@@ -1,6 +1,7 @@
 //! Read-only history import. Persist counters and cursors together, never transcript paths or lines.
 mod cc_switch;
 mod dsh;
+mod grok;
 mod island;
 mod magpie;
 pub(crate) use island::PlanActivity;
@@ -304,6 +305,9 @@ impl History {
         let length = metadata.len();
         let modified = metadata.modified().ok();
         self.paths.insert(key.clone(), path.to_path_buf());
+        if source == "grokbuild" {
+            return self.import_grok(path, &key, length, modified, warnings);
+        }
         let cursor = self.files.entry(key.clone()).or_default();
         if length == cursor.offset && modified.is_some() && modified == cursor.modified {
             if cursor.malformed {
@@ -490,6 +494,85 @@ impl History {
         Ok(changed)
     }
 
+    fn import_grok(
+        &mut self,
+        path: &Path,
+        key: &str,
+        length: u64,
+        modified: Option<std::time::SystemTime>,
+        warnings: &mut BTreeSet<&'static str>,
+    ) -> io::Result<bool> {
+        let meta = grok::load_meta(path)?;
+        let mut file = File::open(path)?;
+        let (start, mut changed) = {
+            let cursor = self.files.entry(key.to_owned()).or_default();
+            if length == cursor.offset && modified.is_some() && modified == cursor.modified {
+                if cursor.malformed {
+                    warnings.insert("malformed");
+                }
+                return Ok(false);
+            }
+            let mut changed = false;
+            if cursor.offset > length
+                || (cursor.offset > 0 && anchor(&mut file, cursor.offset)? != cursor.anchor)
+            {
+                *cursor = Cursor::default();
+                changed = true;
+            }
+            if cursor.malformed {
+                warnings.insert("malformed");
+            }
+            cursor.modified = modified;
+            if meta.skip {
+                cursor.offset = length;
+                cursor.anchor = anchor(&mut file, length)?;
+                return Ok(true);
+            }
+            (cursor.offset, changed)
+        };
+        if let Some(project) = meta.project.as_ref() {
+            self.projects
+                .entry(format!("grokbuild:{:016x}", meta.session))
+                .or_insert_with(|| Project {
+                    id: project.id.clone(),
+                    name: project.name.clone(),
+                });
+        }
+        if start == length {
+            return Ok(changed);
+        }
+        file.seek(SeekFrom::Start(start))?;
+        let mut reader = BufReader::new(file.take(length - start));
+        let (entries, offset, malformed) = grok::parse_turns(&mut reader, key, &meta, start)?;
+        if offset != start {
+            let mut file = reader.into_inner().into_inner();
+            let cursor = self.files.entry(key.to_owned()).or_default();
+            if malformed {
+                cursor.malformed = true;
+            }
+            cursor.offset = offset;
+            cursor.anchor = anchor(&mut file, offset)?;
+            changed = true;
+        } else if malformed {
+            self.files.entry(key.to_owned()).or_default().malformed = true;
+        }
+        if malformed {
+            warnings.insert("malformed");
+        }
+        for (event, location) in entries {
+            let id = format!("grokbuild:{}", event.id);
+            match self.events.get(&id) {
+                Some(old) if old.timestamp_secs <= event.timestamp_secs => {}
+                _ => {
+                    self.locations.insert(id.clone(), location);
+                    self.events.insert(id, event);
+                }
+            }
+            changed = true;
+        }
+        Ok(changed)
+    }
+
     fn scan(&mut self, roots: &[(&str, PathBuf)], warnings: &mut BTreeSet<&'static str>) -> bool {
         self.paths.clear();
         let mut found = BTreeSet::new();
@@ -533,6 +616,11 @@ impl History {
                         match path.file_name().and_then(|name| name.to_str()) {
                             Some("session.v4.jsonl.zstd") => "dsh_compressed",
                             Some("session.v4.jsonl") => "read_error",
+                            _ => continue,
+                        }
+                    } else if *source == "grokbuild" {
+                        match path.file_name().and_then(|name| name.to_str()) {
+                            Some("updates.jsonl") => "read_error",
                             _ => continue,
                         }
                     } else if path.extension().is_some_and(|e| e == "jsonl") {
@@ -655,6 +743,7 @@ impl History {
                 Some(("dsh", _)) => (3, "dsh", "DeepSeek Harness"),
                 Some(("media", _)) => (4, "media", "Media API"),
                 Some(("minimax", _)) => (5, "minimax", "MiniMax Code"),
+                Some(("grokbuild", _)) => (6, "grokbuild", "Grok Build"),
                 _ => continue,
             };
             if source != "media" && e.media.is_none() && (e.input.is_none() || e.output.is_none()) {
@@ -934,6 +1023,7 @@ async fn read_usage<T: Send + 'static>(
             .unwrap_or_else(|| home.join(fallback))
     };
     let codex = config("CODEX_HOME", ".codex");
+    let grok = config("GROK_HOME", ".grok");
     let roots = [
         ("codex", codex.join("sessions")),
         ("codex", codex.join("archived_sessions")),
@@ -942,6 +1032,7 @@ async fn read_usage<T: Send + 'static>(
             config("CLAUDE_CONFIG_DIR", ".claude").join("projects"),
         ),
         ("dsh", home.join(".dsh/sessions")),
+        ("grokbuild", grok.join("sessions")),
         ("media", home.join(".tokentier/media")),
         #[cfg(target_os = "macos")]
         (
@@ -1658,6 +1749,82 @@ mod tests {
             41
         );
         assert_eq!(Cache::default().refresh(&path, &roots).logs.len(), 2);
+    }
+
+    #[test]
+    fn grok_build_counts_completed_turns_without_transcripts() {
+        let dir = Fixture::new();
+        let session = dir.0.join("%2Fprivate%2Fwork%2Fapp").join("sess-1");
+        fs::create_dir_all(&session).unwrap();
+        let file = session.join("updates.jsonl");
+        let cache_path = dir.0.join("cache.json");
+        let roots = [("grokbuild", dir.0.clone())];
+        fs::write(
+            session.join("summary.json"),
+            r#"{"info":{"id":"sess-1","cwd":"/private/work/app"},"current_model_id":"grok-4.5-build"}"#,
+        )
+        .unwrap();
+        let turn = concat!(
+            r#"{"timestamp":1750000000,"method":"_x.ai/session/update","params":{"sessionId":"sess-1","update":{"sessionUpdate":"turn_completed","prompt_id":"private-prompt","usage":{"inputTokens":100,"outputTokens":20,"cachedReadTokens":40,"cacheCreationTokens":10,"reasoningTokens":8,"totalTokens":120,"modelUsage":{"grok-4.5-build":{"inputTokens":100,"outputTokens":20,"cachedReadTokens":40,"cacheCreationTokens":10,"reasoningTokens":8,"totalTokens":120}}}},"_meta":{"eventId":"evt-1"}}}"#,
+            "\n",
+        );
+        fs::write(
+            &file,
+            format!(
+                "{}{}{}",
+                r#"{"timestamp":1749999999,"params":{"update":{"sessionUpdate":"user_message","content":"private prompt"}}}"#,
+                "\n",
+                turn
+            ),
+        )
+        .unwrap();
+        let mut cache = Cache::default();
+        let snapshot = cache.refresh(&cache_path, &roots);
+        assert_eq!(snapshot.logs.len(), 1);
+        let log = &snapshot.logs[0];
+        assert_eq!(log.agent_type, "grokbuild");
+        assert_eq!(log.agent_name, "Grok Build");
+        assert_eq!(log.project_name.as_deref(), Some("app"));
+        assert_eq!(log.provider, "xai");
+        assert_eq!(log.model, "grok-4.5-build");
+        assert_eq!(
+            (
+                log.prompt_tokens,
+                log.completion_tokens,
+                log.cache_read_tokens,
+                log.cache_write_tokens,
+                log.total_tokens
+            ),
+            (Some(50), Some(20), Some(40), Some(10), 120)
+        );
+        let cached = fs::read_to_string(&cache_path).unwrap();
+        assert!(!cached.contains("private"));
+        assert!(!cached.contains("updates.jsonl"));
+
+        let fork = dir.0.join("%2Fprivate%2Fwork%2Ffork").join("sess-2");
+        fs::create_dir_all(&fork).unwrap();
+        fs::write(
+            fork.join("summary.json"),
+            r#"{"session_kind":"fork","info":{"id":"sess-2","cwd":"/private/work/fork"}}"#,
+        )
+        .unwrap();
+        fs::write(
+            fork.join("updates.jsonl"),
+            turn.replace("1750000000", "1750000900"),
+        )
+        .unwrap();
+        let sub = dir.0.join("%2Fprivate%2Fwork%2Fapp").join("sess-sub");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(
+            sub.join("summary.json"),
+            r#"{"session_kind":"subagent","info":{"id":"sess-sub","cwd":"/private/work/app"}}"#,
+        )
+        .unwrap();
+        fs::write(sub.join("updates.jsonl"), turn).unwrap();
+        let deduped = cache.refresh(&cache_path, &roots);
+        assert_eq!(deduped.logs.len(), 1);
+        assert_eq!(deduped.logs[0].timestamp_secs, 1750000000);
+        assert_eq!(deduped.logs[0].total_tokens, 120);
     }
 
     #[test]

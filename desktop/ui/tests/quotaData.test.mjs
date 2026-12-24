@@ -71,6 +71,18 @@ test('an API login does not re-activate cached Codex subscription limits', () =>
   assert.equal(rows.filter(r=>r.name==='MiniMax Code').length,2)
 })
 
+test('a missing Grok Build CLI keeps the quota row and its reason', () => {
+  const s = {channels:[],quota:{checked:now,windows:[],installed:[{id:'grokbuild',name:'Grok Build',issue:'client'}]}}
+  const {rows, unavailable} = read(s,{})
+  assert.equal(rows.length,1)
+  assert.equal(rows[0].name,'Grok Build')
+  assert.equal(rows[0].device,'grokbuild')
+  assert.equal(rows[0].status,'missing')
+  assert.equal(rows[0].issue,'client')
+  assert.equal(rows[0].current,undefined)
+  assert.deepEqual(unavailable,[])
+})
+
 test('a failed initial MiniMax lookup has a reason, never a made-up zero balance', () => {
   const s = {channels:[],quota:{checked:now,windows:[],installed:[{id:'minimax',name:'MiniMax Code',issue:'network'}]}}
   const {rows} = read(s,{})

@@ -52,6 +52,7 @@ impl External {
             "claude" => "Claude Code",
             "dsh" => "DeepSeek Harness",
             "minimax" => "MiniMax Code",
+            "grokbuild" => "Grok Build",
             "gemini" => "Gemini CLI",
             "opencode" => "OpenCode",
             other => other,

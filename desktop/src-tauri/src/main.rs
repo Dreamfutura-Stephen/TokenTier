@@ -246,6 +246,7 @@ fn island_agent_id(agent_type: &str) -> Option<&'static str> {
             "minimax",
             "mmx",
             "dsh",
+            "grokbuild",
             "cursor",
             "opencode",
             "openclaw",

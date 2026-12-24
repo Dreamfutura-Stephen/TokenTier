@@ -13,6 +13,7 @@ import { invoke, isTauri, openExternalUrl } from '../lib/tauri'
 import CreditUsageDetails from './CreditUsageDetails'
 import { pastedCredits, pastedCreditUsage } from '../lib/buddyCredits'
 import { quotaGuide, readOnlyAgents } from '../lib/detectedAgents'
+import { quotaIssueText } from './quotaSourceCopy'
 import { useBillingStore } from '../stores/billingStore'
 import { quotaSourceCopy } from './quotaSourceCopy'
 import './BillingOverview.css'
@@ -163,7 +164,7 @@ function QuotaEntry({ row, now }: { row: QuotaRow; now: number }) {
           </div>) : row.relay?.unlimited && !quota?.expired ? unlimitedLabel(row.relay.scope, locale.startsWith('zh'))
             : creditsOnly ? <CreditUsageDetails usage={row.creditUsage} />
             : credit ? <CreditBalance now={now} /> : remaining == null ? <span className="quota-muted">
-            {row.issue === 'loading' ? t('common.loading') : row.issue ? source[row.issue] : t('fees.noQuota')}
+            {row.issue === 'loading' ? t('common.loading') : row.issue ? quotaIssueText(locale, row.issue, row.device) : t('fees.noQuota')}
           </span> :
             <div className="quota-value">
               {percent != null && <progress aria-label={row.name + ' ' + t('fees.left')} value={percent} max={100} />}
@@ -208,7 +209,7 @@ export function BillingOverview({ allLogs, snapshot, channels, now, logs, failed
   const rows = useMemo(() => quotaRows(snapshot, channels, logs, config, now, deductions), [snapshot, channels, logs, config, now, deductions])
   const [subscription, api, other, account, period, , reset, status, noSub, noAPI] = copy[i18n.language] ?? copy.en
   const devices = rows.filter(r => r.device && r.mode === 'unknown')
-  const secondary = devices.filter(row => row.tokens == null && !readOnlyAgents.some(tool => tool.key === row.device))
+  const secondary = devices.filter(row => row.tokens == null && row.device !== 'grokbuild' && !readOnlyAgents.some(tool => tool.key === row.device))
   const local = quotaGuide(i18n.language)
   const source = quotaSourceCopy(i18n.language)
   const sections = [

@@ -15,6 +15,8 @@ Enable quota checks alone to monitor balances. To read conversations in **Logs**
 | Permission | What TokenTier reads |
 | --- | --- |
 | Local agents and sessions | Installed agents, supported usage logs, media records and available conversation text. Some tools record usage only. |
+
+Grok Build reads `$GROK_HOME/sessions`, or `~/.grok/sessions` when that variable is unset. TokenTier counts usage fields from completed turns only. It does not read conversation text or sign-in credentials. Remaining quota comes from `grok usage --json` on a signed-in Grok Build CLI. TokenTier keeps only the plan name, used percentage and reset time.
 | Subscription limits and API balances | Available plan details, remaining quota and reset times. Refreshing may contact your provider through a signed-in client or a provider service. |
 | Magpie | `~/.config/magpie/usage.jsonl`, or `magpie/usage.jsonl` under `XDG_CONFIG_HOME` if it contains an absolute path. |
 | CC Switch | Read-only access to the `proxy_request_logs` table in `~/.cc-switch/cc-switch.db`. |
@@ -77,7 +79,7 @@ Open **Dashboard → Quota**. A subscription can have both a short window and a 
 
 Each API balance and limit uses the provider's available units. A balance check gives a snapshot and cannot reconstruct individual charges. If a reading is missing, follow the prompts and confirm that you are signed in. Some apps must stay open for active checks.
 
-For Codex, MiniMax Code and mmx, TokenTier stores the latest successful reading for the current window on your device. After closing the agent, briefly going offline or restarting TokenTier, the main window, Mac panel and Windows tray show the last reading with its original timestamp. After reset, wait for a new reading. Revoking quota access clears subscription snapshots. Missing values appear as guidance or a dash. A zero balance appears as zero.
+For Codex, MiniMax Code, mmx and Grok Build, TokenTier stores the latest successful reading for the current window on your device. After closing the agent, briefly going offline or restarting TokenTier, the main window, Mac panel and Windows tray show the last reading with its original timestamp. After reset, wait for a new reading. Revoking quota access clears subscription snapshots. Missing values appear as guidance or a dash. A zero balance appears as zero.
 
 ## Desktop shortcuts
 

@@ -25,6 +25,8 @@ pub(super) struct Cache {
     codex: Option<Reading>,
     minimax: Option<Reading>,
     mmx: Option<Reading>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    grok: Option<Reading>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     books: BTreeMap<String, Book>,
 }
@@ -110,6 +112,7 @@ impl Cache {
         for (id, name, slot) in [
             ("minimax", "MiniMax Code", &mut self.minimax),
             ("mmx", "MiniMax Token Plan · mmx", &mut self.mmx),
+            ("grokbuild", "Grok Build", &mut self.grok),
         ] {
             if preview {
                 break;
@@ -201,6 +204,7 @@ impl Cache {
         if cache.codex.is_none()
             && cache.minimax.is_none()
             && cache.mmx.is_none()
+            && cache.grok.is_none()
             && cache.books.is_empty()
         {
             let _ = fs::remove_file(path);

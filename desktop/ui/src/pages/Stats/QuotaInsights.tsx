@@ -4,7 +4,7 @@ import { apiDeductions } from '../../lib/billing'
 import type { RequestLog } from '../../lib/usageMetrics'
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
-import { quotaSourceCopy } from '../../components/quotaSourceCopy'
+import { quotaIssueText } from '../../components/quotaSourceCopy'
 import type { BillingConfig } from '../../lib/billingTypes'
 import { accountLabel, type LocalChannels } from '../../lib/localChannels'
 import { canQueryBalance } from '../../lib/quota'
@@ -42,7 +42,7 @@ function forecastText(row: Row, now: number, time: (s: number) => string, locale
   if (!row.subscription || (!row.minutes && row.creditUsage)) return [zh ? '不适用' : 'Not applicable']
   if (row.status === 'expired') return [row.reset ? (zh ? '已到重置时间' : 'Reset time passed') : (zh ? '已到期' : 'Expired')]
   if (row.status === 'last' || row.status === 'missing') {
-    const issue = row.issue === 'network' && zh ? '网络异常，请稍后刷新' : row.issue && quotaSourceCopy(locale)[row.issue]
+    const issue = row.issue === 'network' && zh ? '网络异常，请稍后刷新' : row.issue && quotaIssueText(locale, row.issue, row.device)
     return [zh ? '等待新读数' : 'Awaiting update', issue]
   }
   if (f?.state === 'exhausted' || row.current === 0) return [zh ? '已耗尽' : 'Depleted']

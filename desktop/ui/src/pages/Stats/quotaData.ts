@@ -33,6 +33,7 @@ type Row = {
   relayScope?: RelayScope
   status: 'live' | 'last' | 'expired' | 'missing' | 'channel' | 'manual'
   issue?: QuotaIssue
+  device?: string
   forecast?: ReturnType<typeof quotaForecast>
 }
 
@@ -50,7 +51,8 @@ export function quotaData(snapshot: LocalChannels | undefined, history: History,
   if (snapshot?.codexMode === 'api') subscriptions.delete('codex')
   else if (snapshot?.codexMode === 'subscription' || snapshot?.quota.plan || subscriptionCredits(snapshot, now, 'codex')) subscriptions.set('codex', snapshot?.quota.plan)
   for (const agent of installed) {
-    if (agent.plan || (agent.id === 'minimax' && (agent.issue === 'network' || subscriptionCredits(snapshot, now, agent.id)))) subscriptions.set(agent.id, agent.plan)
+    if (agent.plan || (agent.id === 'minimax' && (agent.issue === 'network' || subscriptionCredits(snapshot, now, agent.id)))
+      || (agent.id === 'grokbuild' && agent.issue)) subscriptions.set(agent.id, agent.plan)
   }
   const accounts = new Map((snapshot?.quota.accounts ?? []).map(a => [subscriptionId(a), a]))
   const identified = new Set([...accounts.values()].map(a => a.id))
@@ -76,7 +78,7 @@ export function quotaData(snapshot: LocalChannels | undefined, history: History,
     const agent = account?.id ?? key
     const device = devices.get(agent)
     const name = device?.name ?? localUsageAgents[agent as keyof typeof localUsageAgents] ?? agent
-    const base = { name, plan: subscriptions.get(key), subscription: true, unit: '%',
+    const base = { name, device: agent, plan: subscriptions.get(key), subscription: true, unit: '%',
       issue: account && !account.current ? undefined : device?.issue }
     const creditUsage = subscriptionCredits(snapshot, now, agent, account)
     const keys = windows.get(key)

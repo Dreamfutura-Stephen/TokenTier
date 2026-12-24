@@ -34,6 +34,7 @@ const otherAgents = [
   { key: 'qoder', name: 'Qoder', kind: 'IDE', vendor: 'Qoder' },
   { key: 'lingma', name: 'Lingma', kind: 'IDE', vendor: 'Alibaba', alias: '通义灵码' },
   { key: 'dsh', name: 'DeepSeek Harness', kind: 'Desktop / CLI', vendor: 'DeepSeek' },
+  { key: 'grokbuild', name: 'Grok Build', kind: 'Desktop / CLI', vendor: 'xAI' },
   { key: 'mmx', name: 'MiniMax CLI', kind: 'CLI', vendor: 'MiniMax' },
   { key: 'chatgpt', name: 'ChatGPT', kind: 'Desktop', vendor: 'OpenAI' },
   { key: 'cherry_studio', name: 'Cherry Studio', kind: 'Desktop', vendor: 'Cherry Studio' },

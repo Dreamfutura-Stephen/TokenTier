@@ -4,6 +4,8 @@ const labels = {
     "openApp": "Open app",
     "client": "Requires mcode and Node.js",
     "login": "Sign in to MiniMax Code and refresh",
+    "grokClient": "Requires the signed-in Grok Build CLI",
+    "grokLogin": "Sign in to Grok Build and refresh",
     "incompatible": "Incompatible mcode version",
     "network": "Quota service unavailable. Try again shortly.",
     "failed": "Could not read limits. Refresh to retry.",
@@ -22,6 +24,8 @@ const labels = {
     "openApp": "Abrir aplicación",
     "client": "Se necesitan mcode y Node.js",
     "login": "Inicia sesión en MiniMax Code y actualiza",
+    "grokClient": "Se necesita la CLI de Grok Build con sesión iniciada",
+    "grokLogin": "Inicia sesión en Grok Build y actualiza",
     "incompatible": "Versión de mcode incompatible",
     "network": "Servicio de cuota no disponible. Reintenta más tarde.",
     "failed": "No se pudo leer. Actualiza para reintentar.",
@@ -40,6 +44,8 @@ const labels = {
     "openApp": "Ouvrir l’application",
     "client": "mcode et Node.js requis",
     "login": "Connectez-vous à MiniMax Code puis actualisez",
+    "grokClient": "CLI Grok Build connectée requise",
+    "grokLogin": "Connectez-vous à Grok Build puis actualisez",
     "incompatible": "Version de mcode incompatible",
     "network": "Service de quotas indisponible. Réessayez plus tard.",
     "failed": "Lecture impossible. Actualisez.",
@@ -58,6 +64,8 @@ const labels = {
     "openApp": "アプリを開く",
     "client": "mcode と Node.js が必要です",
     "login": "MiniMax Code にログインして更新",
+    "grokClient": "ログイン済みの Grok Build CLI が必要です",
+    "grokLogin": "Grok Build にログインして更新",
     "incompatible": "mcode のバージョンが非対応です",
     "network": "利用枠サービスに接続できません。後でもう一度お試しください。",
     "failed": "取得に失敗しました。再度更新してください。",
@@ -76,6 +84,8 @@ const labels = {
     "openApp": "앱 열기",
     "client": "mcode 및 Node.js 필요",
     "login": "MiniMax Code에 로그인한 후 새로고침",
+    "grokClient": "로그인된 Grok Build CLI가 필요합니다",
+    "grokLogin": "Grok Build에 로그인한 후 새로고침",
     "incompatible": "호환되지 않는 mcode 버전",
     "network": "한도 서비스에 연결할 수 없습니다. 잠시 후 다시 시도하세요.",
     "failed": "한도 조회 실패. 새로고침하세요.",
@@ -94,6 +104,8 @@ const labels = {
     "openApp": "開啟應用程式",
     "client": "需要 mcode 和 Node.js",
     "login": "請登入 MiniMax Code 後重新整理",
+    "grokClient": "需要已安裝並登入的 Grok Build CLI",
+    "grokLogin": "請登入 Grok Build 後重新整理",
     "incompatible": "目前的 mcode 版本不相容",
     "network": "暫時無法連線至額度服務，請稍後重試",
     "failed": "讀取失敗，請重新整理",
@@ -112,6 +124,8 @@ const labels = {
     "openApp": "打开应用",
     "client": "需要 mcode 和 Node.js",
     "login": "请登录 MiniMax Code 后刷新",
+    "grokClient": "需要已安装并登录的 Grok Build CLI",
+    "grokLogin": "请登录 Grok Build 后刷新",
     "incompatible": "当前 mcode 版本不兼容",
     "network": "暂时无法连接额度服务，请稍后重试",
     "failed": "读取失败，请刷新重试",
@@ -130,4 +144,11 @@ const labels = {
 
 export function quotaSourceCopy(locale: string) {
   return labels[locale as keyof typeof labels] ?? labels.en
+}
+
+export function quotaIssueText(locale: string, issue: string, device?: string) {
+  const copy = quotaSourceCopy(locale)
+  if (device === 'grokbuild' && issue === 'client') return copy.grokClient ?? copy.client
+  if (device === 'grokbuild' && issue === 'login') return copy.grokLogin ?? copy.login
+  return copy[issue as keyof typeof copy]
 }

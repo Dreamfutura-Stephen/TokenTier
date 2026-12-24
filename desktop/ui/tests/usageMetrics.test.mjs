@@ -40,6 +40,7 @@ test('source filters preserve merged calls and only local observations have tran
   const local = [codex, claude, dsh]
   const proxy = { ...dsh, sources: ['cc_switch'] }
   assert.equal(localUsageAgents.dsh, 'DeepSeek Harness')
+  assert.equal(localUsageAgents.grokbuild, 'Grok Build')
   assert.deepEqual(selectUsage('local', local), local)
   assert.deepEqual(selectUsage('codex', local), [codex])
   assert.deepEqual(selectUsage('claude', local), [claude])
@@ -49,6 +50,7 @@ test('source filters preserve merged calls and only local observations have tran
   assert.equal(hasTranscript(proxy), false)
   assert.equal(hasTranscript(codex), true)
   assert.equal(hasTranscript(claude), true)
+  assert.equal(hasTranscript({ agentType: 'grokbuild', totalTokens: 12 }), false)
 })
 
 test('cache reads and writes are already part of input and total', () => {

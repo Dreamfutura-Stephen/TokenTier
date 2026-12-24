@@ -11,11 +11,11 @@ const oldGateways = [
 ]
 
 test('directory uses distinct identifiers for detected desktop apps, CLIs and extensions', () => {
-  assert.equal(directory.length, 47)
+  assert.equal(directory.length, 48)
   assert.equal(directory.length, new Set(keys(directory)).size)
   assert.equal(directory.some(agent => agent.key === 'custom'), false)
   assert.deepEqual(keys(directory.filter(agent => 'descKey' in agent)), oldGateways)
-  for (const id of ['minimax', 'workbuddy', 'codebuddy', 'mmx', 'dsh', 'qwen_code', 'copilot', 'copilot_cli', 'trae_cn', 'kiro']) {
+  for (const id of ['minimax', 'workbuddy', 'codebuddy', 'mmx', 'dsh', 'grokbuild', 'qwen_code', 'copilot', 'copilot_cli', 'trae_cn', 'kiro']) {
     assert.ok(keys(directory).includes(id), id)
   }
 })

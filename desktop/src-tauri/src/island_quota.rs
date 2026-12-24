@@ -3,6 +3,7 @@ mod accounts;
 mod cache;
 mod credits;
 use credits::CreditUsage;
+mod grok;
 mod local;
 mod mcode;
 mod minimax;
@@ -386,7 +387,7 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
         return Quota::default();
     }
     let timeout = Duration::from_secs(15);
-    let (codex, plan, code) = tokio::join!(
+    let (codex, plan, code, grok) = tokio::join!(
         async {
             let result = tokio::time::timeout(timeout, read_limits())
                 .await
@@ -422,6 +423,16 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
                 None => Err(mcode::Issue::Client),
             }
         }),
+        tokio::time::timeout(timeout, async {
+            match detected.grok.as_deref() {
+                Some(path) => grok::read(path).await,
+                None => grok::Reading {
+                    plan: None,
+                    windows: vec![],
+                    issue: Some(mcode::Issue::Client),
+                },
+            }
+        }),
     );
     let mut quota = codex.unwrap_or_default();
     if let Some(minimax) = detected.agents.iter_mut().find(|a| a.id == "minimax") {
@@ -446,6 +457,17 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
             quota.identities.insert("mmx", identity.into());
         }
         mmx.windows = windows;
+    }
+    if let Some(grokbuild) = detected.agents.iter_mut().find(|a| a.id == "grokbuild") {
+        match grok {
+            Ok(reading) => {
+                grokbuild.plan = reading.plan;
+                grokbuild.windows = reading.windows;
+                grokbuild.issue = reading.issue;
+                grokbuild.checked = Some(now());
+            }
+            Err(_) => grokbuild.issue = Some(mcode::Issue::Network),
+        }
     }
     if !sources::quota_allowed() {
         return Quota::default();

@@ -170,6 +170,19 @@ test('show observed MiniMax Code device usage beside its two windows once, witho
   }
 })
 
+test('Grok Build remaining quota uses the CLI window and keeps a missing CLI visible', () => {
+  const grok = { channels: [], quota: { checked: now, windows: [], installed: [
+    { id: 'grokbuild', name: 'Grok Build', plan: 'Premium', checked: now,
+      windows: [{ minutes: 10080, remaining: 58, reset: now + 400 }] },
+  ] } }
+  const [row] = quotaRows(grok, [], [], empty, now)
+  assert.equal(row.name, 'Grok Build')
+  assert.equal(row.windows[0].remaining, 58)
+  const missing = quotaRows({ channels: [], quota: { checked: now, windows: [],
+    installed: [{ id: 'grokbuild', name: 'Grok Build', issue: 'client' }] } }, [], [], empty, now)
+  assert.equal(missing[0].issue, 'client')
+})
+
 test('MiniMax failure, loading, reset and a true zero have distinct states', () => {
   const snapshotFor = (issue, checked = now) => ({ channels: [], quota: { checked, windows: [],
     installed: [{id: 'minimax', name: 'MiniMax Code', issue}] } })

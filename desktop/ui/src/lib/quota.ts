@@ -253,7 +253,8 @@ export function quotaRows(snapshot: LocalChannels | undefined, channels: Channel
     const limits = currentWindows(snapshot, now, tool.windows ?? [], tool.checked, tool.cached)
     const reading = subscriptionCredits(snapshot, now, tool.id)
     if (tool.creditUsage && !reading && !limits.length && !tool.plan && !tool.issue) continue
-    const issue = tool.id !== 'minimax' || limits.length || reading ? undefined
+    const tracked = tool.id === 'minimax' || tool.id === 'grokbuild'
+    const issue = !tracked || limits.length || reading ? undefined
       : !snapshot?.quota.checked ? 'loading' : tool.windows?.length ? 'expired' : tool.issue ?? 'failed'
     if (!limits.length && !reading && existing.length) {
       const unknown = existing.find(r => r.mode === 'unknown')
