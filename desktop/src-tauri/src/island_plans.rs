@@ -20,6 +20,28 @@ pub struct ManualQuota {
     limit: Option<f64>,
 }
 
+// A remaining/limit pair is only valid in one unit. Unlimited keys can still
+// show account usage when remaining and used were converted the same way.
+fn relay_limit(relay: &serde_json::Value, remaining: Option<f64>, unit: &str) -> Option<f64> {
+    if let Some(limit) = relay["limit"].as_f64().filter(|n| *n > 0. && n.is_finite()) {
+        return Some(limit);
+    }
+    if relay["unlimited"] != true {
+        return None;
+    }
+    let remaining = remaining.filter(|n| n.is_finite() && *n >= 0.)?;
+    let used = relay["accountUsed"]
+        .as_f64()
+        .or_else(|| {
+            (unit == "credits")
+                .then(|| relay["accountUsedCredits"].as_f64())
+                .flatten()
+        })
+        .filter(|n| n.is_finite() && *n >= 0.)?;
+    let total = remaining + used;
+    (total > 0. && total.is_finite()).then_some(total)
+}
+
 impl ManualQuota {
     fn valid(&self) -> bool {
         let precision = match self.unit.as_str() {
@@ -136,7 +158,7 @@ impl ApiQuotas {
                         checked: Some(relay["checked"].as_u64()?),
                         remaining,
                         used_credits,
-                        limit: relay["limit"].as_f64().filter(|n| *n > 0.),
+                        limit: relay_limit(relay, remaining, unit),
                         unit: unit.to_owned(),
                     },
                     expires: relay["expiresAt"].as_u64(),
@@ -458,6 +480,24 @@ mod tests {
         assert!(
             read(json!({"unit":"USD","unlimited":true,"checked":10,"accountUsedCredits":999}))
                 .is_null()
+        );
+        let account = read(json!({
+            "unit":"USD","unlimited":true,"checked":10,"accountRemaining":3.0,"accountUsed":1.0,"usedCredits":13
+        }));
+        assert_eq!(
+            account,
+            json!({"name":"Relay","unit":"USD","remaining":3.0,"limit":4.0,"checked":10,"usedCredits":13.0})
+        );
+        let credits = read(json!({
+            "unit":"credits","unlimited":true,"checked":10,"accountRemaining":10.0,"accountUsedCredits":5
+        }));
+        assert_eq!(credits["limit"], 15.0);
+        assert!(
+            read(json!({
+                "unit":"USD","unlimited":true,"checked":10,"accountRemaining":3.0,"accountUsedCredits":500000
+            }))
+            .get("limit")
+            .is_none()
         );
         for bad in [json!(null), json!(-1), json!("12")] {
             let row = read(

@@ -126,7 +126,8 @@ export function quotaData(snapshot: LocalChannels | undefined, history: History,
       const points = merged[id] ?? []
       others.push({ id, name, unit, checked, points, subscription: false, expires: expiresAt ?? undefined,
         creditUsage: item.creditUsage, plan: relayName(platform), relayScope: item.relay.scope, unlimited: !quota?.expired && unlimited,
-        current: quota?.remaining, percent: quota?.percent, status: quota?.expired ? 'expired' : 'manual' })
+        current: quota?.expired ? undefined : quota?.remaining, percent: quota?.expired ? undefined : quota?.percent,
+        status: quota?.expired ? 'expired' : 'manual' })
       continue
     }
     const subscription = item.mode === 'subscription'

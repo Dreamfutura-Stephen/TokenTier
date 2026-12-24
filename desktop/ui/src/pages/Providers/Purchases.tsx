@@ -11,6 +11,7 @@ import './purchases.css'
 
 type Edit = 'add' | 'import' | 'fetch' | Purchase
 type OfficialOrder = Omit<Purchase, 'id'> & { product: string }
+const currencies = ['CNY', 'USD', 'EUR', 'HKD', 'GBP', 'JPY', 'TWD', 'KRW', 'CAD', 'AUD', 'SGD', 'CHF', 'NZD', 'INR', 'THB', 'MYR']
 
 function localDate(date: Date) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
@@ -28,6 +29,11 @@ export function PurchaseDialog({ edit, close, provider }: { edit: Edit; close: (
   const current = typeof edit === 'object' ? edit : undefined
   const accounts = useBillingStore(s => s.config.accounts)
   const [accountId, setAccountId] = useState(current?.usage?.accountId ?? '')
+  const today = localDate(new Date())
+  const [currency, setCurrency] = useState(current?.currency ?? 'USD')
+  const [start, setStart] = useState(current?.usage ? localDate(new Date(current.usage.from * 1000)) : today)
+  const [endMode, setEndMode] = useState<'open' | 'fixed'>(current?.usage?.until != null ? 'fixed' : 'open')
+  const [end, setEnd] = useState(current?.usage?.until != null ? localDate(new Date(current.usage.until * 1000 - 1)) : today)
   const official = edit === 'fetch'
   const allowed = useSources(s => !!s.data?.quota.enabled)
   const importing = edit === 'import' || official
@@ -36,7 +42,6 @@ export function PurchaseDialog({ edit, close, provider }: { edit: Edit; close: (
   const [querying, setQuerying] = useState(false)
   const [message, setMessage] = useState('')
   const pending = batch.filter(row => (!official || allowed) && selected.has(row.id))
-  const today = localDate(new Date())
   const [cycle, setCycle] = useState(today.slice(0, 7))
   const [product, setProduct] = useState('sfm')
   const title = official ? (zh ? '获取订单 · 阿里云百炼' : 'Fetch orders · Alibaba Cloud Model Studio')
@@ -119,13 +124,13 @@ export function PurchaseDialog({ edit, close, provider }: { edit: Edit; close: (
         }
         const rows = importing ? pending : [purchaseRecord({
           date: field('date'), provider: field('provider'), orderId: field('orderId'),
-          amount: field('amount'), currency: field('currency'),
-          usage: purchaseUsage(accountId, field('start'), field('end')),
+          amount: field('amount'), currency,
+          usage: purchaseUsage(accountId, start, endMode === 'fixed' ? end : ''),
         }, current?.id)]
         purchases = mergePurchases(prior, rows)
         if (purchases.length === prior.length) return setError(zh ? '已存在相同记录，请核对订单号。' : 'Duplicate purchase. Check the order ID.')
       } catch (e) {
-        if (e instanceof Error && e.message === 'interval') return setError(zh ? '请填写生效日期，结束日期不能早于生效日期。' : 'Enter a start date and check that the end date is not earlier.')
+        if (e instanceof Error && e.message === 'interval') return setError(zh ? '请填写生效日期。固定结束日期不能早于生效日期。' : 'Enter a start date. A fixed end date cannot be earlier than the start date.')
         if (e instanceof Error && e.message === 'overlap') return setError(zh ? '该账号在此期间已关联其他订单，请调整日期范围。' : 'This account is linked to another order during these dates. Adjust the date range.')
         if (e instanceof Error && e.message === 'conflict') return setError(zh ? '该供应商已有相同订单号。' : 'This order ID already exists for the provider.')
         return setError(zh ? '请核对日期、供应商和币种。金额须大于 0，最多 12 位整数和 6 位小数。' : 'Check date, provider and currency. Enter a positive amount with up to 12 integer and 6 decimal digits.')
@@ -183,8 +188,9 @@ export function PurchaseDialog({ edit, close, provider }: { edit: Edit; close: (
           </div>
           <div className="be-fields">
             <label>{zh ? '实付金额' : 'Amount paid'}<input name="amount" inputMode="decimal" required defaultValue={current?.amount} placeholder="0.00" /></label>
-            <label>{zh ? '币种' : 'Currency'}<input name="currency" required maxLength={3} list="purchase-currencies" defaultValue={current?.currency ?? 'USD'} /></label>
-            <datalist id="purchase-currencies"><option>USD</option><option>CNY</option><option>EUR</option></datalist>
+            <label>{zh ? '币种' : 'Currency'}<select name="currency" required value={currency} onChange={e => setCurrency(e.target.value)}>
+              {(currencies.includes(currency) ? currencies : [...currencies, currency]).map(code => <option key={code}>{code}</option>)}
+            </select></label>
           </div>
           <label>{zh ? '订单号（选填）' : 'Order ID (optional)'}<input name="orderId" maxLength={120} defaultValue={current?.orderId} /></label>
           {(accounts.length > 0 || current?.usage) && <section>
@@ -199,11 +205,16 @@ export function PurchaseDialog({ edit, close, provider }: { edit: Edit; close: (
             {accountId && <>
               <div className="be-fields">
                 <label>{zh ? '生效日期' : 'Start date'}<input type="date" name="start" required
-                  defaultValue={current?.usage && localDate(new Date(current.usage.from * 1000))} /></label>
-                <label>{zh ? '结束日期（含当天，选填）' : 'Last day (optional)'}<input type="date" name="end"
-                  defaultValue={current?.usage?.until != null ? localDate(new Date(current.usage.until * 1000 - 1)) : ''} /></label>
+                  value={start} onChange={e => setStart(e.target.value)} /></label>
+                <label>{zh ? '结束' : 'End'}<select value={endMode} onChange={e => setEndMode(e.target.value as 'open' | 'fixed')}>
+                  <option value="open">{zh ? '长期有效' : 'No end date'}</option>
+                  <option value="fixed">{zh ? '固定日期' : 'Fixed date'}</option>
+                </select></label>
               </div>
-              <p>{zh ? '所选期间内该账号的调用计入此订单，留空结束日期将持续统计。' : 'Calls on this account in this period count toward this order. Leave the last day blank to continue tracking.'}</p>
+              {endMode === 'fixed' && <label>{zh ? '结束日期（含当天）' : 'Last day (inclusive)'}
+                <input type="date" name="end" required min={start} value={end} onChange={e => setEnd(e.target.value)} />
+              </label>}
+              <p>{zh ? '所选期间内该账号的调用计入此订单。结束可选固定日期，或长期有效。' : 'Calls on this account in this period count toward this order. Choose a fixed last day, or keep the order open-ended.'}</p>
             </>}
           </section>}
         </>}

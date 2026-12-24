@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { officialRelay, relayAddresses, relayLabel, relayPlatforms, unlimitedLabel } from '../src/lib/relayPlatforms.ts'
 import { apiDeductions } from '../src/lib/billing.ts'
-import { quotaRows } from '../src/lib/quota.ts'
+import { quotaRows, relayMeter } from '../src/lib/quota.ts'
 import { appendReadings, balanceHistoryPrefix, decodeHistory, relayHistoryId, subscriptionReadings } from '../src/lib/quotaHistory.ts'
 import { quotaData } from '../src/pages/Stats/quotaData.ts'
 import { agentSubscription } from '../src/pages/Agents/agentSubscription.ts'
@@ -50,6 +50,18 @@ test('balance series separate keys and keep credits, unlimited keys and expiry d
   assert.equal(read({expiresAt:now}).current,undefined)
   assert.equal(read({unlimited:true}).unlimited,true)
   assert.equal(read({unlimited:true}).current,undefined)
+})
+
+test('unlimited keys show a usage bar only when account remaining and used share a unit', () => {
+  const unlimited = { ...relay, unit: 'USD', unlimited: true, remaining: null, limit: null, accountRemaining: 19.973468, accountUsed: 30.026532, accountUsedCredits: 15013266 }
+  const [row] = quotaRows(undefined, [], [], { ...config, accounts: [{ ...account, relay: unlimited }] }, now)
+  assert.equal(row.quota.remaining, 19.973468)
+  assert.equal(row.quota.limit, 50)
+  assert.equal(row.quota.percent, 19.973468 / 50 * 100)
+  assert.equal(quotaData(undefined, {}, now, [], { ...config, accounts: [{ ...account, relay: unlimited }] }, new Map()).rows[0].percent, row.quota.percent)
+  assert.equal(relayMeter({ ...unlimited, accountUsed: undefined }, now).percent, undefined)
+  assert.equal(relayMeter({ ...unlimited, unit: 'credits', accountUsed: undefined, accountRemaining: 10, accountUsedCredits: 5 }, now).limit, 15)
+  assert.equal(relayMeter({ ...relay, remaining: 8, limit: 20 }, now).percent, 40)
 })
 
 test('a cold start and offline refresh preserve source timestamps without generating new samples', () => {

@@ -161,7 +161,7 @@ function QuotaEntry({ row, now }: { row: QuotaRow; now: number }) {
           {check?.values ? check.values.map(value => <div className="quota-balance" key={value.currency}>
             <strong>{value.currency} {value.total}</strong>
             <small>{grant} {value.granted} · {topUp} {value.topUp}</small>
-          </div>) : row.relay?.unlimited && !quota?.expired ? unlimitedLabel(row.relay.scope, locale.startsWith('zh'))
+          </div>) : row.relay?.unlimited && !quota?.expired && remaining == null ? unlimitedLabel(row.relay.scope, locale.startsWith('zh'))
             : creditsOnly ? <CreditUsageDetails usage={row.creditUsage} />
             : credit ? <CreditBalance now={now} /> : remaining == null ? <span className="quota-muted">
             {row.issue === 'loading' ? t('common.loading') : row.issue ? quotaIssueText(locale, row.issue, row.device) : t('fees.noQuota')}
@@ -171,6 +171,7 @@ function QuotaEntry({ row, now }: { row: QuotaRow; now: number }) {
               <strong>{remaining.toLocaleString(locale, { maximumFractionDigits: 8 })}{ratio ? '%' : ''}
                 {!ratio && quota?.limit != null && quota.limit > 0 && <span className="quota-muted"> / {quota.limit.toLocaleString(locale)}</span>}
               </strong>
+              {row.relay?.unlimited && !quota?.expired && <small>{unlimitedLabel(row.relay.scope, locale.startsWith('zh'))}</small>}
             </div>}
           {!row.windows && <CreditUsageDetails usage={row.creditUsage} />}
         </td>

@@ -201,10 +201,15 @@ export default function Providers() {
                 {account && !deduction?.counted && !row.channel && !config.assignments.some(a => a.accountId === account.id) &&
                   <small>{zh ? '未关联本机用量' : 'No usage linked'}</small>}</th>
               <td>{row.relay && !allowed ? (zh ? '未授权' : 'Access disabled') : quota?.expired ? (zh ? '已到期' : 'Expired')
-                : row.relay?.unlimited ? unlimitedLabel(row.relay.scope, zh) : quota?.remaining == null ? '—' : <>{number(quota.remaining)}
-                {quota.limit != null && ' / ' + number(quota.limit)} {unit(code)}</>}
+                : row.relay?.unlimited && quota?.remaining == null ? unlimitedLabel(row.relay.scope, zh)
+                : quota?.remaining == null ? '—' : <div className="pv-level">
+                  {quota.percent != null && <progress value={quota.percent} max={100} aria-label={name + ' ' + (zh ? '剩余额度' : 'Remaining')} />}
+                  {number(quota.remaining)}{quota.limit != null && ' / ' + number(quota.limit)} {unit(code)}
+                </div>}
+                {allowed && row.relay?.unlimited && !quota?.expired && quota?.remaining != null &&
+                  <small>{unlimitedLabel(row.relay.scope, zh)}</small>}
                 {(!row.relay || allowed) && <CreditUsageDetails usage={row.creditUsage} />}
-                {allowed && !quota?.expired && row.relay?.accountRemaining != null &&
+                {allowed && !quota?.expired && row.relay?.accountRemaining != null && quota?.remaining !== row.relay.accountRemaining &&
                   <small>{zh ? '账户余额' : 'Account balance'} {number(row.relay.accountRemaining)} {unit(code)}</small>}
                 {deduction && (!row.creditUsage || deduction.skipped || usage.scanning || !usage.usageAllowed) && <small title={account?.apiQuotaFrom ? stamp(account.apiQuotaFrom - 1, i18n.language) : undefined}>
                   {!usage.usageAllowed ? (zh ? '未授权用量' : 'Usage disabled') : usage.scanning ? t('common.loading')

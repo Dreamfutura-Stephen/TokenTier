@@ -46,6 +46,31 @@ export function creditProgress({ week, balance, used, limit }: CreditReading) {
   return { total, ratio: remaining == null ? undefined : total / (total + remaining) }
 }
 
+function finiteAmount(value: number | undefined) {
+  return value != null && Number.isFinite(value) && value >= 0 ? value : undefined
+}
+
+function meter(remaining: number | undefined, limit: number | undefined) {
+  const percent = remaining != null && limit != null && limit > 0
+    ? Math.max(0, Math.min(100, 100 * remaining / limit)) : undefined
+  return { remaining, limit, percent }
+}
+
+// Unlimited keys have no cap. Account remaining and used can still form a bar
+// when both readings share the displayed unit.
+export function relayMeter(relay: NonNullable<QuotaRow['relay']>, now: number) {
+  const expired = relay.expiresAt != null && relay.expiresAt <= now
+  if (expired) return { remaining: undefined, limit: undefined, percent: undefined, expired: true }
+  if (!relay.unlimited) {
+    return { ...meter(relay.remaining ?? undefined, relay.limit ?? undefined), expired: false }
+  }
+  const remaining = finiteAmount(relay.accountRemaining)
+  const used = finiteAmount(relay.accountUsed)
+    ?? (relay.unit === 'credits' && Number.isSafeInteger(relay.accountUsedCredits) ? relay.accountUsedCredits : undefined)
+  const limit = remaining != null && used != null && remaining + used > 0 ? remaining + used : undefined
+  return { ...meter(remaining, limit), expired: false }
+}
+
 function relayCredits(relay: NonNullable<QuotaRow['relay']>): CreditUsage | undefined {
   const platform = relay.platform
   const key = platform === 'new-api'
@@ -119,15 +144,12 @@ export function quotaRows(snapshot: LocalChannels | undefined, channels: Channel
     // A site balance already includes the debits seen in local proxy logs.
     if (account.mode === 'api' && account.relay) {
       const relay = account.relay
-      const expired = relay.expiresAt != null && relay.expiresAt <= now
-      const remaining = expired || relay.unlimited ? undefined : relay.remaining ?? undefined
-      const limit = relay.limit ?? undefined
+      const { remaining, limit, percent, expired } = relayMeter(relay, now)
       row.relay = relay
       row.creditUsage = expired ? undefined : relayCredits(relay)
       row.query = false
       row.manualUnit = relay.unit
-      row.quota = { unit: relay.unit === 'credits' ? 'credits' : 'balance', remaining, limit, expired,
-        percent: remaining != null && limit && limit > 0 ? Math.max(0, Math.min(100, 100 * remaining / limit)) : undefined }
+      row.quota = { unit: relay.unit === 'credits' ? 'credits' : 'balance', remaining, limit, expired, percent }
       return
     }
     const manual = account.apiQuota

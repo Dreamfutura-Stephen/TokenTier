@@ -16,7 +16,7 @@ Enable quota checks alone to monitor balances. To read conversations in **Logs**
 | --- | --- |
 | Local agents and sessions | Installed agents, supported usage logs, media records and available conversation text. Some tools record usage only. |
 
-Grok Build reads `$GROK_HOME/sessions`, or `~/.grok/sessions` when that variable is unset. TokenTier counts usage fields from completed turns only. It does not read conversation text or sign-in credentials. Remaining quota comes from `grok usage --json` on a signed-in Grok Build CLI. TokenTier keeps only the plan name, used percentage and reset time.
+Grok Build reads `$GROK_HOME/sessions`, or `~/.grok/sessions` when that variable is unset. TokenTier counts usage fields from completed turns only. It does not read conversation text or sign-in credentials. Remaining quota comes from `grok usage --json` on a signed-in Grok Build CLI. If the CLI cannot be queried, TokenTier reads the latest billing snapshot in `$GROK_HOME/logs/unified.jsonl`. TokenTier keeps only the plan name, used percentage and reset time.
 | Subscription limits and API balances | Available plan details, remaining quota and reset times. Refreshing may contact your provider through a signed-in client or a provider service. |
 | Magpie | `~/.config/magpie/usage.jsonl`, or `magpie/usage.jsonl` under `XDG_CONFIG_HOME` if it contains an absolute path. |
 | CC Switch | Read-only access to the `proxy_request_logs` table in `~/.cc-switch/cc-switch.db`. |
@@ -60,8 +60,8 @@ The key's quota and the account balance are separate. An unlimited key can still
 ### Official API purchases
 
 - **Alibaba Cloud Model Studio.** Enable quota access and select **Fetch orders** to query paid prepaid orders using the default account in your local Alibaba Cloud CLI. The account needs the `bss:DescribeBillList` permission for [QueryBill](https://help.aliyun.com/zh/user-center/developer-reference/api-bssopenapi-2017-12-14-querybill/). Choose the billing period and product code, verify cash and stored-value card payments, then select orders to import.
-- **Other providers.** Enter purchases manually or import a UTF-8 CSV. Use the column order `日期,供应商,金额,币种,订单号` (date, provider, amount, currency, order ID). Enter dates as YYYY-MM-DD and currencies such as CNY or USD. Each provider's order ID counts once. Without an ID, matching date, provider, currency and amount are treated as one purchase. Purchases do not directly count as request costs.
-- **Usage by order.** Add or edit an order, link a billing account and select an effective date. The end date is inclusive. Leave it blank for an ongoing order. Orders for the same account cannot overlap. Only requests linked to that account during the selected period count toward the order. Payment dates and amounts alone cannot identify requests.
+- **Other providers.** Enter purchases manually or import a UTF-8 CSV. Use the column order `日期,供应商,金额,币种,订单号` (date, provider, amount, currency, order ID). Enter dates as YYYY-MM-DD and currencies as three-letter codes such as CNY, USD, EUR or JPY. Each provider's order ID counts once. Without an ID, matching date, provider, currency and amount are treated as one purchase. Purchases do not directly count as request costs.
+- **Usage by order.** Add or edit an order, link a billing account and select an effective date. The start date defaults to today. The end can be a fixed inclusive date, or left open-ended. Orders for the same account cannot overlap. Only requests linked to that account during the selected period count toward the order. Payment dates and amounts alone cannot identify requests.
 
 ## Usage dashboard
 
@@ -77,9 +77,9 @@ Open **Dashboard → Quota**. A subscription can have both a short window and a 
 
 ![Subscription windows for Codex and MiniMax Code alongside Anthropic and DeepSeek API balances](images/quotas.png)
 
-Each API balance and limit uses the provider's available units. A balance check gives a snapshot and cannot reconstruct individual charges. If a reading is missing, follow the prompts and confirm that you are signed in. Some apps must stay open for active checks.
+Each API balance and limit uses the provider's available units. After a remaining amount and a total are entered or queried, Plans & limits, the dashboard and the island show a usage bar. An unlimited key can still show that bar when the account remaining amount and account usage share the same unit. A balance check gives a snapshot and cannot reconstruct individual charges. If a reading is missing, follow the prompts and confirm that you are signed in. Some apps must stay open for active checks.
 
-For Codex, MiniMax Code, mmx and Grok Build, TokenTier stores the latest successful reading for the current window on your device. After closing the agent, briefly going offline or restarting TokenTier, the main window, Mac panel and Windows tray show the last reading with its original timestamp. After reset, wait for a new reading. Revoking quota access clears subscription snapshots. Missing values appear as guidance or a dash. A zero balance appears as zero.
+For Codex, MiniMax Code, mmx and Grok Build, TokenTier stores the latest successful reading for the current window on your device. Grok Build remaining quota comes from a signed-in CLI first, then from the latest local billing snapshot if the CLI cannot be queried. After closing the agent, briefly going offline or restarting TokenTier, the main window, Mac panel and Windows tray show the last reading with its original timestamp. After reset, wait for a new reading. Revoking quota access clears subscription snapshots. Missing values appear as guidance or a dash. A zero balance appears as zero.
 
 ## Desktop shortcuts
 

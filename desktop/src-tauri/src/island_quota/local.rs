@@ -54,7 +54,8 @@ pub(super) struct Discovery {
 // used for account lookups. Do not enumerate app bundles or configuration files.
 pub(super) fn discover(include_apps: bool) -> Discovery {
     if !include_apps {
-        return scan(&[], &command_paths(), None, false);
+        let home = crate::home_dir_path().ok();
+        return scan(&[], &command_paths(), home.as_deref(), false);
     }
     let home = crate::home_dir_path().ok();
     let mut apps = vec![PathBuf::from("/Applications")];
@@ -71,6 +72,9 @@ pub(crate) fn command_paths() -> Vec<PathBuf> {
         bins.push(home.join(".local/bin"));
         bins.push(home.join(".grok/bin"));
         bins.push(home.join(".minimax-code/bin"));
+    }
+    if let Some(grok_home) = std::env::var_os("GROK_HOME").filter(|value| !value.is_empty()) {
+        bins.push(PathBuf::from(grok_home).join("bin"));
     }
     bins.extend(
         std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
@@ -191,8 +195,22 @@ fn scan(apps: &[PathBuf], bins: &[PathBuf], home: Option<&Path>, include_apps: b
         // mmx may use a different account from the desktop app. Do not merge them.
         agents.push(Agent::new("mmx", "MiniMax Token Plan · mmx"));
     }
-    let grok = binary("grok");
-    if grok.is_some() && !agents.iter().any(|agent| agent.id == "grokbuild") {
+    let grok_home = std::env::var_os("GROK_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| home.map(|path| path.join(".grok")));
+    let grok = binary("grok").or_else(|| {
+        grok_home.as_ref().and_then(|home| {
+            let path = home
+                .join("bin")
+                .join(format!("grok{}", std::env::consts::EXE_SUFFIX));
+            path.is_file().then_some(path)
+        })
+    });
+    let grok_local = grok_home.as_ref().is_some_and(|path| {
+        path.join("logs").is_dir() || path.join("sessions").is_dir()
+    });
+    if (grok.is_some() || grok_local) && !agents.iter().any(|agent| agent.id == "grokbuild") {
         agents.push(Agent::new("grokbuild", "Grok Build"));
     }
     Discovery {

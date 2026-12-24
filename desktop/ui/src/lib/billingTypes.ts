@@ -22,6 +22,8 @@ export type RelayQuota = {
   expiresAt: number | null
   unlimited: boolean
   accountRemaining?: number
+  // Same display unit as accountRemaining. Raw credits stay in accountUsedCredits.
+  accountUsed?: number
   // Raw site credits, independent of the displayed balance currency.
   usedCredits?: number
   accountUsedCredits?: number

@@ -155,9 +155,10 @@ export default function QuotaInsights({ allLogs, range, config, snapshot, observ
                 {!!row.plan && <small>{[row.plan, relayScope(row.relayScope, zh)].filter(Boolean).join(' · ')}</small>}
                 {row.subscription && !creditsOnly && <CreditUsageDetails usage={row.creditUsage} />}
               </th>
-              <td className={previous ? 'qi-old' : ''}>{creditsOnly ? <CreditUsageDetails usage={row.creditUsage} /> : row.unlimited ? unlimitedLabel(row.relayScope, zh) : row.current != null ? <>
+              <td className={previous ? 'qi-old' : ''}>{creditsOnly ? <CreditUsageDetails usage={row.creditUsage} /> : row.unlimited && row.current == null ? unlimitedLabel(row.relayScope, zh) : row.current != null ? <>
                 <strong>{row.current.toLocaleString(locale, {maximumFractionDigits:8})} {row.unit}</strong>
                 {row.percent != null && <progress aria-label={row.label} max={100} value={row.percent}/>}
+                {row.unlimited && <small>{unlimitedLabel(row.relayScope, zh)}</small>}
               </> : row.status === 'expired' ? (zh ? '已过期' : 'Expired') : (zh ? '暂未获取' : 'Unavailable')}
                 {!row.subscription && <CreditUsageDetails usage={row.creditUsage} />}
                 {row.checked && <small>{previous ? (zh ? '上次读取 ' : 'Last seen ') : row.status === 'manual'

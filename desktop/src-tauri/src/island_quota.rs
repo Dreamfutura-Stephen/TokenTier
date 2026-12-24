@@ -423,16 +423,7 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
                 None => Err(mcode::Issue::Client),
             }
         }),
-        tokio::time::timeout(timeout, async {
-            match detected.grok.as_deref() {
-                Some(path) => grok::read(path).await,
-                None => grok::Reading {
-                    plan: None,
-                    windows: vec![],
-                    issue: Some(mcode::Issue::Client),
-                },
-            }
-        }),
+        tokio::time::timeout(timeout, grok::read(detected.grok.as_deref())),
     );
     let mut quota = codex.unwrap_or_default();
     if let Some(minimax) = detected.agents.iter_mut().find(|a| a.id == "minimax") {
@@ -464,7 +455,8 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
                 grokbuild.plan = reading.plan;
                 grokbuild.windows = reading.windows;
                 grokbuild.issue = reading.issue;
-                grokbuild.checked = Some(now());
+                grokbuild.checked = reading.checked.or(Some(now()));
+                grokbuild.cached = reading.cached;
             }
             Err(_) => grokbuild.issue = Some(mcode::Issue::Network),
         }

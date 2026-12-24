@@ -23,6 +23,9 @@ pub struct RelayQuota {
     unlimited: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     account_remaining: Option<f64>,
+    // Same display unit as account_remaining. Never mix this with raw credits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account_used: Option<f64>,
     // Raw site units, independent of the currency used to display balances.
     #[serde(skip_serializing_if = "Option::is_none")]
     used_credits: Option<u64>,
@@ -294,6 +297,10 @@ fn new_api(status: &Value, body: &Value) -> Result<RelayQuota, &'static str> {
             .as_f64()
             .map(|v| v / divisor * factor)
             .filter(|v| v.is_finite()),
+        account_used: data["user_quota"]["total_used"]
+            .as_f64()
+            .map(|v| v / divisor * factor)
+            .filter(|v| v.is_finite() && *v >= 0.),
         expires_at: expiry(&data["expires_at"])?,
     })
 }
@@ -348,6 +355,7 @@ fn one_api(
         limit: (!unlimited).then_some(limit),
         unlimited,
         account_remaining: None,
+        account_used: None,
         expires_at: expiry(&sub["access_until"])?,
     })
 }
@@ -423,6 +431,7 @@ mod tests {
         assert_eq!(result["usedCredits"], 0);
         assert_eq!(result["accountUsedCredits"], 12345);
         assert_eq!(result["accountRemaining"], 1.);
+        assert_eq!(result["accountUsed"], 12345. / 500000.);
         assert!(result["remaining"].is_null());
         body["data"]["total_used"] = Value::Null;
         assert!(read(&body).get("usedCredits").is_none());
