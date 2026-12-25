@@ -13,7 +13,7 @@ import { agentActivity, familyId } from './agentActivity'
 import { sourceLabels } from '../Sources/labels'
 import { useBillingStore } from '../../stores/billingStore'
 import { ConnectionMap } from './ConnectionMap'
-import { agentRoutes, matches, usageBreakdown, type Selection } from './routes'
+import { agentRoutes, matches, relayRoutes, usageBreakdown, usageRoutes, type Selection } from './routes'
 import './agents.css'
 
 function Icon({ name }: { name: string }) {
@@ -28,8 +28,15 @@ function AgentBoard({ agents, usage }: { agents: DirectoryAgent[]; usage: Return
   const config = useBillingStore(s => s.config)
   const { logs, localChannels, observedAt } = usage
   const lang = i18n.language
-  const routes = useMemo(() => usage.quotaFailed ? [] : agentRoutes(agents, { localChannels, observedAt }, lang.startsWith('zh')),
-    [agents, localChannels, observedAt, lang, usage.quotaFailed])
+  const routes = useMemo(() => {
+    const live = usage.quotaFailed ? [] : agentRoutes(agents, { localChannels, observedAt }, lang.startsWith('zh'))
+    const seen = new Set(live.map(route => route.agent))
+    return [
+      ...live,
+      ...usageRoutes(logs, observedAt).filter(route => !seen.has(route.agent)),
+      ...relayRoutes(config, lang.startsWith('zh')),
+    ]
+  }, [agents, localChannels, observedAt, lang, usage.quotaFailed, config, logs])
   const history = useMemo(() => usageBreakdown(logs, config, lang.startsWith('zh')), [logs, config, lang])
   const rows = useMemo(() => {
     const now = new Date()

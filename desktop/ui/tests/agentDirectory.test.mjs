@@ -7,11 +7,11 @@ import {
 const keys = agents => agents.map(agent => agent.key)
 const oldGateways = [
   'claudecode', 'claudecode_desktop', 'codex', 'codex_desktop', 'vscode', 'opencode',
-  'openclaw', 'cursor', 'windsurf', 'hermes_agent', 'hermes_desktop',
+  'openclaw', 'windsurf', 'hermes_agent', 'hermes_desktop',
 ]
 
 test('directory uses distinct identifiers for detected desktop apps, CLIs and extensions', () => {
-  assert.equal(directory.length, 48)
+  assert.equal(directory.length, 47)
   assert.equal(directory.length, new Set(keys(directory)).size)
   assert.equal(directory.some(agent => agent.key === 'custom'), false)
   assert.deepEqual(keys(directory.filter(agent => 'descKey' in agent)), oldGateways)
@@ -22,7 +22,7 @@ test('directory uses distinct identifiers for detected desktop apps, CLIs and ex
 
 test('list every positively detected agent, including read-only applications', () => {
   assert.deepEqual(installedAgents({}), [])
-  const status = { codex: true, claudecode: false, codex_desktop: false, workbuddy: true, gemini_cli: true, custom: true, cursor: 'false' }
+  const status = { codex: true, claudecode: false, codex_desktop: false, workbuddy: true, gemini_cli: true, custom: true, grokbuild: 'false' }
   const visible = installedAgents(status)
   assert.deepEqual(keys(visible), ['codex', 'workbuddy', 'gemini_cli'])
   assert.deepEqual(searchAgents(visible, 'codex desktop'), [])

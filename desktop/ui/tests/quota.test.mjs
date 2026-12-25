@@ -181,6 +181,9 @@ test('Grok Build remaining quota uses the CLI window and keeps a missing CLI vis
   const missing = quotaRows({ channels: [], quota: { checked: now, windows: [],
     installed: [{ id: 'grokbuild', name: 'Grok Build', issue: 'client' }] } }, [], [], empty, now)
   assert.equal(missing[0].issue, 'client')
+  const fork = quotaRows({ channels: [], quota: { checked: now, windows: [],
+    installed: [{ id: 'grokbuild', name: 'Grok Build', issue: 'fork' }] } }, [], [], empty, now)
+  assert.equal(fork[0].issue, 'fork')
 })
 
 test('MiniMax failure, loading, reset and a true zero have distinct states', () => {

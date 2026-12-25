@@ -11,7 +11,7 @@ type LocalChannel = {
   since?: number | null
 }
 type QuotaWindow = { minutes: number; remaining: number; reset?: number | null }
-export type QuotaIssue = 'client' | 'login' | 'incompatible' | 'failed' | 'network' | 'noLimit'
+export type QuotaIssue = 'client' | 'login' | 'incompatible' | 'failed' | 'network' | 'noLimit' | 'fork'
 type DetectedAgent = { creditUsage?: CreditReading; expiresAt?: number; cached?: boolean; checked?: number; id: string; name: string; plan?: string; region?: 'cn' | 'en'; windows?: QuotaWindow[]; issue?: QuotaIssue }
 
 export type CreditReading = {

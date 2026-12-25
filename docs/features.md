@@ -14,7 +14,7 @@
 | --- | --- |
 | 本机用量与会话 | 检测本机智能体，读取支持的用量日志、媒体记录和可用会话正文。部分工具只记录用量。 |
 
-Grok Build 读取 `$GROK_HOME/sessions`，未设置时读取 `~/.grok/sessions`。只统计已完成回合里的用量字段，不读取对话正文或登录凭据。剩余额度优先通过已登录的 Grok Build CLI 执行 `grok usage --json` 查询；CLI 不可用时读取 `$GROK_HOME/logs/unified.jsonl` 里最近一次账单快照。只保留套餐、已用比例和重置时间。
+Grok Build 按数据根目录下的相对路径读取，不绑定某一台机器。数据根依次为 `$GROK_HOME`、`~/.grok`，以及绝对路径 `XDG_DATA_HOME` 下的 `grok`。用量读取各根下的 `sessions/**/updates.jsonl` 和 `agent-host-daemon/sessions/**/updates.jsonl`。桌面版若只写入 `agent-host-daemon/sessions/**/session.sqlite`，则只读取其中带模型名和输入/输出计数的用量对象，同一计数的重复副本只记一次。会话没有逐次调用时间时，仅导入创建日与更新日相同的会话，并用该会话的更新时间入账。不读取对话正文、会话标题或登录凭据。剩余额度优先执行已登录 CLI 的 `grok usage --json`（`PATH`、各数据根的 `bin/grok`）。CLI 不可用时，读取同一套路径里的账单快照：`logs/*.jsonl`、`logs/*.log`、`agent-host-daemon/daemon.log`、`agent-host-daemon/*.log`、`agent-host-daemon/logs/*`，以及数据根、`logs/`、`agent-host-daemon/`、`build-desktop/` 下的 `quota.json`、`billing.json`、`credits.json`、`usage.json`。快照可以是 CLI 的 `usedPercent`、账单日志的 `creditUsagePercent`，或 `includedUsage.percentUsed`。其他用户只要把额度写到这些相对路径，即可按同样方式读取。若本机仅有旧版桌面布局（存在 `agent-host-daemon` 或 `build-desktop`，但没有上述额度文件与 CLI），界面会提示打开 Grok Build 登录、安装官方 grok CLI，或在套餐与额度中点击刷新。
 | 订阅与额度 | 读取可用的套餐信息、剩余额度及重置时间。刷新可能通过已登录的客户端或供应商服务联网查询。 |
 | Magpie | 默认读取 `~/.config/magpie/usage.jsonl`。如配置了绝对路径 `XDG_CONFIG_HOME`，则读取其下的 `magpie/usage.jsonl`。 |
 | CC Switch | 只读查询 `~/.cc-switch/cc-switch.db` 中的 `proxy_request_logs` 请求表。 |
@@ -29,7 +29,7 @@ Grok Build 读取 `$GROK_HOME/sessions`，未设置时读取 `~/.grok/sessions`�
 
 ## 接入概览
 
-开启本机用量与会话后，进入「接入概览」并点击「重新检测」。选择已识别的工具，可查看有记录的今日调用次数、Token 用量、最近使用的模型和数据来源。开启订阅与额度后，可查看支持的套餐与限制。检测到应用不代表一定能读取它的额度。
+开启本机用量与会话后，进入「接入概览」并点击「重新检测」。选择已识别的工具，可查看有记录的今日调用次数、Token 用量、最近使用的模型和数据来源。开启订阅与额度后，可查看支持的套餐与限制。已查询到余额的中转站也会出现在连接图中；没有关联本机用量时，只显示账户，不编造今日 Token。检测到应用不代表一定能读取它的额度。
 
 ## 套餐与额度
 

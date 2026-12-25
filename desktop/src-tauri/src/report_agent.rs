@@ -7,7 +7,7 @@ const DESKTOP_APPS: &[&str] = &[
     "minimax",
     "workbuddy",
     "codebuddy",
-    "cursor",
+    "grokbuild",
     "windsurf",
     "vscode",
     "hermes_desktop",

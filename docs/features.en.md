@@ -16,7 +16,7 @@ Enable quota checks alone to monitor balances. To read conversations in **Logs**
 | --- | --- |
 | Local agents and sessions | Installed agents, supported usage logs, media records and available conversation text. Some tools record usage only. |
 
-Grok Build reads `$GROK_HOME/sessions`, or `~/.grok/sessions` when that variable is unset. TokenTier counts usage fields from completed turns only. It does not read conversation text or sign-in credentials. Remaining quota comes from `grok usage --json` on a signed-in Grok Build CLI. If the CLI cannot be queried, TokenTier reads the latest billing snapshot in `$GROK_HOME/logs/unified.jsonl`. TokenTier keeps only the plan name, used percentage and reset time.
+Grok Build is read from relative paths under each data root, not from one machine’s layout. Roots are `$GROK_HOME`, `~/.grok`, and `grok` under an absolute `XDG_DATA_HOME`. Usage comes from `sessions/**/updates.jsonl` and `agent-host-daemon/sessions/**/updates.jsonl`. If a desktop install only writes `agent-host-daemon/sessions/**/session.sqlite`, TokenTier reads usage objects that include a model name and input/output counters, and counts duplicate copies once. Sessions without per-call times are imported only when the created and updated local days match, dated by the session update time. It does not read conversation text, session titles, or sign-in credentials. Remaining quota comes from `grok usage --json` on a signed-in CLI found on `PATH` or in each root’s `bin/grok`. If the CLI cannot be queried, TokenTier reads billing snapshots from the same roots: `logs/*.jsonl`, `logs/*.log`, `agent-host-daemon/daemon.log`, `agent-host-daemon/*.log`, `agent-host-daemon/logs/*`, and `quota.json`, `billing.json`, `credits.json` or `usage.json` under the root, `logs/`, `agent-host-daemon/` or `build-desktop/`. Snapshots may use CLI `usedPercent`, billing-log `creditUsagePercent`, or `includedUsage.percentUsed`. Other installs are covered when they write quota to these relative paths. Legacy desktop layouts that only have `agent-host-daemon` or `build-desktop`, without those quota files or the CLI, surface a hint: open Grok Build to sign in, install the official Grok CLI, or use Refresh in Plans & limits.
 | Subscription limits and API balances | Available plan details, remaining quota and reset times. Refreshing may contact your provider through a signed-in client or a provider service. |
 | Magpie | `~/.config/magpie/usage.jsonl`, or `magpie/usage.jsonl` under `XDG_CONFIG_HOME` if it contains an absolute path. |
 | CC Switch | Read-only access to the `proxy_request_logs` table in `~/.cc-switch/cc-switch.db`. |
@@ -35,7 +35,7 @@ Totals exclude failed third-party requests, records without valid token usage an
 
 ## Connections
 
-Enable local agents and sessions, then open **Connections → Rescan**. Select a detected tool to see today's recorded requests and tokens, recent models and data sources. Enable quota access to see supported plans and limits. Some tools can be detected even when their quotas are unavailable.
+Enable local agents and sessions, then open **Connections → Rescan**. Select a detected tool to see today's recorded requests and tokens, recent models and data sources. Enable quota access to see supported plans and limits. Relay accounts with a queried balance also appear on the connection map. If no local usage is assigned to the relay, TokenTier shows the account and does not invent today's tokens. Some tools can be detected even when their quotas are unavailable.
 
 ## Plans and limits
 

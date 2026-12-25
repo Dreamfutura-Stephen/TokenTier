@@ -653,7 +653,7 @@ document.addEventListener('DOMContentLoaded', () => {
     { key: 'codex', name: 'Codex', icon: '⌘', route: '/v1/codex', note: 'OpenAI 编码工作流' },
     { key: 'opencode', name: 'OpenCode', icon: '</>', route: '/v1/opencode', note: '开放式代码代理' },
     { key: 'openclaw', name: 'OpenClaw', icon: '🦾', route: '/v1/openclaw', note: '社区型多模型代理' },
-    { key: 'cursor', name: 'Cursor', icon: '🖥', route: '/v1/cursor', note: '桌面 AI 编辑器' },
+    { key: 'grokbuild', name: 'Grok Build', icon: '🖥', route: '/v1/grokbuild', note: 'Grok Build 桌面 / CLI' },
     { key: 'windsurf', name: 'Windsurf', icon: '🏄', route: '/v1/windsurf', note: 'Codeium/Windsurf IDE' },
     { key: 'custom', name: '自定义', icon: '⚙', route: '/v1/custom', note: '任意自定义智能体接入' },
   ];
@@ -768,8 +768,8 @@ document.addEventListener('DOMContentLoaded', () => {
       ];
       agents = [
         {
-          id: 1, name: "Cursor Editor", icon: "🖥️", agentType: "cursor", route: "/v1/cursor", provider: "OpenAI-Direct", status: "ACTIVE",
-          routePath: "/v1/cursor",
+          id: 1, name: "Grok Build Editor", icon: "🖥️", agentType: "grokbuild", route: "/v1/grokbuild", provider: "OpenAI-Direct", status: "ACTIVE",
+          routePath: "/v1/grokbuild",
           isEnabled: true,
           model_map: { "gpt-4": "gpt-4o" },
           modelMap: { "gpt-4": "gpt-4o" },
@@ -928,7 +928,7 @@ document.addEventListener('DOMContentLoaded', () => {
       let modeTag = '<span class="tag">标准 API</span>';
       if (entry.sourceType === 'OPEN_MODEL' || entry.vendorType === 'Local') {
         modeTag = '<span class="tag tag-tier-b">本地模型</span>';
-      } else if (['Cursor', 'Windsurf', 'Cline'].includes(entry.vendorType)) {
+      } else if (['Grok Build', 'Cursor', 'Windsurf', 'Cline'].includes(entry.vendorType)) {
         modeTag = '<span class="tag tag-tier-a">Session 代理</span>';
       }
 
@@ -2100,7 +2100,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const keyField = document.getElementById('fieldChApiKey');
       const sessionField = document.getElementById('fieldChSessionToken');
       
-      if (['Cursor', 'Windsurf', 'Cline'].includes(val)) {
+      if (['Grok Build', 'Cursor', 'Windsurf', 'Cline'].includes(val)) {
         keyField.style.display = 'none';
         sessionField.style.display = 'block';
       } else if (val === 'Local') {
@@ -2753,10 +2753,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnOpenIsolatedAuth = document.getElementById('btnOpenIsolatedAuth');
   if (btnOpenIsolatedAuth) {
     btnOpenIsolatedAuth.addEventListener('click', () => {
-      const targetUrl = prompt("请输入要登录的服务入口地址：\n(如 https://cursor.com/login, https://claude.ai/login)", "https://cursor.com/login");
+      const targetUrl = prompt("请输入要登录的服务入口地址：\n(如 https://grok.com, https://claude.ai/login)", "https://grok.com");
       if (!targetUrl) return;
       
-      const accountName = prompt("请为这个隔离会话起一个标识名（例如 'cursor_acc_1'）：\nTokenNet 将根据此名称分配完全物理隔离的数据沙盒目录。", "cursor_acc_" + Math.floor(Math.random() * 1000));
+      const accountName = prompt("请为这个隔离会话起一个标识名（例如 'grokbuild_acc_1'）：\nTokenNet 将根据此名称分配完全物理隔离的数据沙盒目录。", "grokbuild_acc_" + Math.floor(Math.random() * 1000));
       if (!accountName) return;
 
       if (isTauri) {

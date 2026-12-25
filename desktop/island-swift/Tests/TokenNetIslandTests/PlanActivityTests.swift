@@ -20,9 +20,9 @@ final class PlanActivityTests: XCTestCase {
             "buckets": [[t, 200, 4], [t - 86400, 10, 1]],
             "models": ["alpha": [[t, 200, 4], [t - 86400, 10, 1]]],
             "plans": ["Plan A": [[t, 140, 3]], "": [[t, 60, 1], [t - 86400, 10, 1]]],
-            "agents": ["codex": [[t, 120, 2], [t - 86400, 10, 1]], "cursor": [[t, 80, 2]]],
+            "agents": ["codex": [[t, 120, 2], [t - 86400, 10, 1]], "grokbuild": [[t, 80, 2]]],
             "tasks": ["codex:1800000000:1": [[t, 100, 1]], "codex:1800000000:2": [[t, 20, 1]],
-                      "cursor:1800000000:1": [[t, 80, 2]], "": [[t - 86400, 10, 1]]]
+                      "grokbuild:1800000000:1": [[t, 80, 2]], "": [[t - 86400, 10, 1]]]
         ]
         let usage = IslandUsage(data, now: Date(timeIntervalSince1970: Double(t)))
         for range in UsageRange.allCases {
@@ -32,10 +32,10 @@ final class PlanActivityTests: XCTestCase {
             let agents = UsageTrendData(points, dimension: .agent)
             XCTAssertEqual(models.order, ["alpha"])
             XCTAssertEqual(plans.order, ["Plan A", ""])
-            XCTAssertEqual(agents.order, ["codex", "cursor"])
+            XCTAssertEqual(agents.order, ["codex", "grokbuild"])
             XCTAssertEqual(agents.total[.agent]["codex"]?.tokens, range == .today ? 120 : 130)
             XCTAssertEqual(plans.total[.plan][""]?.calls, range == .today ? 1 : 2)
-            XCTAssertEqual(agents.points.first { $0.tokens == 200 }?[.agent]["cursor"]?.tokens, 80)
+            XCTAssertEqual(agents.points.first { $0.tokens == 200 }?[.agent]["grokbuild"]?.tokens, 80)
             let tasks = UsageTrendData(points, dimension: .task)
             XCTAssertEqual(tasks.order.count, range == .today ? 3 : 4)
             XCTAssertEqual(tasks.total[.task]["codex:1800000000:1"]?.tokens, 100)
@@ -61,12 +61,12 @@ final class PlanActivityTests: XCTestCase {
                 ["minutes":10080, "reset":now+301, "tokens":310, "calls":3, "seconds":240, "percent":6]
             ]]
         var recent = row
-        recent["agent"] = "cursor"
+        recent["agent"] = "grokbuild"
         var other = row
         other["source"] = "local/codex/openai"
         let frame: [String: Any] = [
             "usageAllowed": true, "localAllowed": true, "quotaAllowed": true, "quota": quota,
-            "localCalls": ["codex"], "recentLocalIds": ["cursor", "codex"],
+            "localCalls": ["codex"], "recentLocalIds": ["grokbuild", "codex"],
             "planActivity": [other, row, recent, row]]
         state.applyData(try JSONSerialization.jsonObject(with: JSONSerialization.data(withJSONObject: frame)) as! [String: Any])
         let callers = try XCTUnwrap(state.selection.plans.first?.callers)

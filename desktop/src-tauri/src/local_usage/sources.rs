@@ -154,7 +154,7 @@ fn legacy_agents(home: &Path) -> Vec<&'static str> {
     if let Some(root) = std::env::var_os("CLAUDE_CONFIG_DIR") {
         files.push(("Claude Code", PathBuf::from(root).join("settings.json")));
     }
-    for editor in ["Cursor", "Windsurf", "Code"] {
+    for editor in ["Grok Build", "Windsurf", "Code"] {
         for root in [
             home.join("Library/Application Support"),
             home.join(".config"),

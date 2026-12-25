@@ -8,7 +8,7 @@ struct OpenAgents: Equatable {
 
     static let names = [
         "codex": "Codex", "minimax": "MiniMax Code", "mmx": "MiniMax CLI", "workbuddy": "WorkBuddy", "codebuddy": "CodeBuddy",
-        "claude": "Claude", "cursor": "Cursor", "dsh": "DeepSeek Harness", "opencode": "OpenCode",
+        "claude": "Claude", "dsh": "DeepSeek Harness", "opencode": "OpenCode",
         "openclaw": "OpenClaw", "hermes_agent": "Hermes", "windsurf": "Windsurf", "trae": "TRAE",
         "gemini": "Gemini CLI", "agy": "Antigravity", "grokbuild": "Grok Build", "media": "Media API",
         "kimi": "Kimi", "codearts": "CodeArts Agent", "vscode": "Visual Studio Code"
@@ -16,12 +16,13 @@ struct OpenAgents: Equatable {
     static let bundles = [
         "com.openai.codex": "codex", "com.minimax.agent.cn": "minimax", "com.minimax.agent": "minimax",
         "com.tencent.workbuddy.mac": "workbuddy", "com.tencent.codebuddycn": "codebuddy",
-        "com.anthropic.claudefordesktop": "claude", "com.todesktop.230313mzl4w4u92": "cursor",
+        "com.anthropic.claudefordesktop": "claude", "com.todesktop.230313mzl4w4u92": "grokbuild",
         "com.exafunction.windsurf": "windsurf", "ai.opencode.desktop": "opencode"
     ]
     private static let aliases = [
         "minimax agent": "minimax", "minimax": "minimax", "claude code": "claude", "codebuddy cn": "codebuddy",
-        "trae cn": "trae", "trae solo cn": "trae", "trae solo": "trae"
+        "trae cn": "trae", "trae solo cn": "trae", "trae solo": "trae",
+        "cursor": "grokbuild", "grok build": "grokbuild"
     ]
 
     static func identify(bundleID: String?, appName: String?) -> String? {

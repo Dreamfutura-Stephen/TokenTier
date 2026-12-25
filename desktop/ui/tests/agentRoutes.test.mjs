@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { agentRoutes, usageBreakdown } from '../src/pages/Agents/routes.ts'
+import { agentRoutes, relayRoutes, usageBreakdown, usageRoutes } from '../src/pages/Agents/routes.ts'
 
 const agents = ['codex', 'codex_desktop', 'claudecode'].map(key => ({ key }))
 const log = { agentType: 'codex', provider: 'openai', timestampSecs: 120, totalTokens: 5, planType: 'subscription', planLabel: 'ChatGPT Pro 200' }
@@ -26,6 +26,24 @@ test('unknown transport is never labeled direct and stale, signed-out or expired
   assert.deepEqual(agentRoutes(agents, snapshot({ cached: true })), [])
   assert.deepEqual(agentRoutes(agents, snapshot({ accounts: [{ id:'codex', current:true, expiresAt:145, ...quota }] })), [])
   assert.deepEqual(agentRoutes(agents, { ...snapshot({}), observedAt: 500 }), [])
+})
+
+test('Grok Build usage appears on the connection map before a quota reading exists', () => {
+  const now = 1_798_160_109
+  assert.deepEqual(usageRoutes([{ agentType: 'grokbuild', timestampSecs: now, totalTokens: 120 }], now), [
+    { agent: 'grokbuild', plan: '', via: '' },
+  ])
+  assert.deepEqual(usageRoutes([{ agentType: 'grokbuild', timestampSecs: now - 86400, totalTokens: 120 }], now), [])
+})
+
+test('relay accounts appear from billing config even without imported request logs', () => {
+  const relay = { accounts: [{
+    id: 'relay-1', name: '中转站', mode: 'api', rules: [],
+    relay: { platform: 'new-api', unit: 'USD', remaining: null, limit: null, expiresAt: null, unlimited: true, checked: 150, historyId: 'balance:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:USD' },
+  }], assignments: [] }
+  assert.deepEqual(relayRoutes(relay, true), [{ agent: '中转站', plan: '中转站', via: 'New API' }])
+  assert.deepEqual(relayRoutes({ ...relay, assignments: [{ id: 'a1', accountId: 'relay-1', agentType: 'codex', from: 1 }] }, true),
+    [{ agent: 'codex', plan: '中转站', via: 'New API' }])
 })
 
 test('the current gateway is identified by configuration, never by a historical source', () => {

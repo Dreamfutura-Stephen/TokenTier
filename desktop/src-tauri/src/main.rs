@@ -18,6 +18,7 @@ mod system_notification;
 mod island_notification;
 mod island_plans;
 mod island_quota;
+mod grok_paths;
 mod local_calls;
 mod local_channels;
 mod local_usage;
@@ -240,6 +241,7 @@ fn island_agent_id(agent_type: &str) -> Option<&'static str> {
         "codex_desktop" => Some("codex"),
         "claudecode" | "claudecode_desktop" => Some("claude"),
         "hermes_desktop" => Some("hermes_agent"),
+        "cursor" => Some("grokbuild"),
         _ => [
             "codex",
             "claude",
@@ -247,7 +249,6 @@ fn island_agent_id(agent_type: &str) -> Option<&'static str> {
             "mmx",
             "dsh",
             "grokbuild",
-            "cursor",
             "opencode",
             "openclaw",
             "windsurf",
@@ -280,7 +281,7 @@ fn island_short_name(agent: &Agent) -> String {
         return name.to_string();
     }
     match agent.agent_type.as_str() {
-        "cursor" => "Cursor".to_string(),
+        "cursor" | "grokbuild" => "Grok Build".to_string(),
         "windsurf" => "Windsurf".to_string(),
         "codex" => "Codex".to_string(),
         "codex_desktop" => "Codex Desktop".to_string(),
@@ -1483,6 +1484,7 @@ mod agent_config_tests {
         assert!(island_active_ids(local, now + 301).is_empty());
         assert_eq!(island_agent_id("codex_desktop"), Some("codex"));
         assert_eq!(island_agent_id("claudecode_desktop"), Some("claude"));
+        assert_eq!(island_agent_id("cursor"), Some("grokbuild"));
         assert!(island_agent_id("private-key").is_none());
     }
 

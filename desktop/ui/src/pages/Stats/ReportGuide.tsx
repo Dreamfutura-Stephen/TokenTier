@@ -12,7 +12,7 @@ import './reportGuide.css'
 
 const agents: Record<string,string> = {
   codex_desktop:'Codex', claudecode_desktop:'Claude', minimax:'MiniMax Code', workbuddy:'WorkBuddy',
-  codebuddy:'CodeBuddy', cursor:'Cursor', windsurf:'Windsurf', vscode:'VS Code', hermes_desktop:'Hermes',
+  codebuddy:'CodeBuddy', grokbuild:'Grok Build', windsurf:'Windsurf', vscode:'VS Code', hermes_desktop:'Hermes',
   codex:'Codex CLI', claudecode:'Claude Code CLI', opencode:'OpenCode', openclaw:'OpenClaw', hermes_agent:'Hermes CLI',
 }
 type Props = {
@@ -72,7 +72,7 @@ export default function ReportGuide({ sourceLogs,range,config,snapshot,filtered,
   const name = agents[agent] || (zh?'自己的智能体':'your agent')
   const destination = agent==='codex' || agent==='claudecode' || agent==='hermes_agent'
     ? (zh?'先在终端启动智能体的交互会话，请勿将内容直接粘贴到命令行。':'Start an interactive agent chat in your terminal. Do not paste into a shell.')
-    : ['cursor','vscode','windsurf'].includes(agent)
+    : ['grokbuild','vscode','windsurf'].includes(agent)
       ? (zh?'打开编辑器的聊天面板，新建对话。':'Open a new conversation in the editor chat panel.')
       : (zh?'在智能体中新建对话。':'Start a new chat in your agent.')
   async function handoff(open:boolean) {

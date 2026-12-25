@@ -15,6 +15,9 @@ pub(super) enum Issue {
     NoLimit,
     Network,
     Failed,
+    /// Desktop fork without the official CLI or billing log layout.
+    #[serde(rename = "fork")]
+    Fork,
 }
 
 pub(super) struct Reading {

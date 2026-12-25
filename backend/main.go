@@ -542,7 +542,7 @@ func handleRouteSwitchLogs(w http.ResponseWriter, r *http.Request) {
 
 // 模拟内建的 Agent 配置 (实际应从 DB 获取)
 var mockAgents = []core.AgentConfig{
-	{ID: 1, Name: "Cursor Editor", RoutePath: "/v1/cursor", ModelMap: map[string]string{"gpt-4": "gpt-4o", "gpt-3.5-turbo": "gpt-4o-mini"}, Provider: "OpenAI 官方渠道", IsEnabled: true},
+	{ID: 1, Name: "Grok Build Editor", RoutePath: "/v1/grokbuild", ModelMap: map[string]string{"gpt-4": "gpt-4o", "gpt-3.5-turbo": "gpt-4o-mini"}, Provider: "OpenAI 官方渠道", IsEnabled: true},
 	{ID: 2, Name: "Cline (VS Code)", RoutePath: "/v1/cline", ModelMap: map[string]string{"claude-3.5-sonnet": "claude-3-5-sonnet-20241022"}, Provider: "Anthropic 直连", IsEnabled: true},
 }
 

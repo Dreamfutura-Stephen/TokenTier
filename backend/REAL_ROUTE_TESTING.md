@@ -49,7 +49,7 @@ bash scripts/real_route_failover_smoke.sh
 - Calls `/auth/otp/request`
 - Calls `/auth/otp/verify` with dev code `123456`
 - Uses the returned bearer token to `PUT /routing/channels/OpenAI 官方渠道/config`
-- Sends one routed request to `/v1/cursor/chat/completions`
+- Sends one routed request to `/v1/grokbuild/chat/completions`
 
 ## Expected success shape
 

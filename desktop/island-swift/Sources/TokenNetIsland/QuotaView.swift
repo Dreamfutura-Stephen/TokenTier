@@ -703,7 +703,9 @@ private struct QuotaGuide: View {
             let bundles = tool.id == "minimax" ? ["com.minimax.agent.cn", "com.minimax.agent"] : ["com.tencent.workbuddy.mac"]
             return bundles.lazy.compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }.first
         case "codebuddy": return URL(string: "https://www.codebuddy.cn/")
-        case "cursor": return URL(string: "https://cursor.com/dashboard/usage")
+        case "grokbuild", "cursor":
+            return NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.todesktop.230313mzl4w4u92")
+                ?? URL(string: "https://grok.com")
         case "claude": return URL(string: "https://claude.ai/settings/usage")
         default: return nil
         }

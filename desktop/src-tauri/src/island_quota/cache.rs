@@ -267,7 +267,7 @@ mod tests {
             remaining: 80,
             reset: None,
         }];
-        q.installed = Some(vec![mini, mmx, Agent::new("cursor", "private")]);
+        q.installed = Some(vec![mini, mmx, Agent::new("hidden_agent", "private")]);
         q
     }
 
@@ -527,7 +527,7 @@ mod tests {
         Cache::apply(&path, &mut live, 100, &[]);
         assert!(!live.cached);
         let raw = fs::read_to_string(&path).unwrap();
-        assert!(!raw.contains("private") && !raw.contains("cursor"));
+        assert!(!raw.contains("private") && !raw.contains("hidden_agent"));
         // Simulate an offline upgrade from the older unnumbered Codex label.
         fs::write(&path, raw.replace("ChatGPT Pro 200", "ChatGPT Pro")).unwrap();
         let mut cold = Quota::default();

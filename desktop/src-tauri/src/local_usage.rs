@@ -2,6 +2,8 @@
 mod cc_switch;
 mod dsh;
 mod grok;
+#[cfg(target_os = "macos")]
+mod grok_desktop;
 mod island;
 mod magpie;
 pub(crate) use island::PlanActivity;
@@ -621,6 +623,20 @@ impl History {
                     } else if *source == "grokbuild" {
                         match path.file_name().and_then(|name| name.to_str()) {
                             Some("updates.jsonl") => "read_error",
+                            #[cfg(target_os = "macos")]
+                            Some("session.sqlite") => {
+                                self.paths.insert(
+                                    format!("grokbuild:{:x}", fingerprint(&path)),
+                                    path.clone(),
+                                );
+                                match grok_desktop::import(self, &path, warnings) {
+                                    Ok(updated) => changed |= updated,
+                                    Err(_) => {
+                                        warnings.insert("read_error");
+                                    }
+                                }
+                                continue;
+                            }
                             _ => continue,
                         }
                     } else if path.extension().is_some_and(|e| e == "jsonl") {
@@ -1023,8 +1039,7 @@ async fn read_usage<T: Send + 'static>(
             .unwrap_or_else(|| home.join(fallback))
     };
     let codex = config("CODEX_HOME", ".codex");
-    let grok = config("GROK_HOME", ".grok");
-    let roots = [
+    let mut roots = vec![
         ("codex", codex.join("sessions")),
         ("codex", codex.join("archived_sessions")),
         (
@@ -1032,7 +1047,6 @@ async fn read_usage<T: Send + 'static>(
             config("CLAUDE_CONFIG_DIR", ".claude").join("projects"),
         ),
         ("dsh", home.join(".dsh/sessions")),
-        ("grokbuild", grok.join("sessions")),
         ("media", home.join(".tokentier/media")),
         #[cfg(target_os = "macos")]
         (
@@ -1040,6 +1054,9 @@ async fn read_usage<T: Send + 'static>(
             home.join(".minimax/v2/sqlite/runtime-state.sqlite"),
         ),
     ];
+    for root in crate::grok_paths::usage_roots() {
+        roots.push(("grokbuild", root));
+    }
     let cache = store.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut state = cache
@@ -1825,6 +1842,61 @@ mod tests {
         assert_eq!(deduped.logs.len(), 1);
         assert_eq!(deduped.logs[0].timestamp_secs, 1750000000);
         assert_eq!(deduped.logs[0].total_tokens, 120);
+
+        let daemon = dir.0.join("agent-host-daemon").join("sessions").join("desk-1");
+        fs::create_dir_all(&daemon).unwrap();
+        fs::write(
+            daemon.join("summary.json"),
+            r#"{"info":{"id":"desk-1","cwd":"/private/work/desktop"},"current_model_id":"grok-4.7"}"#,
+        )
+        .unwrap();
+        fs::write(
+            daemon.join("updates.jsonl"),
+            turn.replace("1750000000", "1750001800")
+                .replace("sess-1", "desk-1")
+                .replace("evt-1", "evt-desk")
+                .replace("private-prompt", "desk-prompt"),
+        )
+        .unwrap();
+        let desktop = Cache::default().refresh(
+            &dir.0.join("daemon-cache.json"),
+            &[("grokbuild", dir.0.join("agent-host-daemon").join("sessions"))],
+        );
+        assert_eq!(desktop.logs.len(), 1);
+        assert_eq!(desktop.logs[0].timestamp_secs, 1750001800);
+        assert_eq!(desktop.logs[0].agent_type, "grokbuild");
+
+        #[cfg(target_os = "macos")]
+        {
+            let desktop_session = dir.0.join("agent-host-daemon").join("sessions").join("desk-sqlite");
+            fs::create_dir_all(&desktop_session).unwrap();
+            fs::write(
+                desktop_session.join("meta.json"),
+                r#"{"sessionId":"desk-sqlite","createdAtMs":1798136191508,"updatedAtMs":1798160109057,"workspacePaths":["/private/work/desktop"],"title":"private title"}"#,
+            )
+            .unwrap();
+            let db = desktop_session.join("session.sqlite");
+            let blob = br#"{"cacheReadTokens":40,"cacheWriteTokens":10,"inputTokens":100,"loop":"local_loop","modelName":"grok-4.7","outputTokens":20,"usedTokens":120,"prompt":"private prompt"}"#;
+            let hex: String = blob.iter().map(|b| format!("{b:02X}")).collect();
+            let status = std::process::Command::new("/usr/bin/sqlite3")
+                .arg(&db)
+                .arg(format!(
+                    "CREATE TABLE cursorDiskKV(key TEXT, value BLOB); INSERT INTO cursorDiskKV VALUES ('a', X'{hex}'); INSERT INTO cursorDiskKV VALUES ('b', X'{hex}');"
+                ))
+                .status()
+                .unwrap();
+            assert!(status.success());
+            let sqlite = Cache::default().refresh(
+                &dir.0.join("sqlite-cache.json"),
+                &[("grokbuild", dir.0.join("agent-host-daemon").join("sessions"))],
+            );
+            let desktop_log = sqlite.logs.iter().find(|log| log.model == "grok-4.7").unwrap();
+            assert_eq!(sqlite.logs.len(), 2);
+            assert_eq!(desktop_log.total_tokens, 120);
+            assert_eq!(desktop_log.timestamp_secs, 1_798_160_109);
+            let cached = fs::read_to_string(dir.0.join("sqlite-cache.json")).unwrap();
+            assert!(!cached.contains("private"));
+        }
     }
 
     #[test]

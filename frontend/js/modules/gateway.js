@@ -10,7 +10,7 @@ const GatewayModule = {
     'Anthropic': { icon: 'code',         color: 'var(--primary)' },
     'Google':    { icon: 'experiment',   color: 'var(--primary)' },
     'Local':     { icon: 'database',     color: 'var(--secondary)' },
-    'Cursor':    { icon: 'edit_square',  color: 'var(--primary)' },
+    'Grok Build': { icon: 'auto_awesome', color: 'var(--primary)' },
     'Windsurf':  { icon: 'cyclone',      color: 'var(--primary)' },
     'Cline':     { icon: 'terminal',     color: 'var(--primary)' },
     'default':   { icon: 'router',       color: 'var(--on-surface-variant)' },
@@ -179,7 +179,7 @@ const GatewayModule = {
     const vt       = ch.vendorType || ch.vendor_type || 'OpenAI';
     const isErr    = ch.status === 'ERROR';
     const isLocal  = vt === 'Local';
-    const isSub    = ['Anthropic','Cursor','Windsurf','Cline'].includes(vt);
+    const isSub    = ['Anthropic','Grok Build','Windsurf','Cline'].includes(vt);
     const isTrial  = vt === 'Google';
 
     const vendor   = this.getVendorMeta(vt);
@@ -209,7 +209,7 @@ const GatewayModule = {
     const tagHtml   = tagSlice.map(m => `<span class="gw-tag ${tagCls}">${m}</span>`).join('') + tagMore;
 
     // ---- agent tags ----
-    const agentNameMap = { claudecode:'ClaudeCode', codex:'Codex', opencode:'OpenCode', openclaw:'OpenClaw', cursor:'Cursor', windsurf:'Windsurf', custom:'自定义' };
+    const agentNameMap = { claudecode:'ClaudeCode', codex:'Codex', opencode:'OpenCode', openclaw:'OpenClaw', grokbuild:'Grok Build', windsurf:'Windsurf', custom:'自定义' };
     const agentKeys   = ch.agentTypes && ch.agentTypes.length ? ch.agentTypes : Object.keys(agentNameMap);
     const agentSlice  = agentKeys.slice(0, 3);
     const agentMore   = agentKeys.length > 3 ? `<span class="gw-tag gw-tag-off">+${agentKeys.length - 3}</span>` : '';
@@ -517,7 +517,7 @@ const GatewayModule = {
     { key: 'opencode',   name: 'OpenCode',   icon: 'account_tree',              desc: '开放式代码代理' },
     { key: 'openclaw',   name: 'OpenClaw',   icon: 'precision_manufacturing',   desc: '社区型多模型代理' },
     { key: 'hermes',     name: 'Hermes',     icon: 'psychology',                desc: 'Nous Research 自主智能体' },
-    { key: 'cursor',     name: 'Cursor',     icon: 'edit_square',              desc: '桌面 AI 编辑器' },
+    { key: 'grokbuild',  name: 'Grok Build', icon: 'auto_awesome',             desc: 'Grok Build 桌面 / CLI' },
     { key: 'windsurf',   name: 'Windsurf',   icon: 'cyclone',                  desc: 'Visual Programming IDE' },
     { key: 'custom',     name: '自定义',     icon: 'settings_applications',    desc: '任意自定义接入' },
   ],
@@ -548,7 +548,7 @@ const GatewayModule = {
     opencode:   `<div class="agent-icon-opencode"><svg viewBox="0 0 240 300" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:12px;height:16px"><path d="M180 240H60V120H180V240Z" class="opencode-inner"/><path d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z" class="opencode-outer"/></svg></div>`,
     openclaw:   `<img src="assets/icons/openclaw.png" style="width:20px;height:20px;object-fit:contain" alt="OpenClaw">`,
     hermes:     `<img src="assets/icons/hermes.png" style="width:20px;height:20px;object-fit:contain;border-radius:4px" alt="Hermes">`,
-    cursor:     `<img src="assets/icons/cursor.png" style="width:20px;height:20px;object-fit:contain" alt="Cursor">`,
+    grokbuild:  `<img src="assets/icons/cursor.png" style="width:20px;height:20px;object-fit:contain" alt="Grok Build">`,
     windsurf:   `<img src="assets/icons/windsurf.png" style="width:20px;height:20px;object-fit:contain" alt="Windsurf">`,
     custom:     `<span class="material-symbols-outlined" style="font-size:1rem">settings_applications</span>`,
   },

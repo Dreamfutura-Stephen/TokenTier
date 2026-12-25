@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::{
     fs::File,
     io::{BufRead, BufReader, Seek, SeekFrom},
-    path::{Path, PathBuf},
+    path::Path,
     process::Stdio,
     time::Duration,
 };
@@ -38,7 +38,16 @@ pub(super) async fn read(path: Option<&Path>) -> Reading {
     if let Some(logged) = read_logs(super::now()) {
         return logged;
     }
-    live.unwrap_or_else(|| fail(Issue::Client))
+    if let Some(reading) = live {
+        if reading.issue == Some(Issue::Login) || !reading.windows.is_empty() {
+            return reading;
+        }
+    }
+    fail(if crate::grok_paths::desktop_fork() {
+        Issue::Fork
+    } else {
+        Issue::Client
+    })
 }
 
 async fn read_cli(path: &Path) -> Reading {
@@ -117,17 +126,7 @@ fn usage_window(root: &Value, now: u64) -> Option<Window> {
 }
 
 fn read_logs(now: u64) -> Option<Reading> {
-    let dir = grok_home()?.join("logs");
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("unified") && name.contains(".jsonl"))
-        })
-        .collect();
+    let mut files = crate::grok_paths::quota_files();
     files.sort_by_key(|path| path.metadata().and_then(|meta| meta.modified()).ok());
     let mut latest: Option<Reading> = None;
     for path in files {
@@ -146,6 +145,21 @@ fn read_logs(now: u64) -> Option<Reading> {
 }
 
 fn read_log_file(path: &Path, now: u64) -> Option<Reading> {
+    let json = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
+    if json {
+        let bytes = std::fs::read(path).ok()?;
+        if bytes.len() > 64 * 1024 {
+            return None;
+        }
+        if let Ok(root) = serde_json::from_slice::<Value>(&bytes) {
+            return parse_quota_value(&root, now);
+        }
+        let text = String::from_utf8_lossy(&bytes);
+        return parse_log_text(&text, now);
+    }
     let mut file = File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
     let start = len.saturating_sub(LOG_TAIL);
@@ -157,26 +171,62 @@ fn read_log_file(path: &Path, now: u64) -> Option<Reading> {
     }
     let mut latest = None;
     for line in reader.lines().map_while(Result::ok) {
-        if let Some(reading) = parse_log_line(&line, now) {
+        if let Some(reading) = parse_log_text(&line, now) {
             latest = Some(reading);
         }
     }
     latest
 }
 
+fn parse_log_text(line: &str, now: u64) -> Option<Reading> {
+    if let Some(reading) = parse_log_line(line, now) {
+        return Some(reading);
+    }
+    let payload = line
+        .find('{')
+        .zip(line.rfind('}'))
+        .filter(|(start, end)| start < end)
+        .map(|(start, end)| &line[start..=end])?;
+    parse_log_line(payload, now)
+}
+
 fn parse_log_line(line: &str, now: u64) -> Option<Reading> {
     let row: Value = serde_json::from_str(line).ok()?;
+    parse_quota_value(&row, now)
+}
+
+fn parse_quota_value(row: &Value, now: u64) -> Option<Reading> {
+    if row.get("sessionId").is_some() || row.get("turns").is_some() {
+        return None;
+    }
+    if row["status"] == "ok" {
+        let reading = parse_usage(row, now);
+        if !reading.windows.is_empty() {
+            return Some(reading);
+        }
+    }
+    if let Some(reading) = included_usage(row, now) {
+        return Some(reading);
+    }
     let msg = row["msg"]
         .as_str()
         .or_else(|| row["message"].as_str())
         .unwrap_or("");
-    let ctx = row.get("ctx").unwrap_or(&row);
-    let config = ctx.get("config").unwrap_or(ctx);
+    let ctx = row.get("ctx").unwrap_or(row);
+    let config = ctx
+        .get("config")
+        .or_else(|| row.get("config"))
+        .unwrap_or(ctx);
+    if let Some(reading) = included_usage(config, now) {
+        return Some(reading);
+    }
     let billing = msg.contains("billing: fetched credits config")
         || config.get("creditUsagePercent").is_some()
         || config.get("currentPeriod").is_some()
         || config.get("monthlyLimit").is_some()
-        || config.get("billingPeriodEnd").is_some();
+        || config.get("billingPeriodEnd").is_some()
+        || config.get("usedPercent").is_some()
+        || config.get("percentUsed").is_some();
     if !billing {
         return None;
     }
@@ -184,24 +234,50 @@ fn parse_log_line(line: &str, now: u64) -> Option<Reading> {
     let period = config.get("currentPeriod");
     let kind = period
         .and_then(|period| period["type"].as_str())
+        .or_else(|| config["period"].as_str())
         .unwrap_or("");
-    let minutes = if kind.contains("MONTHLY") || (kind.is_empty() && period.is_none()) {
+    let minutes = if kind.is_empty() && period.is_none() {
         43200
-    } else if kind.contains("DAILY") {
-        1440
     } else {
-        10080
+        period_minutes(kind).unwrap_or(10080)
     };
     let reset = period
         .and_then(|period| crate::usage_parser::timestamp(&period["end"]))
-        .or_else(|| crate::usage_parser::timestamp(&config["billingPeriodEnd"]));
+        .or_else(|| crate::usage_parser::timestamp(&config["billingPeriodEnd"]))
+        .or_else(|| crate::usage_parser::timestamp(&config["resetsAt"]));
     let window = finish_window(minutes, used, reset, now)?;
     let checked = crate::usage_parser::timestamp(&row["ts"])
         .or_else(|| crate::usage_parser::timestamp(&row["timestamp"]))
+        .or_else(|| crate::usage_parser::timestamp(&config["checkedAt"]))
         .unwrap_or(now);
     Some(Reading {
         plan: crate::usage_parser::label(&ctx["subscriptionTier"])
-            .or_else(|| crate::usage_parser::label(&row["subscriptionTier"])),
+            .or_else(|| crate::usage_parser::label(&row["subscriptionTier"]))
+            .or_else(|| crate::usage_parser::label(&row["plan"])),
+        windows: vec![window],
+        issue: None,
+        checked: Some(checked),
+        cached: now.saturating_sub(checked) > 240,
+    })
+}
+
+fn included_usage(root: &Value, now: u64) -> Option<Reading> {
+    let usage = root.get("includedUsage").unwrap_or(root);
+    let used = percent(&usage["percentUsed"]).or_else(|| percent(&usage["usedPercent"]))?;
+    let minutes = period_minutes(usage["period"].as_str().unwrap_or("weekly"))?;
+    let window = finish_window(
+        minutes,
+        used,
+        crate::usage_parser::timestamp(&usage["resetsAt"]),
+        now,
+    )?;
+    let checked = crate::usage_parser::timestamp(&root["ts"])
+        .or_else(|| crate::usage_parser::timestamp(&root["timestamp"]))
+        .or_else(|| crate::usage_parser::timestamp(&root["checkedAt"]))
+        .unwrap_or(now);
+    Some(Reading {
+        plan: crate::usage_parser::label(&root["plan"])
+            .or_else(|| crate::usage_parser::label(&root["subscriptionTier"])),
         windows: vec![window],
         issue: None,
         checked: Some(checked),
@@ -211,6 +287,12 @@ fn parse_log_line(line: &str, now: u64) -> Option<Reading> {
 
 fn used_percent(config: &Value) -> Option<f64> {
     if let Some(value) = config.get("creditUsagePercent") {
+        return percent(value);
+    }
+    if let Some(value) = config.get("percentUsed") {
+        return percent(value);
+    }
+    if let Some(value) = config.get("usedPercent") {
         return percent(value);
     }
     if let Some(limit) = cents(&config["monthlyLimit"]) {
@@ -273,13 +355,6 @@ fn percent(value: &Value) -> Option<f64> {
         .or_else(|| value.as_u64().map(|n| n as f64))
         .or_else(|| value.as_i64().map(|n| n as f64))
         .filter(|n| (0.0..=100.0).contains(n))
-}
-
-fn grok_home() -> Option<PathBuf> {
-    std::env::var_os("GROK_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| crate::home_dir_path().ok().map(|home| home.join(".grok")))
 }
 
 fn signed_out(stderr: &str) -> bool {
@@ -431,5 +506,77 @@ mod tests {
             1_700_000_000
         )
         .is_none());
+    }
+
+    #[test]
+    fn parses_billing_json_embedded_in_daemon_log_lines() {
+        let line = r#"2025-12-25T00:00:00Z INFO billing {"ts":1700000000,"msg":"billing: fetched credits config","ctx":{"config":{"creditUsagePercent":33,"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","end":"2026-08-10T00:00:00Z"}},"subscriptionTier":"SuperGrok"}}"#;
+        let reading = parse_log_text(line, 1_700_000_000).unwrap();
+        assert_eq!(reading.windows[0].remaining, 67);
+    }
+
+    #[test]
+    fn desktop_fork_requires_agent_host_without_official_layout() {
+        let root = std::env::temp_dir().join(format!(
+            "tt-grok-fork-{}-{}",
+            std::process::id(),
+            super::super::now()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("agent-host-daemon")).unwrap();
+        let previous = std::env::var_os("GROK_HOME");
+        std::env::set_var("GROK_HOME", &root);
+        // Other homes on this machine may already have the official layout.
+        let isolated = !crate::grok_paths::homes()
+            .iter()
+            .any(|home| home != &root && (home.join("logs").is_dir() || home.join("sessions").is_dir()));
+        if isolated {
+            assert!(crate::grok_paths::desktop_fork());
+            std::fs::write(root.join("agent-host-daemon/daemon.log"), "no billing\n").unwrap();
+            assert!(crate::grok_paths::desktop_fork());
+            std::fs::create_dir_all(root.join("logs")).unwrap();
+            assert!(!crate::grok_paths::desktop_fork());
+        }
+        match previous {
+            Some(value) => std::env::set_var("GROK_HOME", value),
+            None => std::env::remove_var("GROK_HOME"),
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn reads_included_usage_snapshots_from_any_quota_file() {
+        let reading = parse_quota_value(
+            &json!({
+                "plan": "SuperGrok",
+                "includedUsage": {
+                    "percentUsed": 25,
+                    "period": "weekly",
+                    "resetsAt": "2026-08-10T00:00:00Z"
+                },
+                "checkedAt": 1_700_000_000
+            }),
+            1_700_000_000,
+        )
+        .unwrap();
+        assert_eq!(reading.plan.as_deref(), Some("SuperGrok"));
+        assert_eq!(reading.windows[0].remaining, 75);
+        assert_eq!(reading.windows[0].minutes, 10080);
+
+        let dir = std::env::temp_dir().join(format!(
+            "tt-grok-quota-json-{}-{}",
+            std::process::id(),
+            super::super::now()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("quota.json");
+        std::fs::write(
+            &path,
+            r#"{"plan":"Free","percentUsed":10,"period":"weekly","resetsAt":"2026-08-10T00:00:00Z"}"#,
+        )
+        .unwrap();
+        let file = read_log_file(&path, 1_700_000_000).unwrap();
+        assert_eq!(file.windows[0].remaining, 90);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

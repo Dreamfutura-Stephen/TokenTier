@@ -12,6 +12,7 @@ import { PROVIDERS } from '../../lib/providerCatalog'
 import { cleanApiAddress, unlinkedApis } from '../../lib/providerDetails'
 import { quotaRows } from '../../lib/quota'
 import { invoke, isTauri } from '../../lib/tauri'
+import { quotaIssueText } from '../../components/quotaSourceCopy'
 import { useUsageLogs } from '../../lib/usage'
 import { useAppStore } from '../../stores/appStore'
 import { useBillingStore } from '../../stores/billingStore'
@@ -145,7 +146,13 @@ export default function Providers() {
             <th scope="row"><div className="pv-brand">
               {['codex','minimax','mmx','claude'].includes(icon) && <ProviderIcon providerId={icon === 'codex' ? 'openai' : icon === 'claude' ? 'anthropic' : 'minimax'} size={18}/>}
               {row.name}</div></th>
-            <td>{accountLabel(row.plan || '—', row.accountNumber, zh, row.maskedName)}<CreditUsageDetails usage={row.creditUsage} /></td>
+            <td>{accountLabel(row.plan || '—', row.accountNumber, zh, row.maskedName)}<CreditUsageDetails usage={row.creditUsage} />
+              {row.issue && row.current == null && <small>{quotaIssueText(i18n.language, row.issue, row.device)}</small>}
+              {row.device === 'grokbuild' && row.current == null && isTauri && <div className="pv-heading">
+                <button className="pv-link" onClick={() => void invoke('open_report_agent', { id: 'grokbuild' })}>{zh ? '打开 Grok Build' : 'Open Grok Build'}</button>
+                <button className="pv-link" disabled={refreshing} onClick={() => void refresh()}>{zh ? '刷新额度' : 'Refresh quota'}</button>
+              </div>}
+            </td>
             {periods.map(period => {
               const w = windows.find(item => item.minutes === period)
               if (!w) return <td key={period ?? 'other'}>—</td>
@@ -153,7 +160,7 @@ export default function Providers() {
               return <td key={period ?? 'other'}>
                 <div className="pv-level">
                   {w.percent != null && <progress value={w.percent} max={100} aria-label={[accountLabel(row.name, row.accountNumber, zh, row.maskedName), period && cycle(period, zh)].filter(Boolean).join(' ')} />}
-                  {w.current == null ? (zh ? '未获取' : 'Unavailable') : number(w.current) + (w.unit === '%' ? '%' : ' ' + unit(w.unit))}
+                  {w.current == null ? (row.issue ? quotaIssueText(i18n.language, row.issue, row.device) : (zh ? '未获取' : 'Unavailable')) : number(w.current) + (w.unit === '%' ? '%' : ' ' + unit(w.unit))}
                 </div>
                 {w.status === 'last' && w.checked && <small>{zh ? '上次读取' : 'Last seen'} {stamp(w.checked, i18n.language)}</small>}
                 {reset && <small>{w.reset ? (zh ? '重置' : 'Resets') : (zh ? '到期' : 'Expires')} {stamp(reset, i18n.language)}</small>}

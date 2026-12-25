@@ -54,7 +54,7 @@ curl -sS -X PUT "${BASE_URL}/routing/channels/${CHANNEL_NAME}/config" \
   }" >/dev/null
 
 echo "== Execute routed chat completion =="
-curl -sS -X POST "${BASE_URL}/v1/cursor/chat/completions" \
+curl -sS -X POST "${BASE_URL}/v1/grokbuild/chat/completions" \
   -H "Authorization: Bearer ${TOKEN}" \
   -H 'Content-Type: application/json' \
   -d "{

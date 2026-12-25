@@ -158,11 +158,11 @@ const AccountModule = {
       models: ['gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash'],
     },
     {
-      key: 'cursor', name: 'Cursor', badge: 'CodingPlan',
-      svg: `<svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:18px;height:18px"><rect x="4" y="4" width="32" height="32" rx="4" fill="#fff"/></svg>`,
+      key: 'grokbuild', name: 'Grok Build', badge: 'CodingPlan',
+      svg: `<svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:18px;height:18px"><rect x="4" y="4" width="32" height="32" rx="4" fill="#111"/></svg>`,
       color: '#ffffff', bg: 'rgba(255,255,255,0.08)',
-      desc: 'Cursor 订阅账号（CodingPlan），通过 IDE 账号登录模式进行流量代理，适用于编码智能体场景。',
-      loginUrl: 'https://cursor.com',
+      desc: 'Grok Build 订阅账号（CodingPlan），通过 IDE 账号登录模式进行流量代理，适用于编码智能体场景。',
+      loginUrl: 'https://grok.com',
       models: ['claude-3-5-sonnet', 'gpt-4o', 'claude-3-7-sonnet'],
     },
     {
@@ -224,7 +224,7 @@ const AccountModule = {
 
 
   _getAccounts(providerKey) {
-    if (!AppState.acctAccounts) AppState.acctAccounts = { openai: [], anthropic: [], gemini: [], cursor: [], windsurf: [] };
+    if (!AppState.acctAccounts) AppState.acctAccounts = { openai: [], anthropic: [], gemini: [], grokbuild: [], windsurf: [] };
     if (!AppState.acctAccounts[providerKey]) AppState.acctAccounts[providerKey] = [];
     return AppState.acctAccounts[providerKey];
   },
@@ -238,7 +238,7 @@ const AccountModule = {
     { key: 'opencode',   name: 'OpenCode',   icon: 'account_tree',          desc: '开放式代码代理' },
     { key: 'openclaw',   name: 'OpenClaw',   icon: 'precision_manufacturing',desc: '社区型多模型代理' },
     { key: 'hermes',     name: 'Hermes',     icon: 'psychology',            desc: 'Nous Research 自主智能体' },
-    { key: 'cursor',     name: 'Cursor',     icon: 'edit_square',           desc: '桌面 AI 编辑器' },
+    { key: 'grokbuild',  name: 'Grok Build', icon: 'auto_awesome',          desc: 'Grok Build 桌面 / CLI' },
     { key: 'windsurf',   name: 'Windsurf',   icon: 'cyclone',               desc: 'Visual Programming IDE' },
     { key: 'custom',     name: '自定义',     icon: 'settings_applications', desc: '任意自定义接入' },
   ],
@@ -249,7 +249,7 @@ const AccountModule = {
     opencode:   `<div style="background:#CFCECD;border-radius:4px;padding:2px;display:flex;align-items:center;justify-content:center"><svg viewBox="0 0 240 300" fill="none" xmlns="http://www.w3.org/2000/svg" style="width:12px;height:16px"><path d="M180 240H60V120H180V240Z" fill="#CFCECD"/><path d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z" fill="#211E1E"/></svg></div>`,
     openclaw:   `<img src="assets/icons/openclaw.png" style="width:20px;height:20px;object-fit:contain" alt="OpenClaw">`,
     hermes:     `<img src="assets/icons/hermes.png" style="width:20px;height:20px;object-fit:contain;border-radius:4px" alt="Hermes">`,
-    cursor:     `<img src="assets/icons/cursor.png" style="width:20px;height:20px;object-fit:contain" alt="Cursor">`,
+    grokbuild:  `<img src="assets/icons/cursor.png" style="width:20px;height:20px;object-fit:contain" alt="Grok Build">`,
     windsurf:   `<img src="assets/icons/windsurf.png" style="width:20px;height:20px;object-fit:contain" alt="Windsurf">`,
   },
 

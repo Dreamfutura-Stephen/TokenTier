@@ -1,5 +1,6 @@
 import type { DirectoryAgent } from '../../lib/agentDirectory'
 import type { BillingConfig } from '../../lib/billingTypes'
+import { relayLabel } from '../../lib/relayPlatforms.ts'
 import type { useUsageLogs } from '../../lib/usage'
 import { createUsagePlanResolver } from '../../lib/usagePlan.ts'
 import { familyId } from './agentActivity.ts'
@@ -10,6 +11,24 @@ type Usage = Pick<ReturnType<typeof useUsageLogs>, 'logs' | 'localChannels' | 'o
 
 // Usage can describe a previous login or gateway. Only the current snapshot
 // establishes a connection. A blank transport is drawn as a dashed line.
+export function relayRoutes(config: BillingConfig, zh = false): Route[] {
+  const routes: Route[] = []
+  for (const account of config.accounts) {
+    if (account.mode !== 'api' || !account.relay) continue
+    const plan = account.name || relayLabel(account.relay, zh)
+    const via = relayLabel(account.relay, zh)
+    const assigned = [...new Set(config.assignments
+      .filter(item => item.accountId === account.id && item.agentType)
+      .map(item => item.agentType))]
+    if (!assigned.length) {
+      routes.push({ agent: account.name || via, plan, via })
+      continue
+    }
+    for (const agent of assigned) routes.push({ agent, plan, via })
+  }
+  return routes
+}
+
 export function agentRoutes(agents: DirectoryAgent[], { localChannels, observedAt }: Omit<Usage, 'logs'>, zh = false): Route[] {
   if (!localChannels) return []
   const { quota, channels } = localChannels
@@ -44,6 +63,20 @@ export function agentRoutes(agents: DirectoryAgent[], { localChannels, observedA
 }
 
 type UsageGroup = { plan: string; via: string; calls: number; tokens: number | null }
+
+// Desktop Grok Build can record usage before a quota reading exists. Show the
+// agent on the connection map from those counters, without inventing a plan.
+export function usageRoutes(logs: Usage['logs'], now = Date.now() / 1000): Route[] {
+  const day = new Date(now * 1000)
+  day.setHours(0, 0, 0, 0)
+  const start = day.getTime() / 1000
+  const agents = new Set<string>()
+  for (const log of logs) {
+    if (log.timestampSecs > now || log.timestampSecs < start || log.excludedReason) continue
+    if (log.agentType === 'grokbuild') agents.add('grokbuild')
+  }
+  return [...agents].map(agent => ({ agent, plan: '', via: '' }))
+}
 
 export function usageBreakdown(logs: Usage['logs'], config: BillingConfig, zh: boolean, now = Date.now() / 1000) {
   const resolve = createUsagePlanResolver(config, zh)

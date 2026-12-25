@@ -73,9 +73,7 @@ pub(crate) fn command_paths() -> Vec<PathBuf> {
         bins.push(home.join(".grok/bin"));
         bins.push(home.join(".minimax-code/bin"));
     }
-    if let Some(grok_home) = std::env::var_os("GROK_HOME").filter(|value| !value.is_empty()) {
-        bins.push(PathBuf::from(grok_home).join("bin"));
-    }
+    bins.extend(crate::grok_paths::cli_bins());
     bins.extend(
         std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
             .filter(|p| p.is_absolute()),
@@ -161,11 +159,10 @@ fn scan(apps: &[PathBuf], bins: &[PathBuf], home: Option<&Path>, include_apps: b
     add(
         "grokbuild",
         "Grok Build",
-        &["Grok Build.app"],
+        &["Grok Build.app", "Cursor.app"],
         "grok",
         "",
     );
-    add("cursor", "Cursor", &["Cursor.app"], "cursor", "");
     add("opencode", "OpenCode", &["OpenCode.app"], "opencode", "");
     add("openclaw", "OpenClaw", &["OpenClaw.app"], "openclaw", "");
     add("windsurf", "Windsurf", &["Windsurf.app"], "windsurf", "");
@@ -195,21 +192,13 @@ fn scan(apps: &[PathBuf], bins: &[PathBuf], home: Option<&Path>, include_apps: b
         // mmx may use a different account from the desktop app. Do not merge them.
         agents.push(Agent::new("mmx", "MiniMax Token Plan · mmx"));
     }
-    let grok_home = std::env::var_os("GROK_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| home.map(|path| path.join(".grok")));
     let grok = binary("grok").or_else(|| {
-        grok_home.as_ref().and_then(|home| {
-            let path = home
-                .join("bin")
-                .join(format!("grok{}", std::env::consts::EXE_SUFFIX));
+        crate::grok_paths::cli_bins_for(home).into_iter().find_map(|dir| {
+            let path = dir.join(format!("grok{}", std::env::consts::EXE_SUFFIX));
             path.is_file().then_some(path)
         })
     });
-    let grok_local = grok_home.as_ref().is_some_and(|path| {
-        path.join("logs").is_dir() || path.join("sessions").is_dir()
-    });
+    let grok_local = crate::grok_paths::present_for(home);
     if (grok.is_some() || grok_local) && !agents.iter().any(|agent| agent.id == "grokbuild") {
         agents.push(Agent::new("grokbuild", "Grok Build"));
     }
@@ -266,16 +255,16 @@ mod tests {
         .unwrap();
         assert_eq!(ids(), ["minimax", "workbuddy", "codebuddy", "mmx"]);
         fs::write(
-            bins[0].join(format!("cursor{}", std::env::consts::EXE_SUFFIX)),
+            bins[0].join(format!("grok{}", std::env::consts::EXE_SUFFIX)),
             "",
         )
         .unwrap();
         let limited = scan(&[], &bins, None, false);
         assert_eq!(
             limited.agents.iter().map(|a| a.id).collect::<Vec<_>>(),
-            ["minimax", "mmx"]
+            ["minimax", "mmx", "grokbuild"]
         );
-        assert!(limited.mcode.is_some() && limited.mmx.is_some());
+        assert!(limited.mcode.is_some() && limited.mmx.is_some() && limited.grok.is_some());
         let agents = scan(&apps, &bins, Some(&root), true).agents;
         let json = serde_json::to_string(&agents).unwrap();
         assert!(

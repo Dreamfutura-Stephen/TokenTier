@@ -6,7 +6,6 @@ const originalCatalog = [
   { key: 'vscode',             name: 'Visual Studio Code', icon: 'developer_mode',        desc: 'VS Code extension and desktop IDE', descKey: 'agentCatalog.vscodeDesc' },
   { key: 'opencode',           name: 'OpenCode',           icon: 'account_tree',          desc: 'Open-source code agent', descKey: 'agentCatalog.openCodeDesc' },
   { key: 'openclaw',           name: 'OpenClaw',           icon: 'precision_manufacturing', desc: 'Community multi-model agent', descKey: 'agentCatalog.openClawDesc' },
-  { key: 'cursor',             name: 'Cursor',             icon: 'edit_square',           desc: 'Desktop AI editor', descKey: 'agentCatalog.cursorDesc' },
   { key: 'windsurf',           name: 'Windsurf',           icon: 'cyclone',               desc: 'Visual Programming IDE', descKey: 'agentCatalog.windsurfDesc' },
   { key: 'hermes_agent',       name: 'Hermes Agent',       icon: 'smart_toy',             desc: 'Hermes agent runtime', descKey: 'agentCatalog.hermesAgentDesc' },
   { key: 'hermes_desktop',     name: 'Hermes Desktop',     icon: 'desktop_mac',           desc: 'Hermes desktop runtime', descKey: 'agentCatalog.hermesDesktopDesc' },

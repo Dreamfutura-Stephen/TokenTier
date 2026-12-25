@@ -900,7 +900,7 @@ const SettingsModule = {
   _bindAgents(overlay) {
     const VIS_KEY   = 'tokennet_agents_visibility';
     const ORDER_KEY = 'tokennet_agents_order';
-    const DEFAULT_ORDER = ['claudecode','codex','opencode','openclaw','hermes','cursor','windsurf'];
+    const DEFAULT_ORDER = ['claudecode','codex','opencode','openclaw','hermes','grokbuild','windsurf'];
 
     let visibility = {};
     try { visibility = JSON.parse(localStorage.getItem(VIS_KEY) || '{}'); } catch {}

@@ -98,13 +98,21 @@ function QuotaEntry({ row, now }: { row: QuotaRow; now: number }) {
   const credit = tool && tool.key !== 'minimax' && !windows?.length ? tool.key : undefined
   const tokens = row.deviceTokens ?? row.tokens
   const [openFailed, setOpenFailed] = useState(false)
+  const [refreshingGrok, setRefreshingGrok] = useState(false)
   const guide = tool && quotaGuide(locale)[tool.key]
+  const isGrok = row.device === 'grokbuild'
   async function openSource() {
     setOpenFailed(false)
     try {
-      if (credit) await openExternalUrl(creditPages[credit])
+      if (isGrok) await invoke('open_report_agent', { id: 'grokbuild' })
+      else if (credit) await openExternalUrl(creditPages[credit])
       else await invoke('open_report_agent', { id: 'minimax' })
     } catch { setOpenFailed(true) }
+  }
+  async function refreshGrok() {
+    if (refreshingGrok) return
+    setRefreshingGrok(true)
+    try { await invoke('refresh_local_quota') } finally { setRefreshingGrok(false) }
   }
   const media = row.media && mediaText(row.media, t, '\n')
   const [result, setResult] = useState<Check>()
@@ -189,6 +197,14 @@ function QuotaEntry({ row, now }: { row: QuotaRow; now: number }) {
               <button type="button" onClick={query} disabled={pending}>{pending ? t('common.loading') : t('gateway.viewBalance')}</button>
               {check?.failed && <small role="alert">{failed}</small>}
               {check?.checked && <small>{checked} {when(check.checked)}</small>}
+            </> : !w && isGrok && isTauri ? <>
+              <button type="button" className="quota-link" onClick={() => void openSource()}>
+                {source.openApp} ↗
+              </button>
+              <button type="button" onClick={() => void refreshGrok()} disabled={refreshingGrok}>
+                {refreshingGrok ? t('common.loading') : t('common.refresh')}
+              </button>
+              {openFailed && <small role="alert">{t('agents.failed')}</small>}
             </> : !w && guide && (credit || (isTauri && /Mac/.test(navigator.platform))) ? <>
               <button type="button" className="quota-link" onClick={openSource} title={credit ? undefined : guide}>
                 {source[credit || 'openApp']} ↗

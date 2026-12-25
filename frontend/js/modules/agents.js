@@ -27,7 +27,7 @@ const AgentsModule = {
   _applyVisibilityPrefs() {
     try {
       const vis = JSON.parse(localStorage.getItem('tokennet_agents_visibility') || '{}');
-      const DEFAULT_ORDER = ['claudecode','codex','opencode','openclaw','hermes','cursor','windsurf'];
+      const DEFAULT_ORDER = ['claudecode','codex','opencode','openclaw','hermes','grokbuild','windsurf'];
       const order = (() => {
         try { return JSON.parse(localStorage.getItem('tokennet_agents_order') || 'null'); } catch { return null; }
       })() || DEFAULT_ORDER;

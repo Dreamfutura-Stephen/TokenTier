@@ -739,6 +739,16 @@ function guideFor(id, issue) {
     }
     case 'codebuddy': return t('On the CodeBuddy website, open Profile → Plan and usage.', '登录 CodeBuddy 官网，点击头像 → 个人主页 → 套餐与用量。');
     case 'claude': return t('Enter <code>/usage</code> in Claude Code to check plan usage.', '在 Claude Code 会话中输入 <code>/usage</code>，查看套餐使用情况。');
+    case 'grokbuild': {
+      const reason = {
+        fork: t('Legacy Grok Build desktop install: install the Grok CLI or official release with billing logs, then refresh.', '旧版 Grok Build 安装包未写入 ~/.grok/logs。请安装 grok CLI 或官方发行版并登录后点击「重新检测」。'),
+        login: t('Sign in to Grok Build and refresh.', '请登录 Grok Build 后点击「重新检测」。'),
+        client: t('Install the Grok CLI or open Grok Build so billing can be recorded locally.', '需要 grok CLI 额度查询，或在本机产生账单日志后重新检测。'),
+        network: t('Cannot reach the quota service. Try again later.', '额度服务暂时无法连接，请稍后重试。'),
+        failed: t('Quota unavailable. Try refreshing.', '读取额度失败，请重新检测。'),
+      }[issue] ?? t('Open Grok Build, sign in, then refresh.', '打开 Grok Build 并登录后，点击「重新检测」。');
+      return reason;
+    }
     default: return t('Check your plan on the agent website. For API usage, open ', '登录智能体官网，在账户中查看套餐用量。使用 API 时请前往') +
       (window.__TAURI_IPC__ ? '<button data-provider>' + t('Manage quotas ↗', '额度管理 ↗') + '</button>' : t('Manage quotas', '额度管理')) + t('.', '。');
   }
@@ -764,7 +774,7 @@ function quotaCard(row, plans) {
 }
 
 const names = { codex: 'Codex', minimax: 'MiniMax Code', claude: 'Claude', mmx: 'MiniMax CLI',
-  cursor: 'Cursor', workbuddy: 'WorkBuddy', codebuddy: 'CodeBuddy', dsh: 'DeepSeek Harness',
+  workbuddy: 'WorkBuddy', codebuddy: 'CodeBuddy', dsh: 'DeepSeek Harness',
   opencode: 'OpenCode', openclaw: 'OpenClaw', windsurf: 'Windsurf', hermes_agent: 'Hermes',
   trae: 'TRAE', kimi: 'Kimi', codearts: 'CodeArts Agent', vscode: 'Visual Studio Code',
   gemini: 'Gemini CLI', agy: 'Antigravity', grokbuild: 'Grok Build', media: 'Media API' };

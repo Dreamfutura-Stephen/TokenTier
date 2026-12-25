@@ -12,7 +12,7 @@ const brands: Record<string, string> = { codex: 'ChatGPT', minimax: 'MiniMax', m
 // System notifications may appear on a locked screen. Never include an account
 // name, masked login, custom channel name, API URL or order reference.
 export function channelLabel(channel: Channel) {
-  const vendor = ['OpenAI', 'Anthropic', 'Google', 'Cursor', 'Windsurf', 'Cline'].includes(channel.vendorType)
+  const vendor = ['OpenAI', 'Anthropic', 'Google', 'Grok Build', 'Cursor', 'Windsurf', 'Cline'].includes(channel.vendorType)
     ? channel.vendorType : 'TokenTier'
   return vendor + ' #' + channel.id
 }

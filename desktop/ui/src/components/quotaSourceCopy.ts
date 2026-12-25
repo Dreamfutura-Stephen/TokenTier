@@ -6,6 +6,7 @@ const labels = {
     "login": "Sign in to MiniMax Code and refresh",
     "grokClient": "Requires Grok Build CLI usage or a local billing snapshot",
     "grokLogin": "Sign in to Grok Build and refresh",
+    "grokFork": "Legacy Grok Build desktop install: no official CLI or billing logs (~/.grok/logs). Install the Grok CLI or official release, sign in, then refresh.",
     "incompatible": "Incompatible mcode version",
     "network": "Quota service unavailable. Try again shortly.",
     "failed": "Could not read limits. Refresh to retry.",
@@ -26,6 +27,7 @@ const labels = {
     "login": "Inicia sesión en MiniMax Code y actualiza",
     "grokClient": "Se necesita la consulta de cuota de Grok Build o una instantánea local de facturación",
     "grokLogin": "Inicia sesión en Grok Build y actualiza",
+    "grokFork": "Instalación heredada de Grok Build: sin CLI oficial ni registros en ~/.grok/logs. Instala la CLI de Grok o la edición oficial, inicia sesión y actualiza.",
     "incompatible": "Versión de mcode incompatible",
     "network": "Servicio de cuota no disponible. Reintenta más tarde.",
     "failed": "No se pudo leer. Actualiza para reintentar.",
@@ -46,6 +48,7 @@ const labels = {
     "login": "Connectez-vous à MiniMax Code puis actualisez",
     "grokClient": "Requête de quota Grok Build ou instantané de facturation local requis",
     "grokLogin": "Connectez-vous à Grok Build puis actualisez",
+    "grokFork": "Installation héritée de Grok Build : pas de CLI officielle ni de journaux ~/.grok/logs. Installez la CLI Grok ou la version officielle, connectez-vous puis actualisez.",
     "incompatible": "Version de mcode incompatible",
     "network": "Service de quotas indisponible. Réessayez plus tard.",
     "failed": "Lecture impossible. Actualisez.",
@@ -66,6 +69,7 @@ const labels = {
     "login": "MiniMax Code にログインして更新",
     "grokClient": "Grok Build の利用枠照会、または本機の請求スナップショットが必要です",
     "grokLogin": "Grok Build にログインして更新",
+    "grokFork": "旧版 Grok Build デスクトップでは公式 CLI や ~/.grok/logs がありません。Grok CLI または公式版を入れてログイン後、更新してください。",
     "incompatible": "mcode のバージョンが非対応です",
     "network": "利用枠サービスに接続できません。後でもう一度お試しください。",
     "failed": "取得に失敗しました。再度更新してください。",
@@ -86,6 +90,7 @@ const labels = {
     "login": "MiniMax Code에 로그인한 후 새로고침",
     "grokClient": "Grok Build 한도 조회 또는 로컬 청구 스냅샷이 필요합니다",
     "grokLogin": "Grok Build에 로그인한 후 새로고침",
+    "grokFork": "구형 Grok Build 데스크톱 설치본입니다. 공식 CLI와 ~/.grok/logs 가 없습니다. Grok CLI 또는 공식 배포판을 설치하고 로그인한 뒤 새로고침하세요.",
     "incompatible": "호환되지 않는 mcode 버전",
     "network": "한도 서비스에 연결할 수 없습니다. 잠시 후 다시 시도하세요.",
     "failed": "한도 조회 실패. 새로고침하세요.",
@@ -106,6 +111,7 @@ const labels = {
     "login": "請登入 MiniMax Code 後重新整理",
     "grokClient": "需要 Grok Build CLI 額度查詢，或本機帳單快照",
     "grokLogin": "請登入 Grok Build 後重新整理",
+    "grokFork": "目前為舊版 Grok Build 安裝包，本機未寫入官方帳單快照（~/.grok/logs）。請安裝並登入 grok CLI，或改用官方發行版後點擊重新整理。",
     "incompatible": "目前的 mcode 版本不相容",
     "network": "暫時無法連線至額度服務，請稍後重試",
     "failed": "讀取失敗，請重新整理",
@@ -126,6 +132,7 @@ const labels = {
     "login": "请登录 MiniMax Code 后刷新",
     "grokClient": "需要 Grok Build CLI 额度查询，或本机账单快照",
     "grokLogin": "请登录 Grok Build 后刷新",
+    "grokFork": "当前为旧版 Grok Build 安装包，本机未写入官方账单快照（~/.grok/logs）。请安装并登录 grok CLI，或改用带账单日志的官方发行版后点击刷新。",
     "incompatible": "当前 mcode 版本不兼容",
     "network": "暂时无法连接额度服务，请稍后重试",
     "failed": "读取失败，请刷新重试",
@@ -150,5 +157,6 @@ export function quotaIssueText(locale: string, issue: string, device?: string) {
   const copy = quotaSourceCopy(locale)
   if (device === 'grokbuild' && issue === 'client') return copy.grokClient ?? copy.client
   if (device === 'grokbuild' && issue === 'login') return copy.grokLogin ?? copy.login
+  if (device === 'grokbuild' && issue === 'fork') return copy.grokFork ?? copy.grokClient ?? copy.client
   return copy[issue as keyof typeof copy]
 }

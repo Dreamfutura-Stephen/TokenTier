@@ -158,12 +158,12 @@ test('plan usage translates an inferred subscription and keeps its account numbe
 
 test('permissions default to off and revocation clears cached tray data', async () => {
   const view = await tray()
-  const frame = { quota, localCalls: ['codex'], recentLocalIds: ['cursor'] }
+  const frame = { quota, localCalls: ['codex'], recentLocalIds: ['grokbuild'] }
   assert.match(view.show(frame, {}), /未开启额度查询/)
   assert.match(view.show(frame), /ChatGPT Plus.*Codex.*任务中/)
   const limited = view.show(frame, { localAllowed: false, quotaAllowed: true })
   assert.match(limited, /ChatGPT Plus/)
-  assert.doesNotMatch(limited, /Codex|任务中|cursor/)
+  assert.doesNotMatch(limited, /Codex|任务中|grokbuild/)
   const cleared = view.reset()
   assert.match(cleared, /未开启额度查询/)
   assert.doesNotMatch(cleared, /ChatGPT Plus/)
@@ -240,16 +240,16 @@ test('dashboard and settings shortcuts are available in both island modes', asyn
 test('shared sources appear once and old calls cannot override a local task', async () => {
   const view = await tray()
   const channel = { ...local, channelId: 8, target: 'channel/8', provider: 'Shared' }
-  const other = { ...channel, id: 'cursor', name: 'Cursor' }
-  const result = view.show({ quota: { ...quota, installed: [codex, { id: 'cursor', name: 'Cursor' }] },
-    agentPlans: [channel, other], localCalls: ['codex'], recentLocalIds: ['cursor'],
+  const other = { ...channel, id: 'grokbuild', name: 'Grok Build' }
+  const result = view.show({ quota: { ...quota, installed: [codex, { id: 'grokbuild', name: 'Grok Build' }] },
+    agentPlans: [channel, other], localCalls: ['codex'], recentLocalIds: ['grokbuild'],
     gatewayCalls: [{ id: 'codex', name: 'Codex', channelId: 8, calling: true }] })
   assert.equal(result.match(/data-api-quota=/g).length, 1)
   const [subscription, shared] = cards(result)
   assert.match(subscription, /ChatGPT Plus.*正在调用.*Codex.*任务中/)
   assert.match(shared, /API · Shared/)
-  assert.doesNotMatch(shared, /正在调用|Cursor/)
-  assert.doesNotMatch(result, /近 5 分钟|Cursor/)
+  assert.doesNotMatch(shared, /正在调用|Grok Build/)
+  assert.doesNotMatch(result, /近 5 分钟|Grok Build/)
   const ended = view.show({ quota, localCalls: [], recentLocalIds: ['codex'] })
   assert.match(ended, /ChatGPT Plus.*14%/)
   assert.doesNotMatch(ended, /正在调用|请求中|任务中|近 5 分钟|Codex/)
@@ -286,12 +286,12 @@ test('MiniMax tier names stay distinct and never imply current activity', async 
   const cli = { id: 'mmx', name: 'MiniMax Token Plan · mmx', windows: [{ minutes: 300, remaining: 29 }] }
   const installed = [mini, cli, { id: 'workbuddy', name: 'WorkBuddy' }]
   const result = view.show({ quota: { checked: now, installed }, recentLocalIds: ['minimax'],
-    agents: [{ agentType: 'cursor', name: 'Cursor', status: 'Running' }] })
+    agents: [{ agentType: 'grokbuild', name: 'Grok Build', status: 'Running' }] })
   assert.match(result, /<strong>MiniMax Build<\/strong>.*5 小时.*剩余 100%.*周额度.*剩余 0%.*MiniMax Token Plan · mmx.*29%/)
   assert.match(result, /<details>.*WorkBuddy/)
   assert.doesNotMatch(result, /近 5 分钟|MiniMax Code/)
   assert.doesNotMatch(result, /正在调用/)
-  assert.doesNotMatch(result, /Cursor/)
+  assert.doesNotMatch(result, /Grok Build/)
   const token = view.show({ quota: { checked: now, installed: [{ ...mini, plan: 'Token Plan · Plus' }] },
     localCalls: ['minimax'], recentLocalIds: ['minimax'] })
   assert.match(token, /<strong>MiniMax Token Plan · Plus<\/strong>.*正在调用.*MiniMax Code/)
@@ -308,10 +308,10 @@ test('only explicit activity is live and legacy timestamps have no inferred sour
 
 test('detected activity does not guess a missing tier, duplicate recent callers or expose unsafe agent names', async () => {
   const view = await tray()
-  const result = view.show({ quota: { ...quota, plan: undefined }, localCalls: ['codex', '<Cursor>'],
-    recentLocalIds: ['codex', '<Cursor>'] })
-  assert.match(result, /<strong>ChatGPT<\/strong>.*任务中.*未匹配额度.*&lt;Cursor&gt;/)
-  assert.doesNotMatch(result, /Plus|Pro|<Cursor>|近 5 分钟/)
+  const result = view.show({ quota: { ...quota, plan: undefined }, localCalls: ['codex', '<Grok Build>'],
+    recentLocalIds: ['codex', '<Grok Build>'] })
+  assert.match(result, /<strong>ChatGPT<\/strong>.*任务中.*未匹配额度.*&lt;Grok Build&gt;/)
+  assert.doesNotMatch(result, /Plus|Pro|<Grok Build>|近 5 分钟/)
 })
 
 test('compact island uses a readable plan before an active tool without limits', async () => {
@@ -325,7 +325,7 @@ test('legacy counters do not supply account readings', async () => {
   const view = await tray()
   const source = { ...codex, channelId: 1, mode: 'subscription', provider: 'Partner', plan: 'Team' }
   const agent = { agentType: 'codex', name: 'Legacy', channelId: 1, dailyLimit: 10, dailyUsed: 4, quotaUnit: 'credits' }
-  const result = view.show({ quota, agentPlans: [source], agents: [agent, { ...agent, agentType: 'cursor' }] })
+  const result = view.show({ quota, agentPlans: [source], agents: [agent, { ...agent, agentType: 'grokbuild' }] })
   assert.doesNotMatch(result, /剩余 6 积分|Legacy/)
   assert.match(result, /ChatGPT Plus.*周额度.*Partner · Team/)
 })
@@ -335,7 +335,7 @@ test('configured API balances lead without attributing recent tasks to a channel
   const pill = await tray(false)
   const team = { id: 'channel/4', name: 'Team', mode: 'api', target: 'channel/4', channelId: 4,
     provider: 'Team', manual: true, balance: { name: 'Team', unit: 'CNY', remaining: 0, limit: 100 } }
-  const other = { id: 'cursor', name: 'Cursor', mode: 'api', target: 'channel/7', channelId: 7,
+  const other = { id: 'grokbuild', name: 'Grok Build', mode: 'api', target: 'channel/7', channelId: 7,
     provider: 'Other', balance: { name: 'Other', unit: 'tokens', remaining: 125, limit: 500 } }
   const snapshot = { quota, agentPlans: [team, other] }
   const idle = view.show(snapshot)
@@ -476,12 +476,12 @@ test('the same agent in two sources does not transfer recent activity to a new l
   const item = { source: 'subscription/codex', agent:'codex', calls: 2, seconds:60, tokens:80, recent:false }
   const channel = { ...local, channelId: 8, target: 'channel/8', provider: 'Shared' }
   const frame = { quota, agentPlans:[channel], recentLocalIds:['codex'],
-    planActivity:[item, {...item, agent:'cursor', tokens:25, recent:true},
+    planActivity:[item, {...item, agent:'grokbuild', tokens:25, recent:true},
       {...item, source:channel.target, tokens:20, recent:true}] }
-  assert.doesNotMatch(view.show(frame), /Codex|Cursor|Token|近 5 分钟/)
+  assert.doesNotMatch(view.show(frame), /Codex|Grok Build|Token|近 5 分钟/)
   const [pro, api] = cards(view.show({ ...frame, localCalls: ['codex'] }))
   assert.match(pro, /ChatGPT Plus.*正在调用.*80 Token/)
-  assert.doesNotMatch(pro, /近 5 分钟|20 Token|Cursor|25 Token/)
+  assert.doesNotMatch(pro, /近 5 分钟|20 Token|Grok Build|25 Token/)
   assert.match(api, /API · Shared/)
   assert.doesNotMatch(api, /正在调用|近 5 分钟|Token/)
 })
@@ -503,7 +503,7 @@ test('compact quota groups readable plans and all windows, followed by standalon
   const mini = { id:'minimax', name:'MiniMax Code', plan:'M Plan · Build',
     windows:[{minutes:300,remaining:100},{minutes:10080,remaining:35},{minutes:1440,remaining:0},
       {minutes:60,remaining:99,reset:now-1}] }
-  const team = { id:'cursor', mode:'api', provider:'Team', channelId:3, target:'channel/3',
+  const team = { id:'grokbuild', mode:'api', provider:'Team', channelId:3, target:'channel/3',
     balance:{remaining:0,unit:'credits'} }
   const missing = { id:'claude', mode:'api', provider:'No balance', target:'local/claude/anthropic' }
   const data = {quota:{...quota,installed:[codex,mini]},localCalls:['claude'],

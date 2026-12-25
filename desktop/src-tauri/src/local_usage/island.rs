@@ -90,7 +90,7 @@ impl<'a> Tasks<'a> {
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub(super) enum Client {
     Vscode,
-    Cursor,
+    GrokBuild,
     Windsurf,
     Opencode,
 }
@@ -103,7 +103,7 @@ impl Client {
             .as_str()
         {
             "codex_vscode" | "vscode" => Some(Self::Vscode),
-            "cursor" => Some(Self::Cursor),
+            "cursor" | "grokbuild" => Some(Self::GrokBuild),
             "windsurf" => Some(Self::Windsurf),
             "opencode" => Some(Self::Opencode),
             _ => None,
@@ -113,7 +113,7 @@ impl Client {
     pub(super) fn id(self) -> &'static str {
         match self {
             Self::Vscode => "vscode",
-            Self::Cursor => "cursor",
+            Self::GrokBuild => "grokbuild",
             Self::Windsurf => "windsurf",
             Self::Opencode => "opencode",
         }

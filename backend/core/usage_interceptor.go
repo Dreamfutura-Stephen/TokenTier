@@ -30,7 +30,7 @@ type StreamUsage struct {
 type AgentConfig struct {
 	ID         int               `json:"id"`
 	Name       string            `json:"name"`
-	RoutePath  string            `json:"routePath"` // 如 "/v1/cursor"
+	RoutePath  string            `json:"routePath"` // 如 "/v1/grokbuild"
 	ModelMap   map[string]string `json:"modelMap"`  // 如 {"gpt-4": "claude-3.5-sonnet"}
 	Provider   string            `json:"provider"`  // 锁定的渠道池或 TokenNet-P2P
 	IsEnabled  bool              `json:"isEnabled"`

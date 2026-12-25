@@ -57,7 +57,6 @@ const ENGINE_LOGOS: Record<string, FC<{ size?: number }>> = {
   vscode:             LogoVSCode,
   opencode:           LogoOpenCode,
   openclaw:           ({ size }) => <LogoImg src="/icons/openclaw.png" size={size} alt="OpenClaw" />,
-  cursor:             ({ size }) => <LogoImg src="/icons/cursor.png" size={size} alt="Cursor" bg="#1a1a1a" />,
   windsurf:           ({ size }) => <LogoImg src="/icons/windsurf.png" size={size} alt="Windsurf" bg="#203136" />,
   hermes_agent:       ({ size }) => <LogoImg src="/icons/hermes.png" size={size} alt="Hermes Agent" />,
   hermes_desktop:     ({ size }) => <LogoImg src="/icons/hermes.png" size={size} alt="Hermes Desktop" />,

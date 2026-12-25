@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { isTauri, invoke } from '../lib/tauri'
 
-export type VendorType = 'OpenAI' | 'Anthropic' | 'Google' | 'Local' | 'Cursor' | 'Windsurf' | 'Cline'
+export type VendorType = 'OpenAI' | 'Anthropic' | 'Google' | 'Local' | 'Grok Build' | 'Windsurf' | 'Cline'
 export type ChannelStatus = 'ACTIVE' | 'ERROR' | 'INACTIVE'
 
 export interface Channel {

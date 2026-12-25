@@ -153,10 +153,21 @@ final class IslandStrings: ObservableObject {
             return s(zh: "在 Claude 的「设置 → 用量」中查看，或在 Claude Code 输入 /usage。",
                      en: "Open Settings → Usage in Claude, or type /usage in Claude Code.",
                      ja: "Claude の設定 → 使用量を開くか、Claude Code で /usage を入力してください。")
-        case "cursor":
-            return s(zh: "登录 Cursor 控制台，在 Usage 中查看套餐用量和限额。",
-                     en: "Sign in to the Cursor dashboard and check Usage for plan details.",
-                     ja: "Cursor にログインし、ダッシュボードの Usage で確認してください。")
+        case "grokbuild", "cursor":
+            switch issue {
+            case "fork":
+                return s(zh: "旧版 Grok Build 桌面安装未写入官方账单日志。请安装 grok CLI 或官方发行版，登录后在 TokenTier 中刷新。",
+                         en: "Legacy Grok Build desktop install: no official billing logs. Install the Grok CLI or official release, sign in, then refresh in TokenTier.",
+                         ja: "旧版 Grok Build デスクトップでは公式の請求ログがありません。Grok CLI または公式版を入れてログイン後、TokenTier で更新してください。")
+            case "login":
+                return s(zh: "请登录 Grok Build 后重新获取额度。",
+                         en: "Sign in to Grok Build and refresh quota.",
+                         ja: "Grok Build にログインしてから再取得してください。")
+            default:
+                return s(zh: "打开 Grok Build 并登录，或安装 grok CLI 后点击刷新。",
+                         en: "Open Grok Build and sign in, or install the Grok CLI, then refresh.",
+                         ja: "Grok Build を開いてログインするか、grok CLI を入れてから更新してください。")
+            }
         default:
             return s(zh: "登录智能体，在账号或套餐页查看额度。使用 API 时，请到对应供应商的账单页查询。",
                      en: "Sign in and check your account or plan. For API usage, check your provider’s billing page.",
