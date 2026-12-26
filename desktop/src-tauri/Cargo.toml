@@ -1,6 +1,6 @@
 [package]
 name = "tokentier-desktop"
-version = "1.5.3"
+version = "1.6.0"
 edition = "2021"
 authors = ["tokentier Team"]
 description = "tokentier AI Usage Monitor"
