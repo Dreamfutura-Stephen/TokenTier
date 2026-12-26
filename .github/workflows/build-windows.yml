@@ -1,0 +1,66 @@
+name: TokenTier v1.6.0 Windows installer
+on:
+  push:
+    branches: [codex/build-v1.6.0-windows]
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: a3b1339ef46b2ea50be5a8d4695c2a15b2fa937f
+          persist-credentials: false
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Prepare pinned source and tooling
+        run: |
+          if ((git rev-parse HEAD) -ne 'a3b1339ef46b2ea50be5a8d4695c2a15b2fa937f') { throw 'Source revision differs' }
+          rustc -V
+          npm ci --prefix ui --no-audit --no-fund --registry=https://registry.npmjs.org --replace-registry-host=always
+          if ($LASTEXITCODE) { throw 'npm ci failed' }
+          npm install --no-audit --no-fund --no-save --prefix "$env:RUNNER_TEMP/cli" "@tauri-apps/cli@1.6.3"
+      - name: Build the x64 installer
+        run: |
+          & "$env:RUNNER_TEMP/cli/node_modules/.bin/tauri.cmd" build --ci --bundles nsis -- --locked
+          if ($LASTEXITCODE) { throw 'Installer build failed' }
+          git diff --exit-code -- src-tauri/Cargo.lock ui/package-lock.json
+          if ($LASTEXITCODE) { throw 'Dependency lockfile changed' }
+          $bundle = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*.exe')
+          if ($bundle.Count -ne 1) { throw 'Expected one NSIS executable' }
+          Copy-Item $bundle[0].FullName TokenTier-1.6.0-Windows-x64-Setup.exe
+          Get-FileHash TokenTier-1.6.0-Windows-x64-Setup.exe | Format-List
+      - name: Verify install, payload and uninstall
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'TokenTierSmoke'
+          $p = Start-Process .\TokenTier-1.6.0-Windows-x64-Setup.exe -ArgumentList "/S /D=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Setup returned $($p.ExitCode)" }
+          $installed = @(Get-ChildItem "$dir/*.exe" | Where-Object Name -NotMatch 'uninstall')
+          if ($installed.Count -ne 1) { Get-ChildItem $dir; throw 'Missing installed application' }
+          $file = $installed[0]
+          $file.VersionInfo | Format-List FileVersion, ProductVersion, ProductName
+          if ($file.VersionInfo.ProductVersion -notlike '1.6.0*') { throw 'Wrong version' }
+          $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
+          if ([BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes,60)+4) -ne 0x8664) { throw 'Wrong architecture' }
+          $hash = (Get-FileHash $file.FullName).Hash
+          $built = @(Get-ChildItem 'src-tauri/target/release/*.exe' | Get-FileHash)
+          if ($hash -notin $built.Hash) { throw 'Installed binary checksum mismatch' }
+          Write-Host "Verified x64 executable $hash"
+          $remove = Start-Process "$dir/uninstall.exe" -ArgumentList '/S' -Wait -PassThru
+          if ($remove.ExitCode -ne 0 -or (Test-Path $file.FullName)) { throw 'Uninstall did not complete' }
+          Write-Host 'Silent install, payload and uninstall passed'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: TokenTier-1.6.0-Windows-x64
+          path: desktop/TokenTier-1.6.0-Windows-x64-Setup.exe
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
