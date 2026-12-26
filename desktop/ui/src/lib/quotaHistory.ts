@@ -1,6 +1,6 @@
 import { currentWindows, subscriptionId, type LocalChannels } from './localChannels.ts'
 import { invoke, isTauri } from './tauri.ts'
-import type { RelayQuota } from './billingTypes'
+import type { RelayQuota, RelaySnapshot } from './billingTypes'
 import type { Channel } from '../stores/gatewayStore'
 
 const proTiers = [100, 200, 500] as const
@@ -61,6 +61,42 @@ export async function relayHistoryId(id: string, url: string, key: string, quota
   const identity = [id, url, quota.platform, key]
   if (quota.platform === 'sub2api' && quota.scope) identity.push(quota.scope)
   return await balanceHistoryPrefix(JSON.stringify(identity)) + quota.unit
+}
+
+// Independent series keep wallet funds and cumulative site counters out of
+// the key's available balance. Reuse the native numeric history format.
+export async function relaySampleIds(historyId: string) {
+  const [wallet, used, accountUsed] = await Promise.all(['wallet', 'used', 'accountUsed']
+    .map(kind => balanceHistoryPrefix(JSON.stringify([historyId, kind]))))
+  return { wallet: wallet + historyId.split(':').at(-1), used: used + 'credits', accountUsed: accountUsed + 'credits' }
+}
+
+export function relayReadings(snapshot: RelaySnapshot, previous?: RelaySnapshot): Reading[] {
+  const result: Reading[] = []
+  const ids = snapshot.sampleIds
+  function collect(row: RelaySnapshot) {
+    if (row.expiresAt != null && row.expiresAt <= row.checked) return
+    function add(id: string | undefined, value: number | null | undefined) {
+      if (id && value != null && Number.isFinite(value)) result.push({id, point:[row.checked,value,null]})
+    }
+    if (!row.unlimited) add(snapshot.historyId, row.remaining)
+    if (row.platform === 'new-api') {
+      add(ids?.wallet, row.accountRemaining)
+      add(ids?.accountUsed, row.accountUsedCredits)
+    }
+    add(ids?.used, row.usedCredits)
+  }
+  // Preserve the original timestamp when upgrading from a single saved reading.
+  if (previous?.historyId === snapshot.historyId && previous.checked < snapshot.checked) collect(previous)
+  collect(snapshot)
+  return result
+}
+
+// A counter reset or one isolated observation cannot establish interval use.
+export function counterChange(points: Point[]) {
+  if (points.length < 2 || points.some((p,i) => !Number.isSafeInteger(p[1]) || p[1] < 0 ||
+    (i > 0 && (points[i-1][0] >= p[0] || points[i-1][1] > p[1])))) return
+  return points.at(-1)![1] - points[0][1]
 }
 
 export async function balanceHistoryPrefix(identity: string) {

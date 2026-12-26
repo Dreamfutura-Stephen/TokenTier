@@ -1,4 +1,4 @@
-import { resolveBilling } from './billing'
+import { resolveBilling } from './billing.ts'
 import type { BillingConfig, BillingMode } from './billingTypes'
 import type { RequestLog } from './usageMetrics'
 

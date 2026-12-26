@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { Account, RelayQuota } from '../../lib/billingTypes'
 import { cleanApiAddress } from '../../lib/providerDetails'
 import { officialRelay, relayAddresses, relayPlatforms, type RelayPlatform } from '../../lib/relayPlatforms'
-import { relayHistoryId, saveQuotaReadings } from '../../lib/quotaHistory'
+import { relayHistoryId, relayReadings, relaySampleIds, saveQuotaReadings } from '../../lib/quotaHistory'
 import { apiQuotaDraft, apiQuotaUnits, parseApiQuota } from '../../components/ApiQuotaValue'
 import { invoke, isTauri } from '../../lib/tauri'
 import { useAppStore } from '../../stores/appStore'
@@ -91,12 +91,11 @@ export default function RelayDialog({ account, platform, back, close }: { platfo
       const checked = Math.floor(Date.now() / 1000)
       const id = account?.id ?? crypto.randomUUID()
       const historyId = await relayHistoryId(id, url, key, result)
+      const relay = { ...result, checked, historyId, sampleIds:await relaySampleIds(historyId) }
       if (!canQueryRelay(useSources.getState().data, result.platform)) throw 'relay_permission_denied'
       await save({ ...account, id, name: name.trim(), mode: 'api', rules: account?.rules ?? [],
-        apiUrl: url, relayPlatform: result.platform, relay: { ...result, checked, historyId } })
-      if (!result.unlimited && result.remaining != null && (!result.expiresAt || result.expiresAt > checked)) {
-        saveQuotaReadings([{ id: historyId, point: [checked, result.remaining, null] }], checked)
-      }
+        apiUrl: url, relayPlatform: result.platform, relay })
+      saveQuotaReadings(relayReadings(relay, account?.relay), checked)
       close()
     } catch (reason) {
       setError((errors[String(reason)] ?? errors.unavailable)[zh ? 0 : 1])

@@ -26,9 +26,14 @@ export type RelayQuota = {
   usedCredits?: number
   accountUsedCredits?: number
 }
+export type RelaySnapshot = RelayQuota & {
+  checked: number
+  historyId: string
+  sampleIds?: { wallet: string; used: string; accountUsed: string }
+}
 export type Account = {
   relayPlatform?: RelayPlatform | 'auto' // Retain platform when the balance is entered manually.
-  relay?: RelayQuota & { checked: number; historyId: string }
+  relay?: RelaySnapshot
   id: string
   name: string
   mode: Exclude<BillingMode, 'unknown'>

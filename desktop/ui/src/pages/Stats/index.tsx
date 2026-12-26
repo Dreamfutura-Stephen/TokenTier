@@ -20,6 +20,7 @@ import { usePricingConfig } from '../../stores/pricingStore'
 import './billing.css'
 import './insights.css'
 import { agentOf, comparisonLogs, daysIn, localDay } from './insights'
+import { coverage, coverageExport } from './coverage'
 import InsightOverview from './InsightOverview'
 import UsageDetails from './UsageDetails'
 import CostInsights, { CostOverview } from './CostInsights'
@@ -27,7 +28,9 @@ import { costExport, costFormat, savedRate, saveRate } from './costView'
 import { costInsights } from './costMetrics'
 import QuotaInsights from './QuotaInsights'
 import Behavior from './Behavior'
-import ReportGuide from './ReportGuide'
+import ProjectSessions from './ProjectSessions'
+import ReportStudio from './ReportStudio'
+import './reportStudio.css'
 import { reportCopy } from './copy'
 import { sessionGroups } from '../Logs/groups'
 import { resolveBilling } from '../../lib/billing'
@@ -105,8 +108,9 @@ const resolveLogAgent = agentOf
 
 const resolveLogModel = (log: RequestLog) => log.model || '—'
 
-function filterRequestLogs(logs: RequestLog[], range: DateRange) {
+function filterRequestLogs(logs: RequestLog[], range: DateRange, asOf: Date) {
   return logsForRange(logs, parseDateValue(range.start), parseDateValue(range.end))
+    .filter(log=>log.timestampSecs<=asOf.getTime()/1000)
     .sort((a, b) => a.timestampSecs - b.timestampSecs)
 }
 
@@ -127,6 +131,10 @@ export function StatsDateRangeControl({
   const today = toDateInputValue(new Date())
   const todayDate = parseDateValue(today)
   const presets = getPresetRanges(t,i18n.language)
+  if (dateRange.start<today && dateRange.end===today) {
+    presets.unshift({key:'excludeToday',label:i18n.language.startsWith('zh')?'排除今天':'Exclude today',
+      range:{start:dateRange.start,end:toDateInputValue(addDays(todayDate,-1))}})
+  }
   const presetLabel = presets.find(p=>p.range.start===dateRange.start && p.range.end===dateRange.end)?.label ?? t('stats.presetCustom')
 
   useEffect(() => {
@@ -303,7 +311,7 @@ export function StatsDateRangeControl({
 }
 
 type Dimension = 'plan' | 'model' | 'agent' | 'provider' | 'project' | 'account' | 'date'
-type ReportTab = 'overview' | 'usage' | 'cost' | 'quota' | 'activity'
+type ReportTab = 'projects' | 'ai' | 'overview' | 'usage' | 'cost' | 'quota' | 'activity'
 const count = (n: number | null) => n == null ? '—' : compact(n)
 const pct = (n: number, total: number) => total ? (100 * n / total).toFixed(1) + '%' : '—'
 
@@ -392,7 +400,7 @@ export default function Stats() {
   const [billingFilter, setBillingFilter] = useState(allBilling)
   const openLogs = useAppStore(state => state.openLogs)
   const [tab, setTab] = useState<ReportTab>('overview')
-  const [report,setReport] = useState<React.ComponentProps<typeof ReportGuide> | null>(null)
+  const [projectId,setProjectId] = useState<string>()
   const usage = useUsageLogs(0, tab === 'quota')
   const series = useUsageSeries(usage.logs)
   const requestLogs = useMemo(() => usage.logs.filter(log =>
@@ -403,24 +411,28 @@ export default function Stats() {
   }))
   const [model, setModel] = useState('')
   const [filtersOpen, setFiltersOpen] = useState(false)
-  const scopedLogs = useMemo(() => filterBilling(filterRequestLogs(requestLogs, dateRange), config, billingFilter), [requestLogs, dateRange, config, billingFilter])
+  const {scopedLogs,asOf} = useMemo(() => {
+    const asOf=new Date()
+    return {asOf,scopedLogs:filterBilling(filterRequestLogs(requestLogs,dateRange,asOf),config,billingFilter)}
+  }, [requestLogs,dateRange,config,billingFilter])
   const models = useMemo(() => Array.from(new Set(scopedLogs.map(resolveLogModel))).sort(), [scopedLogs])
   const selected = models.includes(model) ? model : ''
   const filteredLogs = useMemo(() => selected ? scopedLogs.filter(log => resolveLogModel(log) === selected) : scopedLogs, [scopedLogs, selected])
   const [monthly, setMonthly] = useState(false)
   const granularity = monthly ? 'month' : dateRange.start === dateRange.end ? 'hour' : 'day'
   const previous = useMemo(()=>{
-    if (tab!=='overview') return []
-    const rows = filterBilling(comparisonLogs(requestLogs,dateRange),config,billingFilter)
+    if (tab!=='overview' && tab!=='projects') return []
+    const rows = filterBilling(comparisonLogs(requestLogs,dateRange,asOf),config,billingFilter)
     return selected ? rows.filter(r=>resolveLogModel(r)===selected) : rows
-  },[tab,requestLogs,dateRange,config,billingFilter,selected])
+  },[tab,requestLogs,dateRange,config,billingFilter,selected,asOf])
   const [view, setView] = useState<'io' | 'total' | 'cache'>('total')
   const [dimension, setDimension] = useState<Dimension>('model')
   const dimensions = {
     plan: t('logs.plan'), model: t('workbench.model'), agent: t('workbench.configAgents'), project: t('stats.project'),
     provider: t('workbench.configProviders'), account: copy('account'), date: copy('date'),
   }
-  const tabs = { overview:copy('overview'), usage: copy('usage'), cost: t('stats.costAnalysis'), quota:copy('quota'), activity: copy('activity') }
+  const zh = i18n.language.startsWith('zh')
+  const tabs = { overview:copy('overview'), usage: copy('usage'), projects:zh?'项目与会话':'Projects & sessions', cost: t('stats.costAnalysis'), quota:copy('quota'), activity: copy('activity') }
   const filterCount = [agent, plan, selected, billingFilter.mode !== 'all', billingFilter.account].filter(Boolean).length
   const logContext = { agent, plan, model: selected, billing: billingFilter }
   const groupBy = tab==='overview' ? 'model' : dimension
@@ -434,12 +446,13 @@ export default function Stats() {
     vendor: groupBy === 'provider' ? id : undefined,
     projectId: groupBy === 'project' ? id : undefined,
   })
-  const groups = useMemo(() => tab==='quota' ? [] : groupRows(filteredLogs, groupBy, config, series), [tab,filteredLogs, groupBy, config, series])
+  const [order,setOrder]=useState<keyof ReturnType<typeof tokenBreakdown> | 'calls' | 'default'>('default')
+  const groups = useMemo(() => tab==='quota' || tab==='ai' || tab==='projects' ? [] : groupRows(filteredLogs, groupBy, config, series), [tab,filteredLogs, groupBy, config, series])
   const totals = useMemo(() => tokenBreakdown(filteredLogs), [filteredLogs])
   const calls = filteredLogs.length
   const costs = useMemo(() => tab === 'cost'
-    ? costInsights(filteredLogs, dateRange, config, new Date(), usage.localChannels) : null,
-    [tab, filteredLogs, dateRange, config, usage.localChannels])
+    ? costInsights(filteredLogs, dateRange, config, new Date(), usage.localChannels, !!filterCount) : null,
+    [tab, filteredLogs, dateRange, config, usage.localChannels, filterCount])
   const summary = useMemo(() => {
     const measured = filteredLogs.some(log => log.usageAvailable !== false)
     const activity = tab === 'activity' && activityTotals(filteredLogs)
@@ -453,10 +466,9 @@ export default function Stats() {
       [t('usage.uncached'), count(totals.fresh), totals.fresh?.toLocaleString()],
       [t('workbench.outputToken'), count(totals.output), totals.output?.toLocaleString()],
       [t('usage.cacheRead'), count(totals.cache), totals.cache?.toLocaleString()],
-      [t('fees.cacheRate'), totals.share == null ? '—' : totals.share.toFixed(2) + '%'],
+      [zh?'缓存读取 / 输入':'Cache reads / input', totals.share == null ? '—' : totals.share.toFixed(2) + '%'],
     ]
-  }, [filteredLogs, tab, calls, totals, t, copy, dateRange])
-  const zh = i18n.language.startsWith('zh')
+  }, [filteredLogs, tab, calls, totals, t, copy, dateRange, zh])
   const { amounts } = useMemo(() => costFormat(i18n.language, rate), [i18n.language, rate])
   const columns = tab === 'usage' || tab === 'overview'
     ? [t('usage.uncached'), t('workbench.outputToken'), t('usage.cacheRead'), t('usage.cacheWrite'), t('stats.totalToken')]
@@ -465,7 +477,12 @@ export default function Stats() {
     : [copy('days'), t('logs.sessions'), t('stats.callShare'), t('stats.totalToken')]
   const withMedia = tab !== 'activity' && filteredLogs.some(log => log.media)
   const headings = [dimensions[groupBy], t('stats.calls'), ...(withMedia ? [t('media.usage')] : []), ...columns]
-  const rows = useMemo(() => groups.map(({ id, name, items, totals }) => {
+  const sortedGroups = useMemo(()=>{
+    if (tab!=='usage'||order==='default') return groups
+    const value = (g:typeof groups[number])=>order==='calls'?g.items.length:g.totals[order]??-1
+    return [...groups].sort((a,b)=>value(b)-value(a))
+  },[groups,order,tab])
+  const rows = useMemo(() => sortedGroups.map(({ id, name, items, totals }) => {
     const total = items.some(log => log.usageAvailable !== false) ? totals.total : null
     const cost = tab === 'cost' && billingDisplay(items, config, 12)
     const activity = tab === 'activity' && activityTotals(items)
@@ -475,14 +492,23 @@ export default function Stats() {
       : [totals.fresh, totals.output, totals.cache, totals.write, total]
     if (withMedia) values.unshift(mediaText(mediaTotals(items), t) || '—')
     return { id, label: name || t(groupBy === 'project' ? 'logs.unknownProject' : 'fees.unknown'), calls: items.length, values }
-  }), [groups, calls, config, groupBy, tab, t, withMedia, amounts])
-  const exportRows = () => downloadReport([...(costs ? costExport(costs, i18n.language, rate) : []), headings, ...rows.map(row => [
+  }), [sortedGroups, calls, config, groupBy, tab, t, withMedia, amounts])
+  const exportRows = () => downloadReport([
+    ...(tab==='overview' ? coverageExport(coverage(filteredLogs,previous,dateRange,asOf),zh) : []),
+    ...(costs ? costExport(costs, i18n.language, rate) : []), headings, ...rows.map(row => [
     row.label, String(row.calls), ...row.values.map(value => String(value ?? '')),
   ])], dateRange)
   const [limit, setLimit] = useState(50)
 
+  const reportLogs = useMemo(()=>tab!=='ai'?[]:filterBilling(requestLogs,config,billingFilter).filter(r=>
+    (!selected||resolveLogModel(r)===selected) && (projectId===undefined||(r.projectId??'')===projectId)),
+    [tab,requestLogs,config,billingFilter,selected,projectId])
+  const reportScope = {...logContext,...dateRange,projectId}
+  const switchTab = (key:ReportTab)=>{
+    if(key!=='ai' && key!=='projects') setProjectId(undefined)
+    setTab(key)
+  }
   return <div className="stats-shell report">
-    {report && <ReportGuide {...report}/>}
     <header className="stats-hero">
       <h1>{t('nav.stats')}</h1>
       <StatsDateRangeControl dateRange={dateRange} onDateRangeChange={range => {
@@ -494,14 +520,11 @@ export default function Stats() {
         <span className="material-symbols-outlined" aria-hidden="true">filter_list</span>
         {copy('filters')}{filterCount > 0 && ' · ' + filterCount}
       </button>
-      <button className="report-control" title={copy('export')} aria-label={copy('export')} disabled={!calls} onClick={exportRows}>
+      {tab!=='ai' && tab!=='projects' && <button className="report-control" title={copy('export')} aria-label={copy('export')} disabled={!calls} onClick={exportRows}>
         <span className="material-symbols-outlined" aria-hidden="true">download</span>
-      </button>
-      <button className="guide-primary" onClick={()=>{
-        const rows=filterBilling(requestLogs,config,billingFilter)
-        setReport({sourceLogs:selected?rows.filter(r=>resolveLogModel(r)===selected):rows,range:dateRange,
-          config,snapshot:usage.localChannels,filtered:!!filterCount,close:()=>setReport(null)})
-      }}><span className="material-symbols-outlined" aria-hidden="true">auto_awesome</span>{copy('ai')}</button>
+      </button>}
+      {tab!=='ai' && <button className="guide-primary" onClick={()=>switchTab('ai')}>
+        <span className="material-symbols-outlined" aria-hidden="true">auto_awesome</span>{zh?'生成报告':'Create report'}</button>}
       </>}
     </header>
     {tab!=='quota' && filtersOpen && <div className="fee-filters">
@@ -515,15 +538,23 @@ export default function Stats() {
       <button onClick={() => { setBillingFilter(allBilling); setAgent(''); setPlan(''); setModel('') }}>{t('common.reset')}</button>
     </div>}
     <div className="report-tabs">
-      {(Object.keys(tabs) as ReportTab[]).map(key => <button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{tabs[key]}</button>)}
-      {tab!=='quota' && <button className="report-link" disabled={!calls} onClick={() => showLogs()}>{t('fees.details')} →</button>}
+      {(Object.keys(tabs) as (keyof typeof tabs)[]).map(key => <button key={key} aria-pressed={tab === key} onClick={() => switchTab(key)}>{tabs[key]}</button>)}
+      <button aria-pressed={tab==='ai'} onClick={()=>switchTab('ai')}>{copy('ai')}</button>
+      {tab!=='quota' && tab!=='ai' && tab!=='projects' && <button className="report-link" disabled={!calls} onClick={() => showLogs()}>{t('fees.details')} →</button>}
     </div>
     {!(tab==='quota' ? usage.quotaAllowed : usage.usageAllowed) ? <SourceAccess quota={tab==='quota'} /> : tab==='quota' ? <QuotaInsights allLogs={usage.logs} range={dateRange} config={config} snapshot={usage.localChannels}
       observedAt={Math.max(usage.observedAt, usage.receivedAt ?? 0)} failed={usage.quotaFailed} refresh={usage.refreshQuota} /> : <>
     {(usage.scanning || usage.warnings.length > 0 || !calls) && <UsageStatus {...usage} />}
     {!calls && costs && <><PriceInfo /><CostInsights rate={rate} data={costs} range={dateRange} /></>}
-    {!calls ? <p className="report-empty">{t(usage.scanning ? 'usage.scanning' : 'workbench.emptyUsageDesc')}</p> : tab==='overview'
-      ? <InsightOverview series={series} logs={filteredLogs} previous={previous} config={config} context={{...logContext,...dateRange}} range={dateRange} />
+    {tab==='ai' ? <>
+      {projectId!==undefined && <button className="report-control" onClick={()=>setProjectId(undefined)}>
+        {reportLogs[0]?.projectName||t('logs.unknownProject')} ×</button>}
+      <ReportStudio key={JSON.stringify(reportScope)} logs={reportLogs} scope={reportScope} config={config}
+        snapshot={usage.localChannels} active={!usage.scanning} allLogs={usage.logs}/>
+    </> : !calls ? <p className="report-empty">{t(usage.scanning ? 'usage.scanning' : 'workbench.emptyUsageDesc')}</p> : tab==='overview'
+      ? <InsightOverview asOf={asOf} onProject={id=>{setProjectId(id);setTab('projects')}} series={series} logs={filteredLogs} previous={previous} config={config} context={{...logContext,...dateRange}} range={dateRange} />
+      : tab==='projects' ? <ProjectSessions logs={filteredLogs} previous={previous} config={config}
+        context={{...logContext,...dateRange}} initialProjectId={projectId} onProjectChange={setProjectId}/>
       : <>
       {costs ? <CostOverview data={costs} rate={rate} onRateChange={value => { setRate(value); saveRate(value) }} /> : <dl>{summary.map(([label,value,hint]) => <div key={label} title={hint}><dt>{label}</dt><dd>{(value ?? '—').split(' · ').map(line => <div key={line}>{line}</div>)}</dd></div>)}</dl>}
       <div className={'report-charts is-' + tab}>
@@ -548,6 +579,9 @@ export default function Stats() {
       {tab==='activity' && <Behavior key={JSON.stringify([dateRange,logContext])} logs={filteredLogs} range={dateRange} local/>}
       <div className="report-line">
         <h2>{copy('details')}</h2>
+        {tab==='usage' && <select aria-label={zh?'排序':'Sort'} value={order} onChange={e=>setOrder(e.target.value as typeof order)}>
+          {Object.entries({default:zh?'默认排序':'Default order',total:t('stats.totalToken'),fresh:t('usage.uncached'),output:t('workbench.outputToken'),cache:t('usage.cacheRead'),write:t('usage.cacheWrite'),calls:t('stats.calls')}).map(([id,name])=><option key={id} value={id}>{id==='default'?'':'↓ '}{name}</option>)}
+        </select>}
         <select aria-label={copy('group')} value={dimension} onChange={e => {setDimension(e.target.value as Dimension); setLimit(50)}}>
           {(Object.keys(dimensions) as Dimension[]).map(key => <option key={key} value={key}>{dimensions[key]}</option>)}
         </select>

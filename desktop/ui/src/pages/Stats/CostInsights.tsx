@@ -59,7 +59,7 @@ export function CostOverview({ data, rate, onRateChange }: {
 }) {
   const { i18n } = useTranslation()
   const zh = i18n.language.startsWith('zh')
-  const { readings, headings, rows, inferenceNote } = costView(data, i18n.language, rate)
+  const { readings, headings, rows, inferenceNote, planNote } = costView(data, i18n.language, rate)
   const [draft, setDraft] = useState<string | null>(null)
   const { bill } = data
   return <section className="cost-overview">
@@ -67,7 +67,9 @@ export function CostOverview({ data, rate, onRateChange }: {
       <dt>{label}</dt><dd>{value.split(' · ').map(line => <div key={line}>{line}</div>)}<small>{note}</small></dd>
     </div>)}</dl>
     <div className="cost-comparison-head">
-      {!!rows.length && <h2>{zh ? '套餐与按量调用对比' : 'Subscriptions vs. pay as you go'}</h2>}
+      {!!rows.length && <h2>{planNote
+        ? (zh ? '共享套餐 · ' : 'Shared plans · ') + costFormat(i18n.language, rate).amounts(data.planAmounts)
+        : (zh ? '套餐与按量调用对比' : 'Subscriptions vs. pay as you go')}</h2>}
       <label>
         {zh ? '估算汇率（非实时）' : 'Estimated rate (not live)'} · 1 USD =
         <input type="number" inputMode="decimal" step="any" min="0" value={draft ?? rate}
@@ -84,6 +86,7 @@ export function CostOverview({ data, rate, onRateChange }: {
       </label>
     </div>
     {!!rows.length && <>
+      {planNote && <p className="cost-inference">{planNote}</p>}
       <div className="report-scroll"><table>
         <thead><tr>{headings.map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
         <tbody>{rows.map(({ id, cells, source, periods }) => <tr key={id} title={[...periods].sort().join(' / ')}>
@@ -119,10 +122,10 @@ export default function CostInsights({ data, range, rate }: { data: Data; range:
   const { money, amounts } = costFormat(i18n.language, rate)
 
   return <section className="cost-insights">
-    {(!!data.bill.actualCount || !!savings.calls) && <>
+    {(!!data.bill.actualCount || (!data.filtered && !!data.bill.apiCostCount) || !!savings.calls) && <>
       <div className="cost-readings">
         {!!data.bill.actualCount && <>
-          <div>{zh ? '其中 API 实付' : 'Billed API cost'}<b>{amounts(data.bill.actualAmounts)}</b></div>
+          {!data.filtered && <div>{zh ? '其中 API 实付' : 'Billed API cost'}<b>{amounts(data.bill.actualAmounts)}</b></div>}
           <div>{zh ? 'API 实付 / 百万 Token' : 'API spend / 1M tokens'}
             <b>{perMillion ? amounts({ [perMillion.currency]: perMillion.value }) : '—'}</b></div>
           <div>{zh ? 'API 实付 / 会话' : 'API spend / session'}
@@ -130,12 +133,17 @@ export default function CostInsights({ data, range, rate }: { data: Data; range:
           <div>{zh ? '预计本月 API 消费' : 'Projected API spend this month'}
             <b>{forecast ? amounts(forecast) : '—'}</b></div>
         </>}
+        {!data.filtered && data.bill.apiCostCount > data.bill.actualCount &&
+          <div>{zh ? '其中 API 估算' : 'Estimated API cost'}<b>{amounts(data.bill.estimatedAmounts)}</b>
+            <small>{zh ? `规则 ${data.bill.estimated} 次 · 官价 ${data.bill.apiFallbackCount} 次`
+              : `${data.bill.estimated} by rule · ${data.bill.apiFallbackCount} at list price`}</small>
+          </div>}
         {!!savings.calls && <div>{zh ? '缓存读取节约估算' : 'Est. cache read savings'}
           <b>{savings.usd !== null ? money('USD', savings.usd) : '—'}</b>
           <small>{t('fees.priced')} {savings.priced}/{savings.calls}</small>
         </div>}
       </div>
-      <details>
+      {(!!data.bill.actualCount || !!savings.calls) && <details>
         <summary>{zh ? '计算依据与覆盖范围' : 'Calculation and coverage'}</summary>
         {!!data.bill.actualCount && <p>{zh
           ? '仅计算同币种且实付完整的数据。百万 Token 成本限文本请求，会话均价仅计已关联会话的 API 调用。本月预测要求范围覆盖月初至今天，按已过日期的日均实付外推，至少需 3 个已结束的活跃日。'
@@ -143,7 +151,7 @@ export default function CostInsights({ data, range, rate }: { data: Data; range:
         {!!savings.calls && <p>{zh
           ? '缓存读取量乘以同档非缓存输入与缓存读取的单价差。仅比较有标准报价的文本调用，未扣除写入费用，不代表实际退款。'
           : 'Cache reads × the difference between uncached and cached rates in the same tier. Quoted text calls only. Excludes writes and does not indicate an actual refund.'}</p>}
-      </details>
+      </details>}
     </>}
     <RateHistory range={range} />
   </section>

@@ -13,6 +13,7 @@ import { invoke, isTauri, openExternalUrl } from '../lib/tauri'
 import CreditUsageDetails from './CreditUsageDetails'
 import { pastedCredits, pastedCreditUsage } from '../lib/buddyCredits'
 import { quotaGuide, readOnlyAgents } from '../lib/detectedAgents'
+import { canQueryRelay, useSources } from '../stores/sourceStore'
 import { useBillingStore } from '../stores/billingStore'
 import { quotaSourceCopy } from './quotaSourceCopy'
 import './BillingOverview.css'
@@ -171,6 +172,9 @@ function QuotaEntry({ row, now }: { row: QuotaRow; now: number }) {
                 {!ratio && quota?.limit != null && quota.limit > 0 && <span className="quota-muted"> / {quota.limit.toLocaleString(locale)}</span>}
               </strong>
             </div>}
+          {!quota?.expired && row.relay?.accountRemaining != null && <small>
+            {locale.startsWith('zh') ? '账户余额' : 'Account balance'} {row.relay.accountRemaining.toLocaleString(locale,{maximumFractionDigits:8})} {unit}
+          </small>}
           {!row.windows && <CreditUsageDetails usage={row.creditUsage} />}
         </td>
         {!i && <td className="quota-today" rowSpan={periods.length} title={tokens?.toLocaleString(locale)}>
@@ -205,7 +209,9 @@ export function BillingOverview({ allLogs, snapshot, channels, now, logs, failed
   const { t, i18n } = useTranslation()
   const config = useBillingStore(s => s.config)
   const deductions = useMemo(() => apiDeductions(allLogs, config, Math.floor(now)), [allLogs, config, now])
-  const rows = useMemo(() => quotaRows(snapshot, channels, logs, config, now, deductions), [snapshot, channels, logs, config, now, deductions])
+  const sources = useSources(s => s.data)
+  const rows = useMemo(() => quotaRows(snapshot, channels, logs, config, now, deductions)
+    .filter(row => !row.relay || canQueryRelay(sources,row.relay.platform)), [snapshot, channels, logs, config, now, deductions, sources])
   const [subscription, api, other, account, period, , reset, status, noSub, noAPI] = copy[i18n.language] ?? copy.en
   const devices = rows.filter(r => r.device && r.mode === 'unknown')
   const secondary = devices.filter(row => row.tokens == null && !readOnlyAgents.some(tool => tool.key === row.device))

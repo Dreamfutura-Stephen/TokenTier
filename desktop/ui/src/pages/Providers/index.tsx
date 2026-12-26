@@ -16,7 +16,7 @@ import { useUsageLogs } from '../../lib/usage'
 import { useAppStore } from '../../stores/appStore'
 import { useBillingStore } from '../../stores/billingStore'
 import { useGatewayStore } from '../../stores/gatewayStore'
-import { useSources } from '../../stores/sourceStore'
+import { canQueryRelay, useSources } from '../../stores/sourceStore'
 import { cycle, groupSubscriptions, quotaData } from '../Stats/quotaData'
 import RelayDialog from './RelayDialog'
 import Purchases, { PurchaseDialog } from './Purchases'
@@ -54,7 +54,8 @@ export default function Providers() {
   const { t, i18n } = useTranslation()
   const zh = i18n.language.startsWith('zh')
   const setPage = useAppStore(s => s.setPage)
-  const allowed = useSources(s => !!s.data?.quota.enabled)
+  const sources = useSources(s => s.data)
+  const allowed = !!sources?.quota.enabled
   const { ready, config, error, load } = useBillingStore()
   const channels = useGatewayStore(s => s.channels)
   const [relay, setRelay] = useState<{ account?: Account; platform: RelayPlatform | 'auto' }>()
@@ -178,7 +179,7 @@ export default function Providers() {
       </div>
       {ledger ? <Purchases key={ledger.provider ?? ''} provider={ledger.provider}
         rows={ledger.provider ? byName(ledger.provider) : receipts} clear={() => setLedger({})}/> : <>
-      {deductions.size > 0 && usage.warnings.length > 0 && <p role="alert">{zh ? '部分调用记录未能读取，余额估算可能不完整。' : 'Missing usage records may affect balance estimates.'}</p>}
+      {deductions.size > 0 && usage.warnings.some(code => code !== 'grokbuild_time') && <p role="alert">{zh ? '部分调用记录未能读取，余额估算可能不完整。' : 'Missing usage records may affect balance estimates.'}</p>}
       {!apis.length && !detected.length && !other.length ? <div className="pv-empty">{zh ? '还没有 API 供应商，可手动填写地址、额度和单价。' : 'Add an API provider to record its address, quota and rates.'}</div>
         : <div className="pv-table"><table><thead><tr>
           {(zh ? ['供应商 / API 地址', '剩余 / 总额度', '累计实付', '费率 · 输入 / 输出', '操作'] : ['Provider / API URL', 'Left / total', 'Total paid', 'Input / output', 'Action']).map(label => <th key={label}>{label}</th>)}
@@ -194,17 +195,18 @@ export default function Providers() {
             const rule = account && effectiveRule(account, now)
             const deduction = account && deductions.get(account.id)
             const quota = row.quota
+            const relayAllowed = row.relay && canQueryRelay(sources,row.relay.platform)
             const code = row.manualUnit ?? (quota?.unit === 'balance' ? row.channel?.currency : quota?.unit)
             return <tr key={row.id}>
               <th scope="row">{name}{url && <small>{url}</small>}
-                {allowed && row.relay && <small>{relayLabel(row.relay, zh)} · {stamp(row.relay.checked, i18n.language)}</small>}
+                {relayAllowed && row.relay && <small>{relayLabel(row.relay, zh)} · {stamp(row.relay.checked, i18n.language)}</small>}
                 {account && !deduction?.counted && !row.channel && !config.assignments.some(a => a.accountId === account.id) &&
                   <small>{zh ? '未关联本机用量' : 'No usage linked'}</small>}</th>
-              <td>{row.relay && !allowed ? (zh ? '未授权' : 'Access disabled') : quota?.expired ? (zh ? '已到期' : 'Expired')
+              <td>{row.relay && !relayAllowed ? (zh ? '未授权' : 'Access disabled') : quota?.expired ? (zh ? '已到期' : 'Expired')
                 : row.relay?.unlimited ? unlimitedLabel(row.relay.scope, zh) : quota?.remaining == null ? '—' : <>{number(quota.remaining)}
                 {quota.limit != null && ' / ' + number(quota.limit)} {unit(code)}</>}
-                {(!row.relay || allowed) && <CreditUsageDetails usage={row.creditUsage} />}
-                {allowed && !quota?.expired && row.relay?.accountRemaining != null &&
+                {(!row.relay || relayAllowed) && <CreditUsageDetails usage={row.creditUsage} />}
+                {relayAllowed && !quota?.expired && row.relay?.accountRemaining != null &&
                   <small>{zh ? '账户余额' : 'Account balance'} {number(row.relay.accountRemaining)} {unit(code)}</small>}
                 {deduction && (!row.creditUsage || deduction.skipped || usage.scanning || !usage.usageAllowed) && <small title={account?.apiQuotaFrom ? stamp(account.apiQuotaFrom - 1, i18n.language) : undefined}>
                   {!usage.usageAllowed ? (zh ? '未授权用量' : 'Usage disabled') : usage.scanning ? t('common.loading')

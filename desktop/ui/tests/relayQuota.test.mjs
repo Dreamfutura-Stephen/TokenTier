@@ -121,3 +121,44 @@ test('manual relay balances deduct local usage until a site reading replaces the
   assert.equal(apiDeductions([log], cfg, now).get(account.id).remaining, 13)
   assert.equal(apiDeductions([log], { ...cfg, accounts: [{ ...manual, relay }] }, now).size, 0)
 })
+
+test('unlimited New API keys keep wallet trends and counters independent, including the pre-upgrade snapshot', async () => {
+  const { relaySampleIds, relayReadings, counterChange } = await import('../src/lib/quotaHistory.ts')
+  const previous = { ...relay, scope:'key', unlimited:true, limit:null, remaining:null,
+    accountRemaining:91, usedCredits:50, accountUsedCredits:100 }
+  const read = (r, history={}) => quotaData(undefined,history,now,[],{...config,accounts:[{...account,relay:r}]},new Map()).rows
+  const [key, wallet] = read(previous)
+  assert.equal(key.current,undefined)
+  assert.equal(key.unlimited,true)
+  assert.equal(wallet.relayScope,'account')
+  assert.equal(wallet.current,91)
+  assert.deepEqual(wallet.points,[[now-10,91,null]])
+  const next = { ...previous, checked:now, accountRemaining:0, usedCredits:60, accountUsedCredits:123,
+    sampleIds:await relaySampleIds(historyId) }
+  const readings = relayReadings(next, previous)
+  assert.equal(readings.length,6)
+  const history = decodeHistory(JSON.stringify(appendReadings({},readings,now)))
+  assert.equal(Object.keys(history).length,3)
+  const [key2,wallet2]=read(next,history)
+  assert.equal(key2.points.length,0)
+  assert.deepEqual(wallet2.points,[[now-10,91,null],[now,0,null]])
+  assert.equal(counterChange(key2.usedPoints),10)
+  assert.equal(counterChange(wallet2.usedPoints),23)
+  assert.equal(counterChange([[1,5,null],[2,2,null],[3,6,null]]),undefined)
+  assert.equal(counterChange([[1,5,null]]),undefined)
+  assert.equal(relayReadings(next,{...previous,historyId:'other'}).length,3)
+  assert.equal(relayReadings({...next,expiresAt:now}).length,0)
+  assert.equal(relayReadings({...next,unlimited:false,remaining:11}).length,4)
+})
+
+test('relay usage compares the selected endpoints and retains equal readings seconds apart', async () => {
+  const { counterChange, periodHistory } = await import('../src/lib/quotaHistory.ts')
+  const first = new Date(2026, 1, 2, 9, 27, 5).getTime() / 1000
+  const points = [[first - 86400, 20, null], [first, 95, null], [first + 2, 95, null]]
+  const id = 'balance:' + 'a'.repeat(32) + ':credits'
+  const history = appendReadings({}, points.map(point => ({ id, point })), first + 2)
+  const today = periodHistory(history[id], { start: '2026-02-02', end: '2026-02-02' })
+  assert.deepEqual(today.points, points.slice(1))
+  assert.equal(counterChange(today.points), 0)
+  assert.equal(counterChange(history[id]), 75)
+})

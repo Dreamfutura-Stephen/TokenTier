@@ -11,7 +11,7 @@ const oldGateways = [
 ]
 
 test('directory uses distinct identifiers for detected desktop apps, CLIs and extensions', () => {
-  assert.equal(directory.length, 47)
+  assert.equal(directory.length, 48)
   assert.equal(directory.length, new Set(keys(directory)).size)
   assert.equal(directory.some(agent => agent.key === 'custom'), false)
   assert.deepEqual(keys(directory.filter(agent => 'descKey' in agent)), oldGateways)
@@ -39,6 +39,8 @@ test('an extension does not imply installation of either standalone edition', ()
 test('management searches all entries by localized name, identifier or command', () => {
   assert.deepEqual(keys(searchAgents(directory, '通义灵码')), ['lingma'])
   assert.deepEqual(keys(searchAgents(directory, 'trae-cn')), ['trae_cn'])
+  assert.deepEqual(keys(searchAgents(directory, 'Grok Build')), ['grokbuild'])
+  assert.deepEqual(keys(searchAgents(directory, 'xAI')), ['grokbuild'])
   assert.deepEqual(keys(searchAgents(directory, 'mmx')), ['mmx'])
   assert.deepEqual(keys(searchAgents(directory, 'github copilot')), ['copilot_cli', 'copilot'])
   assert.deepEqual(keys(searchAgents(directory, 'claude code')), ['claudecode', 'claudecode_desktop', 'claudecode_vscode'])

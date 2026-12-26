@@ -170,6 +170,8 @@ test('configured exchange rules outrank list estimates and partial debits remain
   assert.equal(data.bill.estimated, 1)
   assert.equal(data.bill.apiFallbackCount, 0)
   assert.deepEqual(data.total, {CNY:36})
+  assert.equal(Number(data.bill.estimatedAmounts.CNY), 12)
+  assert.equal(Number(data.bill.actualAmounts.CNY), 24)
   assert.equal(data.excluded, 1)
   assert.equal(Number(data.bill.officialAmounts.USD), 6)
 })
@@ -254,4 +256,45 @@ test('native M Plan history contributes only to comparison, with editable CNY pe
   assert.equal(price([{...synced,routed:undefined}]).subscriptions.length,0)
   snapshot.quota.accounts.push({...account,number:2})
   assert.equal(price([native]).subscriptions.length,0)
+})
+
+test('filtered scope treats the shared plan as context while API charges add across projects', async () => {
+  const { costExport, costView } = await import('../src/pages/Stats/costView.ts')
+  const { reportData } = await import('../src/pages/Stats/reportData.ts')
+  const cfg = { ...config, accounts:[{ ...config.accounts[0], monthly:'31' }] }
+  const dates = { start:'2026-01-05', end:'2026-01-05' }
+  const timestampSecs = +new Date(2026, 0, 5, 12)/1000
+  const projects = ['private-a','private-b'].map((projectId,i) => [
+    { ...log, projectId, timestampSecs },
+    { ...api, projectId, timestampSecs, billedAmount:String(i+1) },
+    { ...api, projectId, timestampSecs, billedAmount:undefined },
+    { ...api, projectId, timestampSecs, billedAmount:undefined, model:'custom-unpriced' },
+  ])
+  const report = (rows, scope) => reportData(rows, [], cfg, dates, {prices:true}, undefined, now, scope).costAnalysis
+  for (const [i,rows] of projects.entries()) {
+    const filtered = report(rows, { projectId:rows[0].projectId })
+    assert.deepEqual(filtered.scopeTypes, ['project'])
+    assert.equal(filtered.planTreatment, 'context_only_do_not_sum_across_filters')
+    assert.equal(filtered.estimatedCost, undefined)
+    assert.equal(filtered.subscriptions[0].multiple, null)
+    assert.equal(filtered.proratedPlans.USD, 1)
+    assert.equal(Number(filtered.actualAPI.USD), i+1)
+    assert.equal(Number(filtered.estimatedAPI.USD), 2)
+    assert.equal(filtered.unpricedAPICalls, 1)
+    assert.doesNotMatch(JSON.stringify(filtered), /private-/)
+    const data = costInsights(rows, dates, cfg, now, undefined, true)
+    const view = costView(data,'zh')
+    assert.deepEqual(view.readings.map(r => r[1]), ['USD '+(i+1)+'.00','USD 2.00','1'])
+    assert.equal(view.rows[0].multiple, null)
+    const csv = costExport(data,'zh').flat().join(' ')
+    assert.match(csv, /不可跨项目/)
+    assert.doesNotMatch(csv, /预估总成本|已知成本估算|价值倍数/)
+  }
+  assert.equal(report(projects.flat(), {model:'secret-model'}).estimatedCost, undefined)
+  assert.deepEqual(report(projects.flat(), {projectId:''}).scopeTypes, ['project'])
+  const account = report(projects.flat())
+  assert.equal(account.estimatedCost.USD, 8)
+  assert.equal(account.proratedPlans.USD, 1)
+  assert.equal(Number(account.actualAPI.USD), 3)
+  assert.equal(Number(account.estimatedAPI.USD), 4)
 })

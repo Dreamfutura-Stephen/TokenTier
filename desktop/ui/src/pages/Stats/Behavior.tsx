@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { invoke } from '../../lib/tauri'
 import { hasTranscript, type RequestLog } from '../../lib/usageMetrics'
 import { behavior, promptCategory, type Range } from './insights'
+import { agentOverlap } from './changeMetrics'
+import './changeMetrics.css'
 import { sessionGroups } from '../Logs/groups'
 
 type Message = {role:string; text:string; timestampSecs?:number}
@@ -22,7 +24,7 @@ function PromptSample({logs,range}:{logs:RequestLog[];range:Range}) {
     const result:Record<string,number> = {}
     const start = +new Date(range.start+'T00:00:00')
     const end = +new Date(range.end+'T23:59:59.999')
-    const recent = sessionGroups([...logs].reverse().filter(r=>r.eventId)).slice(0,20)
+    const recent = sessionGroups([...logs].reverse().filter(r=>r.eventId && hasTranscript(r))).slice(0,20)
     for (const [row] of recent) {
       if (!active.current) return
       const transcript = await invoke<{messages:Message[]}>('get_session_messages',{eventId:row.eventId}).catch(()=>null)
@@ -48,6 +50,7 @@ export default function Behavior({logs,range,local}:{logs:RequestLog[];range:Ran
   const {t,i18n}=useTranslation()
   const zh=i18n.language.startsWith('zh')
   const {hours,streak} = useMemo(()=>behavior(logs),[logs])
+  const {minutes,overlap,combinations} = useMemo(()=>agentOverlap(logs),[logs])
   const max = Math.max(...hours)
   const label = (hour:number)=>String(hour).padStart(2,'0')+':00'
   const peak = hours.indexOf(max)
@@ -63,6 +66,18 @@ export default function Behavior({logs,range,local}:{logs:RequestLog[];range:Ran
         {[0,3,6,9,12,15,18,21].map(n=><span key={n} style={{gridArea:'8 / '+(n+2)+' / 9 / span 3'}}>{label(n)}</span>)}
       </div>
       <p>{zh?'调用最集中的时段':'Peak hour'} · {weekdays[Math.floor(peak/24)]} {label(peak%24)} · {max.toLocaleString()} {zh?'次调用':'calls'}</p>
+    </div>
+    <div className="report-charts agent-overlap">
+      <div className="report-line">
+        <h2>{zh?'多智能体同分钟活跃':'Multiple agents in the same minute'}</h2>
+        <b>{minutes ? (100*overlap/minutes).toFixed(1)+'%' : '—'}</b>
+      </div>
+      <p>{overlap.toLocaleString()} / {minutes.toLocaleString()} {zh?'个活跃分钟内有多个智能体发起调用，不代表实际并行时长。':'active minutes had calls from multiple agents. This does not measure concurrent runtime.'}</p>
+      {combinations.slice(0,5).map(({agents,minutes:n})=><div key={JSON.stringify(agents)}>
+        <span>{agents.join(' + ')}</span>
+        <progress value={n} max={overlap}/>
+        <b>{n.toLocaleString()} {zh?'分钟':'min'}</b>
+      </div>)}
     </div>
     {local && logs.some(l=>hasTranscript(l) && l.sessionId && l.eventId) && <PromptSample logs={logs} range={range}/>}
   </>

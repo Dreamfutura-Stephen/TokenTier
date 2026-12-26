@@ -1,6 +1,6 @@
 import { sameQuotaCycle, type Point } from '../../lib/quotaHistory.ts'
 
-export function quotaPaths(points: Point[], percent: boolean, x: (t: number) => number, y: (n: number) => number) {
+export function quotaPaths(points: Point[], percent: boolean, x: (t: number) => number, y: (n: number) => number, cumulative = false) {
   const paths = { path: '', bridge: '' }
   let last: keyof typeof paths | undefined
   let previous = ''
@@ -10,7 +10,7 @@ export function quotaPaths(points: Point[], percent: boolean, x: (t: number) => 
     if (i) {
       const before = points[i - 1]
       // A dashed connector is visual context only. It never creates samples for forecasts.
-      const continuous = percent ? sameQuotaCycle(before, point) : at - before[0] <= 1800 && value <= before[1]
+      const continuous = percent ? sameQuotaCycle(before, point) : at - before[0] <= 1800 && (cumulative ? value >= before[1] : value <= before[1])
       const kind = continuous ? 'path' : 'bridge'
       if (kind !== last) paths[kind] += 'M' + previous
       paths[kind] += 'L' + position

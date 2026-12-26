@@ -202,7 +202,7 @@ function referenceRule(log: RequestLog, config: BillingConfig, valid: (rule: Rul
 }
 
 export function summarizeBilling(logs: RequestLog[], config: BillingConfig & { catalog?: Catalog }, minimumDigits = 0) {
-  const sums = new Map<string, Fraction>()
+  const ruleEstimates = new Map<string, Fraction>()
   const custom = new Map<string, Fraction>()
   const official = new Map<string, Fraction>()
   const apiFallback = new Map<string, Fraction>()
@@ -254,7 +254,6 @@ export function summarizeBilling(logs: RequestLog[], config: BillingConfig & { c
     if (log.billedAmount != null && log.billedCurrency) {
       const amount = decimal(log.billedAmount)
       if (!amount || !currencyCode.test(log.billedCurrency)) continue
-      sums.set(log.billedCurrency, add(sums.get(log.billedCurrency) ?? zero, amount))
       actuals.set(log.billedCurrency, add(actuals.get(log.billedCurrency) ?? zero, amount))
       billed++
       continue
@@ -270,7 +269,7 @@ export function summarizeBilling(logs: RequestLog[], config: BillingConfig & { c
     }
     const amount = convert(units, rule)
     if (debit) actuals.set(rule.currency, add(actuals.get(rule.currency) ?? zero, amount))
-    sums.set(rule.currency, add(sums.get(rule.currency) ?? zero, amount))
+    else ruleEstimates.set(rule.currency, add(ruleEstimates.get(rule.currency) ?? zero, amount))
   }
 
   function amountsFor(values: Map<string, Fraction>, keepSmall = false): Record<string, string> {
@@ -292,6 +291,7 @@ export function summarizeBilling(logs: RequestLog[], config: BillingConfig & { c
   }
   const units: Record<string, string> = Object.fromEntries(Array.from(raw, ([unit, amount]) =>
     [unit, format(amount, 12).replace(/\.?0+$/, '')]))
+  const sums = combined(actuals, ruleEstimates)
   const amounts = amountsFor(sums)
   const officialAmounts = amountsFor(official, true)
   return {
@@ -299,6 +299,7 @@ export function summarizeBilling(logs: RequestLog[], config: BillingConfig & { c
     equivalentAmounts: custom.size ? amountsFor(combined(official, custom), true) : officialAmounts, equivalentCount,
     officialAmounts, officialCount,
     apiCostAmounts: amountsFor(combined(sums, apiFallback), true), apiCostCount: billed + converted + estimated + apiFallbackCount, apiFallbackCount,
+    estimatedAmounts: amountsFor(combined(ruleEstimates, apiFallback), true),
     actualAmounts: amountsFor(actuals), actualCount: billed + converted,
   }
 }

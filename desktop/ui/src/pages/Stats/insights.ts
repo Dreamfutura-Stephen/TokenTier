@@ -10,16 +10,23 @@ export const dayOf = (log: RequestLog) => localDay(new Date(log.timestampSecs*10
 export const agentOf = usageAgent
 export const daysIn = ({start,end}: Range) => 1 + (Date.parse(end)-Date.parse(start))/86400000
 
+export function previousRange(range:Range) {
+  const start = new Date(range.start+'T00:00:00')
+  const end = new Date(start)
+  start.setDate(start.getDate()-daysIn(range))
+  end.setDate(end.getDate()-1)
+  return {start:localDay(start),end:localDay(end)}
+}
+
 export function comparisonLogs(logs: RequestLog[], range: Range, now = new Date()) {
-  const until = new Date(range.start+'T00:00:00')
-  const from = new Date(until)
-  from.setDate(from.getDate()-daysIn(range))
-  // Compare the in-progress last day with the same local wall-clock cutoff.
+  const prior = previousRange(range)
+  const from = new Date(prior.start+'T00:00:00')
+  const until = new Date(prior.end+'T23:59:59.999')
+  // Compare both in-progress days through the same local wall-clock second.
   if (range.end === localDay(now)) {
-    until.setDate(until.getDate()-1)
     until.setHours(now.getHours(),now.getMinutes(),now.getSeconds(),now.getMilliseconds())
   }
-  return logs.filter(r => r.timestampSecs >= +from/1000 && r.timestampSecs < +until/1000)
+  return logs.filter(r => r.timestampSecs >= +from/1000 && r.timestampSecs <= +until/1000)
 }
 
 export function aggregate(logs: RequestLog[], config: BillingConfig, prices = true) {

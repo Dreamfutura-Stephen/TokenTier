@@ -62,3 +62,9 @@ html[data-theme="light"] .report .hour-grid {--color-sage:#418264}
   .report .stats-hero .stats-date-button {display:inline-flex;font-size:0;gap:0;padding:0 8px}
   .report .stats-hero .stats-date-button span {font-size:16px}
 }
+
+.insight-coverage {padding:0 0 16px;color:var(--color-text-dim);font-size:12px;line-height:1.7;font-variant-numeric:tabular-nums}
+.coverage-periods {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:8px 22px}
+.coverage-periods b {color:var(--color-text);font-weight:550}
+.coverage-note {margin-top:5px}
+.insight-coverage summary {cursor:pointer;color:var(--color-primary)}

@@ -1,0 +1,40 @@
+.ai-studio {display:grid; grid-template-columns:minmax(0, 1fr) minmax(210px,26%); gap:clamp(20px,4cqw,48px); padding:24px 0; line-height:1.6}
+.ai-studio > * {min-width:0}
+.ai-studio aside {border-left:var(--line);padding-left:22px}
+.ai-studio small,.ai-history small {display:block;color:var(--color-text-dim);font-size:12px}
+.ai-studio fieldset {border:none;min-width:0;padding:0;margin:18px 0}
+.ai-row {display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;margin:10px 0}
+.ai-row label {display:flex;align-items:center;gap:7px;font-size:13px;cursor:pointer}
+.ai-row input {accent-color:var(--color-primary)}
+.ai-templates {display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:4px;border:var(--line);border-radius:10px;background:var(--color-surface)}
+.ai-templates button {padding:9px 4px;border-radius:6px;color:var(--color-text-dim)}
+.ai-templates button:hover,.ai-history button:hover,.ai-studio [aria-pressed=true]{color:var(--color-primary)}
+.ai-templates [aria-pressed=true] {background:color-mix(in srgb,var(--color-primary) 12%,transparent);font-weight:600}
+.ai-studio p {margin:10px 0 16px;font-size:13px;line-height:1.7}
+.ai-studio textarea,.ai-studio pre {width:100%;max-height:300px;padding:14px;border:var(--line);border-radius:10px;font:12px/1.65 ui-monospace,monospace;background:var(--color-surface);color:var(--color-text);overflow:auto;user-select:text;cursor:text}
+.ai-studio textarea {height:220px;resize:vertical}
+.ai-history {display:flex;align-items:center;gap:8px;border-bottom:var(--line);padding:12px 0}
+.ai-history button:first-child {text-align:left;flex:1;font-size:13px}
+.ai-history .material-symbols-outlined {font-size:17px;color:var(--color-text-dim)}
+.ai-result {user-select:text;overflow-wrap:anywhere}
+.ai-result section {border-top:var(--line);padding:16px 0}
+.ai-result section .report-link {margin:0 16px 0 0;color:var(--color-primary)}
+.ai-result .ai-summary {color:var(--color-text);font-size:15px;margin:18px 0}
+.ai-status {background:var(--color-surface);padding:12px;border-radius:8px}
+.ai-status button {margin-left:auto}
+.report .report-tabs {column-gap:clamp(12px,2cqw,24px);row-gap:0}
+@container(max-width:750px){
+  .ai-studio {grid-template-columns:1fr}
+  .ai-studio aside {border-left:none;border-top:var(--line);padding:10px 0}
+  .ai-templates {grid-template-columns:repeat(2,1fr)}
+}
+.report .ai-numbers {grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:12px;border-bottom:var(--line)}
+.report .ai-numbers dd {font-size:clamp(16px,1.8cqw,21px)}
+.ai-result details {margin:12px 0}
+.ai-result summary {cursor:pointer;color:var(--color-text-dim)}
+.ai-review {margin-top:14px}
+.ai-comparison {overflow-x:auto;margin:12px 0}
+.ai-comparison table {width:100%;font-size:12px;font-variant-numeric:tabular-nums}
+.ai-comparison :is(th,td) {padding:6px 10px;text-align:right;white-space:nowrap;border-bottom:var(--line)}
+.ai-comparison :is(th,td):first-child {text-align:left}
+.ai-studio > div > .ai-result + .ai-result {border-top:var(--line);padding-top:12px}

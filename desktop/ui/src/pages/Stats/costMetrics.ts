@@ -38,7 +38,7 @@ function forecastSpend(logs: RequestLog[], config: Config, now: Date) {
   return { [currency]: Math.max(Number(amount), daily * now.getDate()) + daily * remaining }
 }
 
-export function costInsights(logs: RequestLog[], range: { start: string; end: string }, config: Config, now = new Date(), snapshot?: LocalChannels) {
+export function costInsights(logs: RequestLog[], range: { start: string; end: string }, config: Config, now = new Date(), snapshot?: LocalChannels, filtered = false) {
   const end = new Date(range.end + 'T00:00:00')
   const month = new Date(end.getFullYear(), end.getMonth(), 1)
   const current = end.toDateString() === now.toDateString()
@@ -60,7 +60,7 @@ export function costInsights(logs: RequestLog[], range: { start: string; end: st
     ? text.reduce((total, log) => total + log.totalTokens, 0) : 0
   const sessions = sessionGroups(api)
   return {
-    ...costs,
+    ...costs, filtered,
     savings: { usd: priced ? usd : null, priced, calls },
     perMillion: average(text, config, tokens / 1e6),
     perSession: average(sessions.flat(), config, sessions.length),

@@ -22,3 +22,10 @@ test('isolated readings use round markers, never zero-length SVG strokes', () =>
     assert.deepEqual(quotaPaths(points, true, identity, identity), { path: '', bridge: '' })
   }
 })
+
+test('relay usage counters connect increases and mark resets as gaps', () => {
+  const points = [[0,150,null],[90,200,null],[100,0,null],[3600,10,null]]
+  assert.deepEqual(quotaPaths(points, false, identity, identity, true), {
+    path: 'M0 150L90 200', bridge: 'M90 200L100 0L3600 10',
+  })
+})

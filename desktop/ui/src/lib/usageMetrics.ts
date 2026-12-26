@@ -2,6 +2,7 @@ export const localUsageAgents = {
   codex: 'Codex',
   claude: 'Claude Code',
   dsh: 'DeepSeek Harness',
+  grokbuild: 'Grok Build',
   minimax: 'MiniMax Code',
   media: 'Media API',
 } as const
@@ -80,7 +81,7 @@ export function usageAgent(log: RequestLog) {
 }
 
 export function hasTranscript(log: RequestLog) {
-  return log.agentType !== 'media' && (!log.sources || log.sources.includes('local'))
+  return log.agentType !== 'media' && log.agentType !== 'grokbuild' && (!log.sources || log.sources.includes('local'))
 }
 
 export function sourceLabel(log: RequestLog, local: string) {

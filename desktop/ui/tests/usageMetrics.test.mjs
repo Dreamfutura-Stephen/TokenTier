@@ -85,3 +85,15 @@ test('monthly usage clips partial months, keeps empty months and crosses years',
   assert.equal(months[0].output, 1)
   assert.equal(months[1].write, null)
 })
+
+test('Grok Build sessions can be counted without making transcripts available', async () => {
+  const { sessionGroups } = await import('../src/pages/Logs/groups.ts')
+  const local = { agentType: 'grokbuild', sessionId: 'grokbuild:a', totalTokens: 74 }
+  const merged = { ...local, sources: ['local', 'cc_switch'], totalTokens: 11 }
+  assert.equal(localUsageAgents.grokbuild, 'Grok Build')
+  assert.equal(hasTranscript(local), false)
+  assert.equal(hasTranscript(merged), false)
+  const rows = selectUsage('grokbuild', [local, merged, { agentType: 'cursor', totalTokens: 55 }])
+  assert.equal(sessionGroups(rows).length, 1)
+  assert.equal(tokenBreakdown(rows).total, 85)
+})

@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { StatsDateRangeControl } from '../Stats'
 import { UsageChart } from '../Workbench'
 import { logsForRange, useUsageLogs, type RequestLog } from '../../lib/usage'
-import { usageAgent, hasTranscript, sourceLabel, tokenBreakdown } from '../../lib/usageMetrics'
+import { usageAgent, sourceLabel, tokenBreakdown } from '../../lib/usageMetrics'
 import { allBilling, filterBilling } from '../../lib/billingFilter'
 import { billingDisplay } from '../../lib/billingDisplay'
 import { useAppStore } from '../../stores/appStore'
@@ -28,6 +28,9 @@ const provider = (log: RequestLog) => log.provider && log.provider.toLowerCase()
 export default function Logs() {
   const { t } = useTranslation()
   const scope = useAppStore(state => state.logScope)
+  const returnToStats = useAppStore(state => state.returnToStats)
+  const back = returnToStats && <button type="button" className="cursor-pointer text-sm"
+    onClick={() => useAppStore.getState().setPage('stats')}>← {t('nav.stats')}</button>
   const [projectId, setProjectId] = useState(scope?.projectId)
   const [agent, setAgent] = useState(scope?.agent ?? '')
   const [plan, setPlan] = useState(scope?.plan ?? '')
@@ -77,7 +80,7 @@ export default function Logs() {
       return hourly ? date.getHours() === selected.getHours() : date.toDateString() === selected.toDateString()
     })
   }, [bucket, filtered, hourly])
-  const groups = useMemo(() => sessionGroups(logs.filter(hasTranscript)), [logs])
+  const groups = useMemo(() => sessionGroups(logs.filter(log => log.agentType !== 'media')), [logs])
   const projects = useMemo(() => projectGroups(groups), [groups])
   const size = sessions && !mediaOnly ? projects.length : logs.length
   const pages = Math.max(1, Math.ceil(size / pageSize))
@@ -95,11 +98,12 @@ export default function Logs() {
       : { label: t('fees.cacheRate'), value: totals.share == null ? '—' : totals.share.toFixed(2) + '%' },
   ]
   if (!usage.usageAllowed) return <div className="stats-shell log-page">
-    <header className="stats-hero"><h1>{t('logs.title')}</h1></header>
+    <header className="stats-hero">{back}<h1>{t('logs.title')}</h1></header>
     <SourceAccess />
   </div>
   return <div className="stats-shell log-page">
     <header className="stats-hero">
+      {back}
       <h1>{t('logs.title')}</h1>
       <UsageFilters logs={base} series={series} agent={agent} plan={plan}
         onAgent={value => { reset(); setAgent(value); setPlan(''); setSessions(false) }}

@@ -29,6 +29,7 @@ const AGENTS: &[(&str, &[&str], &[&str])] = &[
     ("opencode", &["OpenCode.app"], &["opencode"]),
     ("openclaw", &["OpenClaw.app"], &["openclaw"]),
     ("cursor", &["Cursor.app"], &["cursor"]),
+    ("grokbuild", &["Grok Build.app"], &[]),
     ("windsurf", &["Windsurf.app"], &["windsurf"]),
     ("hermes_agent", &[], &["hermes", "hermes-agent"]),
     ("hermes_desktop", &["Hermes.app"], &["hermes-desktop"]),
@@ -273,7 +274,7 @@ mod tests {
             .iter()
             .map(|s| &s.agent_type)
             .collect::<BTreeSet<_>>();
-        assert_eq!(ids.len(), 47);
+        assert_eq!(ids.len(), 48);
         assert_eq!(results.len(), ids.len());
         assert!(results.iter().all(|s| !s.installed));
     }
@@ -299,6 +300,7 @@ mod tests {
             ".codex/config.toml",
             ".workbuddy/workbuddy.db",
             ".minimax/v2/sqlite/runtime-state.sqlite",
+            ".grok/agent-host-daemon/daemon.log",
         ] {
             write(root.join(file), "");
         }
@@ -331,6 +333,7 @@ mod tests {
             ("TRAE SOLO CN", "trae_solo"),
             ("WorkBuddy", "workbuddy"),
             ("MiniMax Code", "minimax"),
+            ("Grok Build", "grokbuild"),
         ] {
             write(apps[1].join(format!("{app}.app/Contents/Info.plist")), "");
             expected.insert(id.to_owned());

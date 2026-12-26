@@ -51,7 +51,19 @@ export function costView(data: Data, locale: string, rate = defaultRate) {
   const plans = subscriptions.filter(row => !row.reference)
   const priced = plans.filter(row => row.period !== null).length
   const estimateCount = bill.apiCostCount - bill.actualCount
-  const readings = [
+  const planNote = data.filtered && subscriptions.length ? (zh
+    ? '套餐背景 · 本期整份折算，未分摊至所选范围，不可跨项目或模型相加'
+    : 'Shared plans · Full period fees shown for context only. Do not add across projects or models.') : ''
+  const unpriced = bill.apiCount - bill.apiCostCount
+  const readings = data.filtered ? [
+    [zh ? 'API 实付' : 'Billed API cost', amounts(bill.actualAmounts),
+      zh ? '账单或扣点折算 · ' + bill.actualCount + ' 次' : bill.actualCount + ' billed or converted calls'],
+    [zh ? 'API 估算' : 'Estimated API cost', amounts(bill.estimatedAmounts),
+      zh ? '规则 ' + bill.estimated + ' 次 · 官价 ' + bill.apiFallbackCount + ' 次'
+        : bill.estimated + ' by rule · ' + bill.apiFallbackCount + ' at list price'],
+    [zh ? '未计价调用' : 'Unpriced calls', excluded.toLocaleString(locale),
+      zh ? '其中 API ' + unpriced + ' 次' : unpriced + ' API calls'],
+  ] : [
     [excluded ? (zh ? '已知成本估算' : 'Known cost estimate') : (zh ? '预估总成本' : 'Estimated cost'), amounts(total), excluded
       ? (zh ? excluded.toLocaleString() + ' 次调用未计入' : excluded.toLocaleString() + ' calls excluded')
       : (zh ? '套餐折算 + API 调用' : 'Plans + API calls')],
@@ -66,6 +78,7 @@ export function costView(data: Data, locale: string, rate = defaultRate) {
   ]
   const headings = zh ? ['订阅套餐', '计价依据', '月费', '区间折算', '同量 API 官价', '价值倍数']
     : ['Subscription', 'Basis', 'Monthly', 'Prorated', 'Equivalent API cost', 'Value multiple']
+  if (data.filtered) headings.pop()
   const basis = zh ? { configured: '配置月费', official: '月付官价', current: '当前套餐官价', unknown: '暂无报价', conflict: '同日档位冲突' }
     : { configured: 'Configured', official: 'List price', current: 'Current plan', unknown: 'Unpriced', conflict: 'Conflicting tiers' }
   const rows = subscriptions.map(row => {
@@ -74,7 +87,8 @@ export function costView(data: Data, locale: string, rate = defaultRate) {
     const compared = row.calls + row.inferredCalls
     const partial = row.equivalentCount < compared
     const coverage = partial ? ' (' + row.equivalentCount + '/' + compared + ')' : ''
-    const { fee, equivalent, multiple } = comparison(row, rate)
+    const { fee, equivalent, multiple: ratio } = comparison(row, rate)
+    const multiple = data.filtered ? null : ratio
     const approximate = partial || row.inferredCalls > 0 ? '≈' : ''
     const cells = [
       name, row.reference ? (zh ? '仅参考 · 未计入' : 'Not counted') : basis[row.basis],
@@ -83,6 +97,7 @@ export function costView(data: Data, locale: string, rate = defaultRate) {
       (row.inferredCalls && row.equivalentCount ? '≈' : '') + amounts(equivalent) + coverage,
       multiple === null ? '—' : multiple > 0 && multiple < 0.01 ? '<0.01×' : approximate + multiple.toFixed(2) + '×',
     ]
+    if (data.filtered) cells.pop()
     return { ...row, multiple, cells }
   })
   const inferred = subscriptions.reduce((sum, row) => sum + row.inferredCalls, 0)
@@ -90,11 +105,17 @@ export function costView(data: Data, locale: string, rate = defaultRate) {
   const inferenceNote = inferred ? (zh
     ? `MiniMax 有 ${count} 次本月调用仅能确认渠道，按本机唯一的当前套餐推定。仅用于官价和倍数对比，不计入实际扣费或额度。`
     : `${count} MiniMax calls this month were matched by route to the only current plan for comparison only. Billing and quota are unchanged.`) : ''
-  return { readings, headings, rows, inferenceNote }
+  return { readings, headings, rows, inferenceNote, planNote }
 }
 
 export function costExport(data: Data, locale: string, rate = defaultRate) {
-  const { readings, headings, rows, inferenceNote } = costView(data, locale, rate)
+  const { readings, headings, rows, inferenceNote, planNote } = costView(data, locale, rate)
   const { amounts } = costFormat(locale, rate)
-  return [...readings, [locale.startsWith('zh') ? '其中 API 实付' : 'Of which API billed', amounts(data.bill.actualAmounts)], ['1 USD = ' + rate + ' CNY'], inferenceNote ? [inferenceNote] : [], ...(rows.length ? [headings, ...rows.map(row => row.cells), []] : [])]
+  const zh = locale.startsWith('zh')
+  const detail = data.filtered
+    ? (planNote ? [[planNote, amounts(data.planAmounts)]] : [])
+    : [[zh ? '其中 API 实付' : 'Of which API billed', amounts(data.bill.actualAmounts)],
+      [zh ? '其中 API 估算' : 'Of which API estimated', amounts(data.bill.estimatedAmounts)]]
+  return [...readings, ...detail, ['1 USD = ' + rate + ' CNY'], inferenceNote ? [inferenceNote] : [],
+    ...(rows.length ? [headings, ...rows.map(row => row.cells), []] : [])]
 }

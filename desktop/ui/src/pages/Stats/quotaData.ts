@@ -1,4 +1,4 @@
-import { relayName, type RelayScope } from '../../lib/relayPlatforms.ts'
+import { relayName, type RelayPlatform, type RelayScope } from '../../lib/relayPlatforms.ts'
 import type { ApiDeductions } from '../../lib/billing'
 import type { BillingConfig } from '../../lib/billingTypes'
 import { labelAccountRows, subscriptionId, type SubscriptionAccount, type LocalChannels, type QuotaIssue } from '../../lib/localChannels.ts'
@@ -31,6 +31,8 @@ type Row = {
   subscription: boolean
   unlimited?: boolean
   relayScope?: RelayScope
+  relayPlatform?: RelayPlatform
+  usedPoints?: Point[]
   status: 'live' | 'last' | 'expired' | 'missing' | 'channel' | 'manual'
   issue?: QuotaIssue
   forecast?: ReturnType<typeof quotaForecast>
@@ -120,11 +122,29 @@ export function quotaData(snapshot: LocalChannels | undefined, history: History,
   for (const item of quotaRows(undefined, channels, [], config, now, deductions)) {
     const { channel, quota, name } = item
     if (item.relay) {
-      const { historyId: id, unit, checked, expiresAt, unlimited, platform } = item.relay
-      const points = merged[id] ?? []
-      others.push({ id, name, unit, checked, points, subscription: false, expires: expiresAt ?? undefined,
-        creditUsage: item.creditUsage, plan: relayName(platform), relayScope: item.relay.scope, unlimited: !quota?.expired && unlimited,
-        current: quota?.remaining, percent: quota?.percent, status: quota?.expired ? 'expired' : 'manual' })
+      const { historyId: id, unit, checked, expiresAt, unlimited, platform, scope, sampleIds, accountRemaining } = item.relay
+      const base = { name, unit, checked, subscription: false, expires: expiresAt ?? undefined,
+        plan: relayName(platform), relayPlatform: platform, status: quota?.expired ? 'expired' as const : 'manual' as const }
+      // Existing snapshots predate separate series. Show that one reading at
+      // its actual query time, never a sample at each UI refresh.
+      const samples = (key:string | undefined, value?:number) => {
+        const points = key ? merged[key] ?? [] : []
+        if (value == null || !Number.isFinite(value) || checked > now || checked <= (points.at(-1)?.[0] ?? 0)) return points
+        const point:Point = [checked,value,null]
+        return [...points,point]
+      }
+      const wallet = platform === 'new-api' && accountRemaining != null && Number.isFinite(accountRemaining)
+      const creditUsage = item.creditUsage
+      others.push({ ...base, id, points:samples(id,quota?.remaining),
+        creditUsage: wallet && creditUsage ? {...creditUsage,accountUsed:undefined} : creditUsage,
+        usedPoints:samples(sampleIds?.used,creditUsage?.used),
+        relayScope: scope, unlimited: !quota?.expired && unlimited, current: quota?.remaining, percent: quota?.percent })
+      if (wallet) {
+        const current = quota?.expired ? undefined : accountRemaining
+        others.push({ ...base, id:sampleIds?.wallet ?? id+'-wallet', relayScope:'account', current,
+          points:samples(sampleIds?.wallet,current), usedPoints:samples(sampleIds?.accountUsed,creditUsage?.accountUsed),
+          creditUsage:creditUsage?.accountUsed != null ? {kind:'account',used:creditUsage.accountUsed,platform} : undefined })
+      }
       continue
     }
     const subscription = item.mode === 'subscription'

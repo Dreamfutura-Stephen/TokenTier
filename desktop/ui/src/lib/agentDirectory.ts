@@ -19,6 +19,7 @@ export const readOnlyAgents = [
 ] as const
 
 const otherAgents = [
+  { key: 'grokbuild', name: 'Grok Build', kind: 'Desktop', vendor: 'xAI' },
   { key: 'antigravity', name: 'Antigravity', kind: 'Desktop', vendor: 'Google' },
   { key: 'antigravity_ide', name: 'Antigravity IDE', kind: 'IDE', vendor: 'Google' },
   { key: 'gemini_cli', name: 'Gemini CLI', kind: 'CLI', vendor: 'Google' },

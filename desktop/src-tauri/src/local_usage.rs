@@ -1,6 +1,7 @@
 //! Read-only history import. Persist counters and cursors together, never transcript paths or lines.
 mod cc_switch;
 mod dsh;
+mod grokbuild;
 mod island;
 mod magpie;
 pub(crate) use island::PlanActivity;
@@ -32,6 +33,8 @@ struct Cursor {
     modified: Option<std::time::SystemTime>,
     anchor: u64,
     state: ParseState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    grok_clock: Option<grokbuild::Clock>,
     malformed: bool,
     #[serde(default)]
     session_start: u64,
@@ -356,6 +359,28 @@ impl History {
             // A writer may be partway through its last line. Retry it at the next poll.
             let complete = line.last() == Some(&b'\n');
             let text = std::str::from_utf8(&line).ok();
+            if source == "grokbuild" {
+                if !complete {
+                    break;
+                }
+                let clock = cursor.grok_clock.get_or_insert_with(Default::default);
+                if let Some(text) = text {
+                    match clock.parse(text.trim_end(), modified) {
+                        Ok(Some(event)) => {
+                            // This file has counters only, no transcript or session links.
+                            let id = fingerprint((cursor.offset, event.timestamp_secs, text));
+                            self.events.insert(format!("grokbuild:{id:016x}"), event);
+                        }
+                        Err(()) => {
+                            cursor.malformed = true;
+                            warnings.insert("malformed");
+                        }
+                        Ok(None) => {}
+                    }
+                }
+                cursor.offset += size as u64;
+                continue;
+            }
             let parsed = text.and_then(|s| {
                 if source == "media" {
                     serde_json::from_str(s).ok().map(media::parse)
@@ -495,6 +520,22 @@ impl History {
         let mut found = BTreeSet::new();
         let mut changed = false;
         for (source, root) in roots {
+            if *source == "grokbuild" {
+                match root.symlink_metadata() {
+                    Ok(meta) if meta.is_file() => match self.import(root, source, warnings) {
+                        Ok(updated) => changed |= updated,
+                        Err(_) => {
+                            warnings.insert("read_error");
+                        }
+                    },
+                    Ok(_) => {}
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(_) => {
+                        warnings.insert("read_error");
+                    }
+                }
+                continue;
+            }
             #[cfg(target_os = "macos")]
             if *source == "minimax" {
                 match minimax::import(self, root, warnings) {
@@ -647,6 +688,14 @@ impl History {
     }
 
     fn snapshot(&self, mut warnings: BTreeSet<&'static str>) -> Snapshot {
+        if self.files.values().any(|cursor| {
+            cursor
+                .grok_clock
+                .as_ref()
+                .is_some_and(|clock| clock.approximate)
+        }) {
+            warnings.insert("grokbuild_time");
+        }
         let mut logs = Vec::with_capacity(self.events.len());
         for (key, e) in &self.events {
             let (agent_id, source, agent_name) = match key.split_once(':') {
@@ -655,12 +704,29 @@ impl History {
                 Some(("dsh", _)) => (3, "dsh", "DeepSeek Harness"),
                 Some(("media", _)) => (4, "media", "Media API"),
                 Some(("minimax", _)) => (5, "minimax", "MiniMax Code"),
+                Some(("grokbuild", _)) => (8, "grokbuild", "Grok Build"),
                 _ => continue,
             };
             if source != "media" && e.media.is_none() && (e.input.is_none() || e.output.is_none()) {
                 warnings.insert("incomplete");
             }
             let location = self.locations.get(key);
+            // Legacy Grok desktop imports searched arbitrary SQLite blobs, including
+            // copies of log lines and examples inside messages. Their location stores
+            // the event-id hash and a sentinel cursor, not the CLI turn's line hash.
+            // Keep the cache intact for rollback, but never bill these text matches.
+            if source == "grokbuild"
+                && location.is_some_and(|loc| {
+                    !e.id.is_empty()
+                        && loc.line_hash == fingerprint(e.id.as_str())
+                        && self
+                            .files
+                            .get(&loc.file)
+                            .is_some_and(|cursor| cursor.offset == 1)
+                })
+            {
+                continue;
+            }
             let session_id = location.map(|loc| format!("{source}:{:016x}", loc.session));
             let client = location
                 .filter(|_| source == "codex")
@@ -750,7 +816,9 @@ impl Cache {
                             || !history.projects_indexed
                             || (history.locations.is_empty()
                                 && history.events.keys().any(|id| {
-                                    !id.starts_with("media:") && !id.starts_with("minimax:")
+                                    !id.starts_with("media:")
+                                        && !id.starts_with("minimax:")
+                                        && !id.starts_with("grokbuild:")
                                 }))
                         {
                             history.files.clear();
@@ -942,6 +1010,7 @@ async fn read_usage<T: Send + 'static>(
             config("CLAUDE_CONFIG_DIR", ".claude").join("projects"),
         ),
         ("dsh", home.join(".dsh/sessions")),
+        ("grokbuild", home.join(grokbuild::LOG)),
         ("media", home.join(".tokentier/media")),
         #[cfg(target_os = "macos")]
         (

@@ -4,7 +4,7 @@ import { quotaPaths } from './quotaPaths'
 
 type Series = { id: string; label: string; unit: string; color: string; period: { points: Point[] } }
 
-function plotData(rows: Series[]) {
+function plotData(rows: Series[], cumulative?: boolean) {
   const times = new Set<number>()
   const percent = rows[0]?.unit === '%'
   let low = 0, high = percent ? 100 : 0
@@ -22,7 +22,7 @@ function plotData(rows: Series[]) {
   const y = (value: number) => (high - value) / (high - low) * 100
   const lines = rows.map(row => {
     const values = new Map(row.period.points.map(([at, value]) => [at, value]))
-    return { ...row, ...quotaPaths(row.period.points, percent, x, y), values }
+    return { ...row, ...quotaPaths(row.period.points, percent, x, y, cumulative), values }
   })
   return { lines, ticks, start, end, x, y, low, high }
 }
@@ -37,11 +37,11 @@ function nearest(ticks: number[], target: number) {
   return lo && target - ticks[lo - 1] < ticks[lo] - target ? lo - 1 : lo
 }
 
-export default function QuotaTrend({ rows, locale, time }: {
-  rows: Series[]; locale: string; time: (t: number) => string
+export default function QuotaTrend({ rows, locale, time, cumulative }: {
+  rows: Series[]; locale: string; cumulative?: boolean; time: (t: number) => string
 }) {
   const [cursor, setCursor] = useState<number>()
-  const { lines, ticks, start, end, x, y, low, high } = useMemo(() => plotData(rows), [rows])
+  const { lines, ticks, start, end, x, y, low, high } = useMemo(() => plotData(rows, cumulative), [rows, cumulative])
   const zh = locale.startsWith('zh')
   if (!ticks.length) return <p className="qi-empty">{zh ? '所选日期内暂无额度记录。' : 'No readings in this period.'}</p>
   const active = Math.min(cursor ?? ticks.length - 1, ticks.length - 1)
@@ -60,7 +60,7 @@ export default function QuotaTrend({ rows, locale, time }: {
         {line.observed !== at && <em>{(zh ? '上次 ' : 'Last ') + time(line.observed)}</em>}</span>)}
     </div>
     <div className="qi-scale"><span>{high.toLocaleString(locale)}</span><span>{low.toLocaleString(locale)}</span></div>
-    <div className="qi-plot" role="slider" aria-label={zh ? '剩余额度趋势' : 'Remaining quota history'}
+    <div className="qi-plot" role="slider" aria-label={cumulative ? (zh ? '累计已用积分' : 'Cumulative usage') : (zh ? '剩余额度趋势' : 'Remaining quota history')}
       tabIndex={0} aria-valuemin={1} aria-valuemax={ticks.length} aria-valuenow={active + 1}
       aria-valuetext={readout.map(line => line.label + ' ' + time(line.observed) + ' ' + line.text).join(', ')}
       onPointerMove={e => {

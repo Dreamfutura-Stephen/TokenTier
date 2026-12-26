@@ -1,11 +1,16 @@
 import type { RequestLog } from '../../lib/usageMetrics'
 
+export function linkedSessionKey(log:RequestLog) {
+  if (!log.sessionId || (log.sources && !log.sources.includes('local'))) return ''
+  return JSON.stringify([log.projectId??'',log.agentType,log.sessionId])
+}
+
 // Preserve newest-first order. Unlinked events must never be combined into a fake session.
 export function sessionGroups(logs: RequestLog[]) {
   const groups = new Map<string, RequestLog[]>()
   for (const log of logs) {
-    if (!log.sessionId || (log.sources && !log.sources.includes('local'))) continue
-    const key = (log.projectId ?? 'unknown') + ':' + log.agentType + ':' + log.sessionId
+    const key = linkedSessionKey(log)
+    if (!key) continue
     const group = groups.get(key)
     if (group) group.push(log)
     else groups.set(key, [log])

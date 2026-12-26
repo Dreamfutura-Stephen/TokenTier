@@ -52,6 +52,7 @@ impl External {
             "claude" => "Claude Code",
             "dsh" => "DeepSeek Harness",
             "minimax" => "MiniMax Code",
+            "grokbuild" => "Grok Build",
             "gemini" => "Gemini CLI",
             "opencode" => "OpenCode",
             other => other,
@@ -430,6 +431,7 @@ mod tests {
                 ("codex", home.join(".codex/sessions")),
                 ("codex", home.join(".codex/archived_sessions")),
                 ("claude", home.join(".claude/projects")),
+                ("grokbuild", home.join(super::super::grokbuild::LOG)),
                 (
                     "minimax",
                     home.join(".minimax/v2/sqlite/runtime-state.sqlite"),

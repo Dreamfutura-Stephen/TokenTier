@@ -22,7 +22,7 @@ const withRules = (...rules) => ({ accounts: [{ ...api, rules }], assignments: [
 test('model rates count uncached input, output and both cache classes once', () => {
   const result = summarizeBilling([log], config)
   assert.deepEqual(result, {
-    apiCostAmounts: { CNY: '1.46' }, apiCostCount: 1, apiFallbackCount: 0, officialCount: 0, officialAmounts: {},
+    estimatedAmounts: { CNY: '1.46' }, apiCostAmounts: { CNY: '1.46' }, apiCostCount: 1, apiFallbackCount: 0, officialCount: 0, officialAmounts: {},
     amounts: { CNY: '1.46' }, units: { points: '7.3' },
     apiCount: 1, priced: 1, estimated: 1, billed: 0, converted: 0,
     equivalentAmounts: { CNY: '1.46' }, equivalentCount: 1, actualAmounts: {}, actualCount: 0,

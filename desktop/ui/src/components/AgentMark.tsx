@@ -65,6 +65,7 @@ const ENGINE_LOGOS: Record<string, FC<{ size?: number }>> = {
 
 // For tools without bundled logos, show a distinct glyph without requesting remote icons.
 const glyphs: Record<string, [string, string]> = {
+  grokbuild: ['build', '#8293ac'],
   workbuddy: ['work_outline', '#4488ef'],
   codebuddy: ['code', '#398dec'],
   antigravity: ['change_history', '#6383f2'],

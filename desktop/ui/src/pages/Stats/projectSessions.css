@@ -1,0 +1,22 @@
+.ps-panel .ps-head,.ps-panel .ps-pages {display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:12px 0 8px}
+.ps-panel .ps-pages {justify-content:flex-end}
+.ps-panel :is(.ps-pages,.ps-head) button,.ps-panel th button {color:var(--color-primary)}
+.ps-panel :is(.ps-pages,.ps-head,th) button:hover {text-decoration:underline}
+.ps-panel p,.ps-panel small,.ps-panel .ps-head span {font-size:12px;color:var(--color-text-dim)}
+.ps-panel small {display:block}
+.ps-panel :is(th,td) {white-space:nowrap}
+.ps-panel th button {white-space:normal;min-width:115px}
+.report .ps-panel .insight-summary {grid-template-columns:repeat(auto-fit,minmax(130px,1fr));padding:10px 0}
+.ps-bars {display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:12px;margin-bottom:20px}
+.ps-bars button {display:grid;grid-template-columns:1fr auto;gap:8px;text-align:left;padding:7px}
+.ps-panel .ps-bars button:disabled {opacity:.7}
+.ps-bars button[aria-pressed=true],.ps-bars button:enabled:hover {background:var(--color-surface);color:var(--color-primary)}
+.ps-bars progress {grid-column:1/-1}
+.ps-detail {padding-bottom:16px}
+.ps-series {display:grid;grid-template-columns:64px 1fr;align-items:center;margin:10px 0}
+.ps-series>div {display:flex;height:80px;border-bottom:var(--line)}
+.ps-series button {position:relative;flex:1;min-width:0}
+.ps-series button:is([aria-pressed=true],:hover) {background:color-mix(in srgb,var(--color-primary) 16%,transparent);outline:1px solid var(--color-primary)}
+.ps-series i {position:absolute;inset:auto 5% 0;background:var(--color-primary)}
+.ps-series.output i {background:var(--color-sage)}
+.ps-series i:first-child {opacity:.35}

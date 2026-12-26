@@ -1,5 +1,5 @@
 import { canQueryRelay, useSources } from '../../stores/sourceStore'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Activity, lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import WindowChrome, { TITLEBAR_HEIGHT } from './WindowChrome'
 import Sidebar from './Sidebar'
@@ -42,7 +42,6 @@ function CurrentPage() {
       {page === 'providers'  && <Providers />}
       {page === 'agents'   && <Agents />}
       {page === 'logs'     && <Logs />}
-      {page === 'stats'    && <Stats />}
       {page === 'settings' && <Settings />}
       {page === 'terminal' && <Terminal />}
     </Suspense>
@@ -206,6 +205,8 @@ export default function AppLayout() {
   const { data, reload, error } = useSources()
   useEffect(() => { void reload() }, [reload])
   const onboarded = !!data?.onboarded
+  const returnToStats = useAppStore(s => s.returnToStats)
+  const inStats = onboarded && page === 'stats'
   const isSettings = onboarded && page === 'settings'
   const islandVisible = useAppStore((s) => s.islandVisible)
   const trayVisible = useAppStore((s) => s.trayVisible)
@@ -238,10 +239,18 @@ export default function AppLayout() {
         )}
       </WindowChrome>
       {onboarded && !isSettings && <Sidebar />}
-      <main className="app-main-surface flex-1 min-w-0 overflow-y-auto" style={{ marginTop: isSettings ? 0 : TITLEBAR_HEIGHT }} key={page}>
+      {/* Keep the scroll container and filters during a log drill-down. Activity
+          disconnects effects while hidden. A source change invalidates cached rows. */}
+      {onboarded && (inStats || returnToStats) &&
+        <Activity mode={inStats ? 'visible' : 'hidden'} key={JSON.stringify(data)}>
+          <main className="app-main-surface flex-1 min-w-0 overflow-y-auto" style={{ marginTop: TITLEBAR_HEIGHT }}>
+            <Suspense fallback={<PageLoader />}><Stats /></Suspense>
+          </main>
+        </Activity>}
+      {!inStats && <main className="app-main-surface flex-1 min-w-0 overflow-y-auto" style={{ marginTop: isSettings ? 0 : TITLEBAR_HEIGHT }} key={page}>
         {onboarded ? <CurrentPage /> : data || error
           ? <Suspense fallback={<PageLoader />}><Sources onboarding /></Suspense> : <PageLoader />}
-      </main>
+      </main>}
       {data?.quota.enabled && <NotificationQuotaMonitor />}
       <NotificationHost />
       {data?.quota.enabled && quotaTarget && <Suspense fallback={null}>

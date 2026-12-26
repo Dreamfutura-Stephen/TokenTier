@@ -50,6 +50,7 @@ export type LogScope = {
 }
 
 interface AppState {
+  returnToStats: boolean
   logScope?: LogScope
   openLogs: (scope: LogScope) => void
   currentPage: Exclude<NavPage, 'sources'>
@@ -86,10 +87,13 @@ export const useAppStore = create<AppState>()(
     (set) => ({
       currentPage: 'workbench',
       // Keep existing shortcuts and native show-page events pointing to the sources tab.
-      setPage: (page) => set(page === 'sources'
-        ? { currentPage: 'settings', settingsSection: 'sources', logScope: undefined }
-        : { currentPage: page, logScope: undefined }),
-      openLogs: (logScope) => set({ currentPage: 'logs', logScope }),
+      returnToStats: false,
+      setPage: (page) => set(state => page === 'sources'
+        ? { currentPage: 'settings', settingsSection: 'sources', logScope: undefined, returnToStats: false }
+        : { currentPage: page, logScope: undefined,
+          returnToStats: page === 'logs' && (state.currentPage === 'stats' || state.returnToStats) }),
+      openLogs: (logScope) => set(state => ({ currentPage: 'logs', logScope,
+        returnToStats: state.currentPage === 'stats' || state.returnToStats })),
 
       settingsSection: 'general',
       setSettingsSection: (settingsSection) => set({ settingsSection }),

@@ -1,0 +1,32 @@
+.change-grid {
+  display:grid;
+  grid-template-columns:minmax(190px,1fr) minmax(0,2fr);
+  gap:clamp(20px,4cqw,48px);
+  align-items:center;
+  margin-top:12px;
+}
+.change-grid section:first-child {gap:5px}
+.change-grid section:first-child > div {display:flex;justify-content:space-between;gap:8px}
+.change-grid section:first-child > span,.change-grid p,.agent-overlap p {color:var(--color-text-dim);font-size:12px}
+.change-grid strong {font-size:23px;font-weight:600;margin-bottom:4px}
+.change-grid b,.agent-overlap b {font-weight:550}
+.change-grid p,.agent-overlap p {margin:6px 0}
+.change-grid button,.agent-overlap > div:not(.report-line) {
+  display:grid;
+  grid-template-columns:minmax(75px,1fr) minmax(50px,1.5fr) minmax(66px,auto);
+  gap:10px;
+  align-items:center;
+  text-align:right;
+  padding:7px 0;
+}
+.change-grid button > span,.agent-overlap > div > span {text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.report .change-grid button:disabled {opacity:1;color:var(--color-text-dim)}
+.change-grid button:enabled:hover {color:var(--color-primary)}
+.change-grid button > i {position:relative;height:8px}
+.change-grid button > i::before {content:'';position:absolute;left:50%;top:-7px;height:22px;border-left:var(--line)}
+.change-grid button i i {position:absolute;left:50%;height:100%;border-radius:2px;background:var(--color-primary)}
+.change-grid button i .negative {left:auto;right:50%;background:var(--color-sage)}
+.agent-overlap progress {width:100%;accent-color:var(--color-primary)}
+@container (max-width:610px) {
+  .change-grid {grid-template-columns:minmax(0,1fr);gap:8px}
+}

@@ -27,6 +27,7 @@ mod media_usage;
 mod price_sheet;
 mod provider_models;
 mod report_agent;
+mod report_cli;
 mod usage_parser;
 
 use local_usage::sources;
@@ -1137,9 +1138,11 @@ fn desktop_builder() -> tauri::Builder<tauri::Wry> {
                     "restart" => {
                         // 重启应用
                         println!("🔄 Restarting TokenNet...");
+                        report_cli::shutdown();
                         app.restart();
                     }
                     "quit" => {
+                        report_cli::shutdown();
                         app.exit(0);
                     }
                     _ => {}
@@ -1376,6 +1379,9 @@ async fn main() {
             system_notification::send_system_notification,
             get_channels,
             get_agent_installation_statuses,
+            report_cli::report_clis,
+            report_cli::run_report_cli,
+            report_cli::cancel_report_cli,
             report_agent::report_apps,
             report_agent::open_report_agent,
             save_channels,
@@ -1410,6 +1416,9 @@ async fn main() {
         .expect("error while building TokenNet");
 
     app.run(move |app_handle, event| {
+        if matches!(event, tauri::RunEvent::Exit) {
+            report_cli::shutdown();
+        }
         if let tauri::RunEvent::WindowEvent { label, event, .. } = event {
             #[cfg(windows)]
             match (label.as_str(), event) {
@@ -1426,6 +1435,7 @@ async fn main() {
             }
             #[cfg(not(windows))]
             if label == "main" && matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+                report_cli::shutdown();
                 app_handle.exit(0);
             }
         }
