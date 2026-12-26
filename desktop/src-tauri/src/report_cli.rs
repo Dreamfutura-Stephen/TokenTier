@@ -95,17 +95,21 @@ fn local_path(p: &Path) -> bool {
         && !p.to_string_lossy().starts_with("//")
 }
 
-fn claude_dir() -> Outcome<PathBuf> {
-    match env::var_os("CLAUDE_CONFIG_DIR")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-    {
-        Some(dir) if local_path(&dir) => Ok(dir),
-        Some(_) => Err("claude_config"),
-        None => Ok(crate::home_dir_path()
-            .map_err(|_| "claude_config")?
-            .join(".claude")),
+// The report process may use a separate profile. The collector must keep
+// reading the user's original Claude history, even during a report run.
+fn report_profile(report: Option<PathBuf>, user: Option<PathBuf>) -> Outcome<Option<PathBuf>> {
+    let specified = |path: &PathBuf| !path.as_os_str().is_empty();
+    let override_dir = report.filter(specified);
+    if let Some(dir) = &override_dir {
+        if !local_path(dir) || !dir.join("settings.json").is_file() {
+            return Err("claude_config");
+        }
     }
+    let dir = override_dir.or_else(|| user.filter(specified));
+    if dir.as_deref().is_some_and(|p| !local_path(p)) {
+        return Err("claude_config");
+    }
+    Ok(dir)
 }
 
 // A stale relay domain can turn into an HTML landing page. Check before
@@ -282,10 +286,13 @@ impl Agent {
                 // times, hiding the transport error behind our three-minute limit.
                 cmd.env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
                     .env("CLAUDE_CODE_MAX_RETRIES", "1");
-                if claude_user_settings
-                    && env::var_os("CLAUDE_CONFIG_DIR").is_some_and(|v| !v.is_empty())
-                {
-                    cmd.env("CLAUDE_CONFIG_DIR", claude_dir()?);
+                if claude_user_settings {
+                    if let Some(profile) = report_profile(
+                        env::var_os("TOKENTIER_REPORT_CLAUDE_CONFIG_DIR").map(PathBuf::from),
+                        env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from),
+                    )? {
+                        cmd.env("CLAUDE_CONFIG_DIR", profile);
+                    }
                 }
                 cmd.args([
                     "--system-prompt",
@@ -618,10 +625,21 @@ pub async fn run_report_cli(
             return Err("unsupported");
         }
         let configured = claude_user_settings.unwrap_or(false);
-        if matches!(id, Agent::Claude) && configured {
-            check_claude_endpoint(&claude_dir()?.join("settings.json")).await?;
-        }
         let cmd = id.generate(&bin, &dir.0, configured)?;
+        if matches!(id, Agent::Claude) && configured {
+            let profile = cmd
+                .as_std()
+                .get_envs()
+                .find(|(key, _)| *key == "CLAUDE_CONFIG_DIR")
+                .and_then(|(_, value)| value.map(PathBuf::from));
+            let dir = match profile {
+                Some(dir) => dir,
+                None => crate::home_dir_path()
+                    .map_err(|_| "claude_config")?
+                    .join(".claude"),
+            };
+            check_claude_endpoint(&dir.join("settings.json")).await?;
+        }
         execute(cmd, &prompt, Some(&task_id))
             .await
             .and_then(|raw| id.parse(&raw))
@@ -661,6 +679,19 @@ mod tests {
         for name in ["/bin/sh", "claude --help", "codex; echo", ""] {
             assert!(serde_json::from_value::<Agent>(json!(name)).is_err());
         }
+    }
+
+    #[test]
+    fn report_profile_is_separate_and_never_falls_back_if_missing() {
+        let dir = Workspace::new().unwrap();
+        let history = dir.0.join("history");
+        let resolve = |path| report_profile(path, Some(history.clone()));
+        assert_eq!(resolve(None), Ok(Some(history.clone())));
+        assert_eq!(resolve(Some(dir.0.clone())), Err("claude_config"));
+        fs::write(dir.0.join("settings.json"), "{}").unwrap();
+        assert_eq!(resolve(Some(dir.0.clone())), Ok(Some(dir.0.clone())));
+        assert_eq!(resolve(Some("relative".into())), Err("claude_config"));
+        assert_eq!(report_profile(None, None), Ok(None));
     }
 
     #[test]
