@@ -34,6 +34,11 @@ const errors:Record<string,string[]> = {
   tls:['无法验证服务证书，请检查服务端证书链。','Unable to verify the provider certificate chain.'],
   provider_limit:['服务商拒绝了请求大小（413）。请检查网关限制或缩小范围。','Provider rejected the request size (413). Check gateway limits or reduce the range.'],
   invalid:['返回格式、数字或证据引用不符合要求，未保存。可切换智能体或复制材料。','Invalid format, numbers or evidence. Switch agents or copy the materials.'],
+  claude_login:['隔离模式下没有可用的 Claude 登录。如果终端使用自定义服务，请核对服务地址，勾选「使用 Claude 用户配置」后再生成。','No Claude login in isolated mode. If your terminal uses a custom provider, verify its address and select “Use Claude user settings” before retrying.'],
+  claude_auth:['Claude 用户配置的认证失败。请在终端检查登录或服务密钥。','Claude user settings failed authentication. Check the CLI login or provider credentials.'],
+  claude_config:['无法安全读取 Claude 配置，请检查配置目录、settings.json 和服务地址。','Check the Claude settings directory, settings.json and service URL.'],
+  claude_endpoint:['服务地址返回网页或重定向，已停止生成，未发送报告。请检查 ANTHROPIC_BASE_URL 和服务商域名。','The endpoint returned a web page or redirect. No report was sent. Check ANTHROPIC_BASE_URL and the provider domain.'],
+  claude_network:['无法连接 Claude 用户配置中的服务。请检查网络和 ANTHROPIC_BASE_URL，确认该地址支持 Messages API。','Cannot reach the configured Claude service. Check your connection and confirm ANTHROPIC_BASE_URL supports the Messages API.'],
   auth:['请先在终端登录所选 CLI。','Sign in to the CLI in your terminal.'],
   quota:['所选智能体额度不足。','Agent quota unavailable.'],
   too_large:['报告过大，请缩小范围。','Report too large. Narrow the range.'],
@@ -185,7 +190,7 @@ export default function ReportStudio({logs,scope,config,snapshot,allLogs,active}
       {!pending && <p>{range.start} — {range.end} · {within.length.toLocaleString()} {zh?'次调用':'calls'}</p>}
       {!selectedCli && checked && <p>{zh?'未检测到可隔离运行的 CLI。可预览并复制给自己的智能体。':'No supported isolated CLI. Preview and copy for your agent.'}</p>}
       <p>{zh?'只提供汇总，不含会话正文。生成时智能体可能向云端发送材料并消耗额度。':'Aggregates only, no transcripts. Generation may send materials to a cloud provider and consume quota.'}</p>
-      {claudeUserSettings ? <small>{zh?'Claude Code 将加载用户级配置，报告材料可能发送到其中指定的第三方服务。请确认信任该配置。':'Claude Code will load user settings. Your report may go to a configured third-party service. Only proceed if you trust those settings.'}</small> : selectedCli&&<small>{zh?'使用 CLI 自带登录，不继承环境中的 API 密钥或自定义服务地址。':'Uses CLI sign-in without environment API keys or custom endpoints.'}</small>}
+      {claudeUserSettings ? <small>{zh?'将先检查自定义服务的模型接口，不附带密钥或报告。Claude Code 将加载用户配置，可能向其中的第三方服务发送报告材料。请确认信任该配置。':'The custom model endpoint is checked without a key or report. Claude Code may send report data to a third party. Only proceed if you trust your user settings.'}</small> : selectedCli&&<small>{zh?'使用 CLI 自带登录，不继承环境中的 API 密钥或自定义服务地址。':'Uses CLI sign-in without environment API keys or custom endpoints.'}</small>}
       <div className="ai-review">
       {!enabled?<p>{zh?'请勾选此模板所需的会话或费用字段。':'Enable the session or cost field required for this template.'}</p>:
         !pending ? <button className="guide-primary" disabled={!within.length||!!running||!active||!access} onClick={()=>{

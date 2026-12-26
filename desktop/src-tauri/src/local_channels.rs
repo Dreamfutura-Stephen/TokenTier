@@ -19,7 +19,7 @@ pub struct LocalChannel {
     pub since: Option<u64>,
 }
 
-fn read_config<T>(path: &Path, parse: impl FnOnce(&str) -> Option<T>) -> Option<(T, Option<u64>)> {
+pub(crate) fn read_config<T>(path: &Path, parse: impl FnOnce(&str) -> Option<T>) -> Option<(T, Option<u64>)> {
     const MAX: u64 = 4 * 1024 * 1024;
     if !path.symlink_metadata().ok()?.is_file() {
         return None;

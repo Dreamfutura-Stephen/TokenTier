@@ -89,6 +89,68 @@ impl Drop for Workspace {
     }
 }
 
+fn local_path(p: &Path) -> bool {
+    p.is_absolute()
+        && !p.to_string_lossy().starts_with(r"\\")
+        && !p.to_string_lossy().starts_with("//")
+}
+
+fn claude_dir() -> Outcome<PathBuf> {
+    match env::var_os("CLAUDE_CONFIG_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+    {
+        Some(dir) if local_path(&dir) => Ok(dir),
+        Some(_) => Err("claude_config"),
+        None => Ok(crate::home_dir_path()
+            .map_err(|_| "claude_config")?
+            .join(".claude")),
+    }
+}
+
+// A stale relay domain can turn into an HTML landing page. Check before
+// starting the authenticated CLI. Never follow redirects or send its key.
+async fn check_claude_endpoint(path: &Path) -> Outcome<()> {
+    if !path.try_exists().map_err(|_| "claude_config")? {
+        return Ok(());
+    }
+    let (endpoint, _) = crate::local_channels::read_config(path, |raw| {
+        let settings: Value = serde_json::from_str(raw).ok()?;
+        match &settings["env"]["ANTHROPIC_BASE_URL"] {
+            Value::Null => Some(None),
+            Value::String(url) => Some(Some(url.clone())),
+            _ => None,
+        }
+    })
+    .ok_or("claude_config")?;
+    let Some(endpoint) = endpoint else {
+        return Ok(());
+    };
+    let root = crate::relay_quota::root(&endpoint).map_err(|_| "claude_config")?;
+    let response = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(8))
+        .build()
+        .map_err(|_| "claude_network")?
+        .get(format!("{root}/v1/models"))
+        .send()
+        .await
+        .map_err(|_| "claude_network")?;
+    // An unauthenticated 401 or an unsupported listing does not imply
+    // that a provider cannot handle authenticated Messages requests.
+    if response.status().is_redirection()
+        || (response.status().is_success()
+            && response
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|s| s.to_ascii_lowercase().starts_with("text/html")))
+    {
+        return Err("claude_endpoint");
+    }
+    Ok(())
+}
+
 fn paths() -> Vec<PathBuf> {
     let mut paths = crate::island_quota::command_paths();
     #[cfg(target_os = "macos")]
@@ -97,11 +159,7 @@ fn paths() -> Vec<PathBuf> {
     if let Some(base) = env::var_os("APPDATA") {
         paths.push(PathBuf::from(base).join("npm"));
     }
-    paths.retain(|p| {
-        p.is_absolute()
-            && !p.to_string_lossy().starts_with(r"\\")
-            && !p.to_string_lossy().starts_with("//")
-    });
+    paths.retain(|p| local_path(p));
     paths
 }
 
@@ -220,7 +278,15 @@ impl Agent {
                     "autoMemoryEnabled": false,
                     "claudeMdExcludes": ["**"]
                 });
-                cmd.env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1");
+                // Claude Code otherwise retries a disconnected endpoint up to ten
+                // times, hiding the transport error behind our three-minute limit.
+                cmd.env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+                    .env("CLAUDE_CODE_MAX_RETRIES", "1");
+                if claude_user_settings
+                    && env::var_os("CLAUDE_CONFIG_DIR").is_some_and(|v| !v.is_empty())
+                {
+                    cmd.env("CLAUDE_CONFIG_DIR", claude_dir()?);
+                }
                 cmd.args([
                     "--system-prompt",
                     "Analyze only the supplied TokenTier aggregates. Return the requested JSON. Do not use tools.",
@@ -342,6 +408,8 @@ fn classify(text: &str) -> &'static str {
         "tls"
     } else if [
         "connection error",
+        "unable to connect to api",
+        "und_err_socket",
         "econnreset",
         "econnrefused",
         "enotfound",
@@ -549,8 +617,20 @@ pub async fn run_report_cli(
         if !id.inspect(&bin, &dir.0).await.supported {
             return Err("unsupported");
         }
-        let cmd = id.generate(&bin, &dir.0, claude_user_settings.unwrap_or(false))?;
-        id.parse(&execute(cmd, &prompt, Some(&task_id)).await?)
+        let configured = claude_user_settings.unwrap_or(false);
+        if matches!(id, Agent::Claude) && configured {
+            check_claude_endpoint(&claude_dir()?.join("settings.json")).await?;
+        }
+        let cmd = id.generate(&bin, &dir.0, configured)?;
+        execute(cmd, &prompt, Some(&task_id))
+            .await
+            .and_then(|raw| id.parse(&raw))
+            .map_err(|error| match (id, configured, error) {
+                (Agent::Claude, false, "auth") => "claude_login",
+                (Agent::Claude, true, "auth") => "claude_auth",
+                (Agent::Claude, true, "network") => "claude_network",
+                _ => error,
+            })
     };
     tokio::select! {
         biased;
@@ -600,6 +680,14 @@ mod tests {
                 .any(|a| a == ["--setting-sources", if enabled { "user" } else { "" }]));
             assert!(args.windows(2).any(|a| a == ["--tools", ""]));
             assert!(args.contains(&"--strict-mcp-config"));
+            let env: std::collections::HashMap<_, _> = cmd.as_std().get_envs().collect();
+            assert_eq!(
+                env[std::ffi::OsStr::new("CLAUDE_CODE_MAX_RETRIES")],
+                Some(std::ffi::OsStr::new("1"))
+            );
+            if !enabled {
+                assert!(!env.contains_key(std::ffi::OsStr::new("CLAUDE_CONFIG_DIR")));
+            }
             assert!(args.iter().any(|a| a.contains(r#""disableAllHooks":true"#)));
         }
     }
@@ -648,6 +736,39 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn checks_configured_service_without_credentials_before_running_claude() {
+        use std::io::{Read, Write};
+        let dir = Workspace::new().unwrap();
+        let path = dir.0.join("settings.json");
+        assert_eq!(check_claude_endpoint(&path).await, Ok(()));
+        for (status, expected) in [
+            ("200 OK", Err("claude_endpoint")),
+            ("302 Found", Err("claude_endpoint")),
+            ("401 Unauthorized", Ok(())),
+        ] {
+            let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/claude", socket.local_addr().unwrap());
+            fs::write(
+                &path,
+                json!({"env":{"ANTHROPIC_BASE_URL":url,"ANTHROPIC_AUTH_TOKEN":"secret-fixture"}})
+                    .to_string(),
+            )
+            .unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut client, _) = socket.accept().unwrap();
+                let mut buf = [0u8; 4096];
+                let n = client.read(&mut buf).unwrap();
+                let request = String::from_utf8_lossy(&buf[..n]).to_lowercase();
+                assert!(request.starts_with("get /claude/v1/models "));
+                assert!(!request.contains("authorization") && !request.contains("secret-fixture"));
+                write!(client,"HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: 0\r\n\r\n").unwrap();
+            });
+            assert_eq!(check_claude_endpoint(&path).await, expected);
+            server.join().unwrap();
+        }
+    }
+
     #[test]
     fn distinguishes_transport_errors_from_credentials() {
         assert_eq!(
@@ -659,6 +780,11 @@ mod tests {
             "tls"
         );
         assert_eq!(classify("API error: Connection error."), "network");
+        assert_eq!(
+            classify("API Error: Unable to connect to API (UND_ERR_SOCKET)"),
+            "network"
+        );
+        assert_eq!(classify("Not logged in · Please run /login"), "auth");
     }
 
     #[tokio::test]

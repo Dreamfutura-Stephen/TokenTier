@@ -52,7 +52,7 @@ pub async fn query_relay_quota(
     }
 }
 
-fn root(address: &str) -> Result<String, &'static str> {
+pub(crate) fn root(address: &str) -> Result<String, &'static str> {
     let url = Url::parse(address).map_err(|_| "invalid_address")?;
     let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
     if !(url.scheme() == "https" || (local && url.scheme() == "http"))
