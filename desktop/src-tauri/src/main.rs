@@ -28,6 +28,7 @@ mod price_sheet;
 mod provider_models;
 mod report_agent;
 mod report_cli;
+mod usage_poster;
 mod usage_parser;
 
 use local_usage::sources;
@@ -1384,6 +1385,8 @@ async fn main() {
             report_cli::cancel_report_cli,
             report_agent::report_apps,
             report_agent::open_report_agent,
+            usage_poster::save_usage_poster,
+            usage_poster::share_usage_poster,
             save_channels,
             get_system_stats,
             get_custom_providers,

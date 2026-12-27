@@ -106,6 +106,16 @@ Choose a date range. In **Overview**, compare it with the previous period and re
 
 Select **AI report** and choose your own agent. TokenTier prepares a summary and prompt on your computer. Review them, then copy and paste them into the selected agent to generate the report. An agent using a cloud model may send what you share to its model provider.
 
+## Share a poster
+
+1. Choose a date range on the usage dashboard or in Data Insights and select **Share poster**. For an annual report, select **Year to date** in Data Insights. Changing the design keeps the original data and filters.
+2. The preview opens on your current report. Use the controls above it to switch between **Overview**, **Usage**, **Sessions**, **Activity** and **Costs**, or use the left and right arrow keys while the controls have focus. AI reports only offer types supported by their data. Choose a thumbnail just below the type controls when multiple designs are available. **Activity** shows a heatmap of daily token usage for the selected dates and filters. Long ranges are grouped by month or year. A dash marks days with only unmetered calls. Older reports without saved daily usage display a notice. Your optional signature on the right stays in place when switching types. **Neon mixer** and **Token receipt** also let you hide tool names. The image and caption omit account details, projects, costs and chats by default. With more than three tools, the top two appear separately and the rest are grouped under **Other**.
+3. Select **Save image** on the right to save the current preview as a 1080 × 1440 PNG, or copy the image and caption into a social app. On macOS and browsers that support file sharing, you can also pick an app from the system share menu.
+
+The **Costs** tab opens on the pricing calculator with amounts hidden. Select **Cost receipt** to see itemized charges or **Cost breakdown** to compare costs in gold with the equivalent API list price in teal. The chart uses hourly points for one day, daily points for 2–62 days and monthly points for longer periods. Missing prices leave gaps. Filters limit costs to API calls. If an older report lacks a time series, the period spans more than 120 months or currencies cannot be combined, the poster shows itemized amounts.
+
+Token totals count metered calls and use local dates for active days. Tool shares use total tokens as the denominator. The cache percentage is cache reads divided by input tokens. A dash indicates missing data. You can also create a poster for an AI report period without running an agent. New reports retain their original poster data, with aggregate totals only when **Models & tools** is off.
+
 ## Cost analysis
 
 In **Data Insights → Cost analysis**, review the estimated total and compare plans. TokenTier prorates each official monthly fee by the fraction of that month in your date range. A subscription covering several models counts once.

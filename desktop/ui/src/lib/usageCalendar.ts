@@ -4,6 +4,10 @@ function key(date: Date) {
   return [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-')
 }
 
+export function usageLevel(tokens: number | null, max: number) {
+  return tokens && max > 0 ? Math.ceil(4 * Math.sqrt(tokens / max)) : 0
+}
+
 export function usageCalendar(logs: RequestLog[], end: string, start?: string) {
   const last = new Date(end + 'T12:00:00')
   const cursor = new Date((start ?? end) + 'T12:00:00')
@@ -29,7 +33,7 @@ export function usageCalendar(logs: RequestLog[], end: string, start?: string) {
     const iso = key(cursor)
     const day = totals.get(iso)
     const tokens = day && !day.metered ? null : day?.tokens ?? 0
-    const level = tokens ? Math.ceil(4 * Math.sqrt(tokens / max)) : 0
+    const level = usageLevel(tokens, max)
     days.push({ iso, tokens, level, calls: day?.calls ?? 0, outside: iso < first })
   }
   return { days, weeks: Math.ceil(days.length / 7), first }

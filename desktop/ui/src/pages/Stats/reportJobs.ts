@@ -7,6 +7,8 @@ import { type Selection, evidenceLabels, templates, validAnalysis, type prepareR
 
 const storageKey = 'tokentier.insight.reports.v1'
 export type ReportMeta = {
+  poster?:ReturnType<typeof prepareReport>['poster']
+  posterTrend?:ReturnType<typeof prepareReport>['posterTrend']
   trace?:string
   completedAt?:string
   evidence:ReturnType<typeof prepareReport>['evidence']; id:string; claudeUserSettings:boolean; access:string; cli:string; scope:LogScope; template:Template; calls:number

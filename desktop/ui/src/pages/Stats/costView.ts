@@ -28,7 +28,8 @@ export function converted(values: Amounts, rate: number) {
 
 export function costFormat(locale: string, rate = defaultRate) {
   const money = (currency: string, n: number) => currency + ' ' + (n && Math.abs(n) < 0.000001
-    ? n.toPrecision(2) : n.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: Math.abs(n) >= 1 ? 2 : 6 }))
+    ? n.toLocaleString(locale, { notation: 'scientific', minimumSignificantDigits: 2, maximumSignificantDigits: 2 }).replace('E', 'e')
+    : n.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: Math.abs(n) >= 1 ? 2 : 6 }))
   const amounts = (values: Amounts) => Object.entries(converted(values, rate))
     .map(([currency, amount]) => money(currency, Number(amount))).join(' · ') || '—'
   return { money, amounts }

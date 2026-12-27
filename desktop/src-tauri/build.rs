@@ -1,31 +1,33 @@
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
-        println!("cargo:rerun-if-changed=src/system_notification.m");
-        let object = format!(
-            "{}/system_notification.o",
-            std::env::var("OUT_DIR").unwrap()
-        );
+        let out = std::env::var("OUT_DIR").unwrap();
         let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
             "aarch64" => "arm64",
             "x86_64" => "x86_64",
             other => panic!("Unsupported macOS architecture {other}"),
         };
-        let status = std::process::Command::new("xcrun")
-            .args([
-                "clang",
-                "-arch",
-                arch,
-                "-fobjc-arc",
-                "-fblocks",
-                "-c",
-                "src/system_notification.m",
-                "-o",
-                &object,
-            ])
-            .status()
-            .expect("Xcode command line tools are required for macOS notifications");
-        assert!(status.success(), "Failed to build macOS notifications");
-        println!("cargo:rustc-link-arg={object}");
+        for name in ["system_notification", "usage_poster"] {
+            let source = format!("src/{name}.m");
+            let object = format!("{out}/{name}.o");
+            println!("cargo:rerun-if-changed={source}");
+            let status = std::process::Command::new("xcrun")
+                .args([
+                    "clang",
+                    "-arch",
+                    arch,
+                    "-fobjc-arc",
+                    "-fblocks",
+                    "-c",
+                    &source,
+                    "-o",
+                    &object,
+                ])
+                .status()
+                .expect("Xcode command line tools are required for macOS");
+            assert!(status.success(), "Failed to build {source}");
+            println!("cargo:rustc-link-arg={object}");
+        }
+        println!("cargo:rustc-link-lib=framework=AppKit");
         println!("cargo:rustc-link-lib=framework=UserNotifications");
         println!("cargo:rustc-link-lib=framework=Foundation");
 

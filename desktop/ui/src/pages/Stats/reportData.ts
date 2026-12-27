@@ -2,6 +2,7 @@ import { projectComparison, reportGroups } from './reportGroups.ts'
 import { comparison, converted, savedRate } from './costView.ts'
 import { localUsageAgents, tokenBreakdown, type RequestLog } from '../../lib/usageMetrics.ts'
 import { costInsights } from './costMetrics.ts'
+import { posterTrend } from './posterTrend.ts'
 import { bundled } from '../../lib/pricing/bundled.ts'
 import type { LocalChannels } from '../../lib/localChannels'
 import type { LogScope } from '../../stores/appStore'
@@ -51,6 +52,8 @@ export function reportData(logs:RequestLog[], previous:RequestLog[], config:Bill
     previous:previous.length ? aggregate(previous,config,fields.prices) : null,
     longestActiveDays:streak, peakCallDay:peak,
     callsByLocalHour:Array.from({length:24},(_,h)=>hours.reduce((n,v,i)=>i%24===h?n+v:n,0)),
+    // Local only. Keep the series outside costAnalysis, which becomes AI evidence.
+    posterTrend:costs ? posterTrend(logs,range,config,costs,rate) : undefined,
     costAnalysis:costs ? {
       perMillionTextTokens:costs.perMillion, perLinkedSession:costs.perSession,
       projectedMonthlyAPI:costs.forecast, estimatedCacheReadSavings:costs.savings,

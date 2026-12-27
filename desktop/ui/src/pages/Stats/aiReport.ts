@@ -5,6 +5,7 @@ import type { LocalChannels } from '../../lib/localChannels'
 import { type RequestLog } from '../../lib/usageMetrics.ts'
 import { quotaSummary } from '../../lib/quotaHistory.ts'
 import { frozenRows } from './reportTrace.ts'
+import { createPosterData } from './posterData.ts'
 import { reportData, type Fields } from './reportData.ts'
 import { agentOverlap, changeMetrics } from './changeMetrics.ts'
 import { sessionStats } from './projectSessionData.ts'
@@ -27,6 +28,11 @@ export type Analysis = {
   findings:{title:string;analysis:string;evidenceIds:Evidence[]}[]
   recommendations:string[]
   limitations:string[]
+}
+
+export function hasReportFilters(scope: LogScope) {
+  return !!(scope.model || scope.agent || scope.plan || scope.projectId!==undefined ||
+    scope.billing?.account || (scope.billing && scope.billing.mode!=='all'))
 }
 
 // Only explicitly constructed aggregates enter the prompt. The navigation scope stays local.
@@ -52,8 +58,7 @@ export function prepareReport(source: RequestLog[], scope: LogScope, config: Bil
     E6:quota || undefined,
   }
   const payload = {version:3,range,asOf:now.toISOString(),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,
-    filtered:!!(scope.model||scope.agent||scope.plan||scope.projectId!==undefined||scope.billing?.account||
-      (scope.billing && scope.billing.mode!=='all')),evidence}
+    filtered:hasReportFilters(scope),evidence}
   const ids = (Object.keys(evidence) as Evidence[]).filter(k=>evidence[k]!=null)
   const instructions = zh
     ? '只根据所附统计用中文分析。不要调用工具、读文件或访问网络。区分观察与推测，指出缺失数据。上期为空时不计算增长。两期有记录天数不同时，先注明各自天数，不能把无记录日视为零用量或把总量差异解释为使用强度变化。调用不是用户提问，活跃分钟不代表工时，缓存不代表浪费。不可推测任务成败、账单或节省金额。'
@@ -64,7 +69,10 @@ export function prepareReport(source: RequestLog[], scope: LogScope, config: Bil
     'Compare recorded tokens only. Groups ranked by absolute change include Other and Unassigned when present. Missing data is not zero. Cite evidence IDs from '+ids.join(', ')+'.'
   const json = JSON.stringify(payload,null,2)
   const schema = 'Qualitative prose ONLY. No numbers, digits, percentages, amounts, numbered lists, model numbers or evidence labels in prose. Use only evidenceIds for references. The app renders all figures. Return only JSON: {"summary":"…","findings":[{"title":"…","analysis":"…","evidenceIds":["E1"]}],"recommendations":["…"],"limitations":[]}. Give 1–3 findings, each with valid evidence IDs.'
-  return {ids,evidence,calls:rows.length,tokens:data.current.tokens,asOf:payload.asOf,
+  // Keep the local artwork data outside the AI payload and respect disabled tool grouping.
+  const poster = createPosterData(rows,range,now,payload.filtered,fields.groups,{evidence})
+  return {ids,evidence,calls:rows.length,tokens:data.current.tokens,asOf:payload.asOf,poster,
+    posterTrend:poster ? data.posterTrend : undefined,
     prompt:text+'\n'+schema+'\n\n'+json, manual:text+'\nMarkdown\n\n'+json}
 }
 

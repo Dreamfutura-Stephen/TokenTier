@@ -2,6 +2,9 @@ import ChangeTable from './ChangeTable'
 import FollowUp from './FollowUp'
 import ReportEvidence from './ReportEvidence'
 import ReportGuide from './ReportGuide'
+import UsagePoster from './UsagePoster'
+import { validPoster } from './posterData'
+import { valueFromEvidence } from './posterValue'
 import { CoverageSummary } from './CoverageSummary'
 import { coverageExport } from './coverage'
 import { frozenRows, traceKey } from './reportTrace'
@@ -14,7 +17,7 @@ import type { BillingConfig } from '../../lib/billingTypes'
 import type { LogScope } from '../../stores/appStore'
 import { useSources } from '../../stores/sourceStore'
 import { reportRange, type ReportPeriod } from './reportData'
-import { evidenceLabels, prepareReport, templates, type Selection, type Template } from './aiReport'
+import { evidenceLabels, hasReportFilters, prepareReport, templates, type Selection, type Template } from './aiReport'
 import { sourceAccess, useReportJobs, type ReportDraft, type SavedReport } from './reportJobs'
 import './reportStudio.css'
 
@@ -60,6 +63,10 @@ function Result({entry,lang,logs,config}:{entry:SavedReport;lang:number;logs:Req
   ] as const
   return <article className="ai-result">
     <div className="ai-row"><h2>{templates[entry.template][lang]}</h2>
+      {validPoster(entry.poster) && entry.poster.total===entry.tokens && entry.poster.capturedAt===entry.asOf &&
+        entry.poster.start===scope.start && entry.poster.end===scope.end && entry.poster.calls+entry.poster.excluded===entry.calls &&
+        <UsagePoster snapshot={entry.poster} report={entry.template} quick
+          comparison={valueFromEvidence(entry.evidence.E5,entry.poster.filtered,entry.calls,entry)}/>}
       <button className="report-control" onClick={async()=>{
         const text=[scope.start+' – '+scope.end,...metrics.map(([k,v])=>k+' · '+(v?.toLocaleString()??'—')),...(E1.coverage?coverageExport(E1.coverage,zh).map(row=>row.join(' · ')):[]),result.summary,...result.findings.map(f=>f.title+' · '+f.analysis+' ['+f.evidenceIds.join(', ')+']'),
           ...result.recommendations,...result.limitations].join('\n\n')
@@ -125,8 +132,11 @@ export default function ReportStudio({logs,scope,config,snapshot,allLogs,active}
     {groups:'Models & tools',projects:'Anonymous projects',sessions:'Session sizes',prices:'Costs & coverage',quota:'Current quota'}
   const now=new Date()
   const range=reportRange(period,scope,now)
-  const within=useMemo(()=>logsForRange(logs,new Date(range.start+'T00:00:00'),new Date(range.end+'T00:00:00')),
-    [logs,range.start,range.end])
+  const within=useMemo(()=>{
+    const cutoff=new Date().getTime()/1000
+    return logsForRange(logs,new Date(range.start+'T00:00:00'),new Date(range.end+'T00:00:00'))
+      .filter(row=>row.timestampSecs<=cutoff)
+  },[logs,range.start,range.end])
   const enabled=(fields.sessions||template!=='sessions') && (fields.prices||template!=='costs')
   const pending=access && draft?.access===access?draft:undefined
   const edit=()=>pick()
@@ -164,6 +174,9 @@ export default function ReportStudio({logs,scope,config,snapshot,allLogs,active}
         <div className="ai-row">
           <label>{zh?'时间范围':'Period'}<select value={period} onChange={e=>setPeriod(e.target.value as ReportPeriod)}>
             {Object.entries(periods).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+          {!pending && enabled && <UsagePoster logs={within} range={range} scanning={!active||!access}
+            filtered={hasReportFilters(scope)} byTool={fields.groups} report={template}
+            sessions={fields.sessions} pricing={fields.prices?{config,channels:snapshot}:undefined}/>}
         </div>
       </fieldset>
       <fieldset disabled={!!running}>
@@ -210,6 +223,9 @@ export default function ReportStudio({logs,scope,config,snapshot,allLogs,active}
             <ChangeTable anonymous zh={zh} list={pending.data.evidence.E4}/>
           </details>}
           <div className="ai-row">
+            {pending.data.poster && <UsagePoster snapshot={pending.data.poster} report={pending.template}
+              comparison={valueFromEvidence(pending.data.evidence.E5,pending.data.poster.filtered,pending.data.calls,
+                {scope:pending.scope,posterTrend:pending.data.posterTrend})}/>}
             <button className="report-link" onClick={saveSummary}>{zh?'保存本机摘要':'Save local summary'}</button>
             <button className="report-link" disabled={!!running} onClick={()=>setManual(true)}>{zh?'复制并打开其他应用':'Copy & open another app'} ↗</button>
           </div>
@@ -219,10 +235,10 @@ export default function ReportStudio({logs,scope,config,snapshot,allLogs,active}
               try{await navigator.clipboard.writeText(preview.current!.value);setCopied(true)}catch{preview.current?.select()}
             }}>{copied?(zh?'已复制':'Copied'):(zh?'复制材料':'Copy materials')}</button>
             {selectedCli&&<button className="guide-primary" disabled={!!running||!access} onClick={async()=>{
-              const {calls,tokens,asOf,ids,evidence}=pending.data
+              const {calls,tokens,asOf,ids,evidence,poster,posterTrend}=pending.data
               try {localStorage.setItem('tokentier.report.cli',selectedCli.id)} catch { /* optional preference */ }
               const trace=await pending.trace
-              void start({trace,calls,tokens,asOf,ids,evidence,access,claudeUserSettings,scope:pending.scope,cli:selectedCli.id,template,id:crypto.randomUUID()},pending)
+              void start({trace,calls,tokens,asOf,ids,evidence,poster,posterTrend,access,claudeUserSettings,scope:pending.scope,cli:selectedCli.id,template,id:crypto.randomUUID()},pending)
             }}>{zh?'生成 AI 报告':'Generate report'}</button>}
           </div>
         </>}

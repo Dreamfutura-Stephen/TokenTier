@@ -30,6 +30,7 @@ import QuotaInsights from './QuotaInsights'
 import Behavior from './Behavior'
 import ProjectSessions from './ProjectSessions'
 import ReportStudio from './ReportStudio'
+import UsagePoster from './UsagePoster'
 import './reportStudio.css'
 import { reportCopy } from './copy'
 import { sessionGroups } from '../Logs/groups'
@@ -500,6 +501,8 @@ export default function Stats() {
   ])], dateRange)
   const [limit, setLimit] = useState(50)
 
+  const posterLogs = useMemo(()=>projectId===undefined ? filteredLogs :
+    filteredLogs.filter(r=>(r.projectId??'')===projectId),[filteredLogs,projectId])
   const reportLogs = useMemo(()=>tab!=='ai'?[]:filterBilling(requestLogs,config,billingFilter).filter(r=>
     (!selected||resolveLogModel(r)===selected) && (projectId===undefined||(r.projectId??'')===projectId)),
     [tab,requestLogs,config,billingFilter,selected,projectId])
@@ -523,6 +526,10 @@ export default function Stats() {
       {tab!=='ai' && tab!=='projects' && <button className="report-control" title={copy('export')} aria-label={copy('export')} disabled={!calls} onClick={exportRows}>
         <span className="material-symbols-outlined" aria-hidden="true">download</span>
       </button>}
+      {tab!=='ai' && usage.usageAllowed && <UsagePoster logs={posterLogs} range={dateRange}
+        report={({overview:'summary',usage:'usage',projects:'sessions',cost:'costs',activity:'habits'} as const)[tab]}
+        sessions pricing={{config,rate,channels:usage.localChannels,costs:posterLogs===filteredLogs ? costs : null}}
+        filtered={!!filterCount || projectId!==undefined} scanning={usage.scanning}/>}
       {tab!=='ai' && <button className="guide-primary" onClick={()=>switchTab('ai')}>
         <span className="material-symbols-outlined" aria-hidden="true">auto_awesome</span>{zh?'生成报告':'Create report'}</button>}
       </>}

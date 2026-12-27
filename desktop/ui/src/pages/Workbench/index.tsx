@@ -1,5 +1,6 @@
 import SourceAccess from '../../components/SourceAccess'
 import UsageCalendar from '../../components/UsageCalendar'
+import UsagePoster from '../Stats/UsagePoster'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -544,6 +545,7 @@ export default function Workbench() {
   const setPage = useAppStore(state => state.setPage)
   const [revision, setRevision] = useState(0)
   const localUsage = useUsageLogs(revision, view === 'quota')
+  const pricing = usePricingConfig()
   const openLogs = useAppStore(state => state.openLogs)
   const requestLogs = localUsage.logs
   const first = useMemo(() => toDateInputValue(new Date(requestLogs.reduce((min, log) =>
@@ -645,6 +647,8 @@ export default function Workbench() {
             {view === 'usage' ? <>
               <button className="overview-details" onClick={() => openLogs({ ...dateRange, source: 'local' })}>{t('fees.details')} ↗</button>
               <WorkbenchHeaderActions dateRange={dateRange} choice={choice} presets={presets} onDateRangeChange={setChoice} />
+              <UsagePoster report="usage" logs={filtered} range={dateRange} scanning={localUsage.scanning}
+                sessions pricing={{config:pricing,channels:localUsage.localChannels}}/>
             </> : <button className="overview-details" onClick={() => setPage('providers')}>{t('nav.providers')} ↗</button>}
             <button className="dashboard-refresh" disabled={refreshStatus === 'refreshing'} title={t('common.refresh')} onClick={() => void refreshData({ showSuccess: true, quota: view === 'quota' && localUsage.quotaAllowed })}>
               <span className={'material-symbols-outlined' + (refreshStatus === 'refreshing' ? ' animate-spin' : '')}>{refreshStatus === 'success' ? 'check' : refreshStatus === 'failure' ? 'error' : 'refresh'}</span>

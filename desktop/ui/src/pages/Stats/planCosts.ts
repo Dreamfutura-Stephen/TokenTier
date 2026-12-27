@@ -158,6 +158,8 @@ export function planCosts(logs: RequestLog[], range: Range, config: Config, now:
     if (comparisonGroup && title) inferred = nativeMini.filter(log => log.model && mPlanCycle(title, log.model))
   }
 
+  // Retain the exact charged days for the chart before merging rows across months.
+  const planSpans: { month: string; start: number; end: number; currency: string; daily: number }[] = []
   const plans = new Map<string, ReturnType<typeof planPrice> & {
     name: string; items: RequestLog[]; inferred: RequestLog[]; factor: number; reference: boolean; periods: string[]
   }>()
@@ -175,6 +177,9 @@ export function planCosts(logs: RequestLog[], range: Range, config: Config, now:
         const name = group.account?.name || accountLabel(agent, items[0]?.subscriptionMultiple ? items[0].subscriptionNumber : undefined)
         const row = plans.get(id) ?? { ...price, name, items: [], inferred: [] as RequestLog[], factor: 0, periods: [], reference: group.reference }
         const span = part.end - part.start + 1
+        if (!row.reference && row.currency && row.monthly !== null) {
+          planSpans.push({ month, start: part.start, end: part.end, currency: row.currency, daily: row.monthly / part.days })
+        }
         row.factor += span / part.days
         row.periods.push(month + ' · ' + span + '/' + part.days)
         for (const log of part.items) row.items.push(log)
@@ -202,5 +207,5 @@ export function planCosts(logs: RequestLog[], range: Range, config: Config, now:
   const total = { ...planAmounts }
   for (const [code, amount] of Object.entries(bill.apiCostAmounts)) total[code] = (total[code] ?? 0) + Number(amount)
   const excluded = unknown + missingPlans + bill.apiCount - bill.apiCostCount
-  return { api, subscriptions, planAmounts, total, bill, excluded, calls: logs.length }
+  return { api, subscriptions, planAmounts, planSpans, total, bill, excluded, calls: logs.length }
 }
