@@ -72,6 +72,30 @@ fn asset_for(release: &Value, version: &str, suffix: &str) -> Option<Asset> {
     })
 }
 
+// Cargo and Tauri encode a fourth, numeric hotfix component as build metadata.
+// Public tags and installer names always use dots.
+fn public_version(version: &str) -> String {
+    version.replace('+', ".")
+}
+
+fn version_key(version: &str) -> Result<[u64; 4], &'static str> {
+    let mut parts = version.split('.');
+    let mut key = [0; 4];
+    for (i, number) in key.iter_mut().enumerate() {
+        let Some(part) = parts.next() else {
+            return if i == 3 { Ok(key) } else { Err("unavailable") };
+        };
+        if !part.bytes().all(|b| b.is_ascii_digit()) || (part.len() > 1 && part.starts_with('0')) {
+            return Err("unavailable");
+        }
+        *number = part.parse().map_err(|_| "unavailable")?;
+    }
+    if parts.next().is_some() {
+        return Err("unavailable");
+    }
+    Ok(key)
+}
+
 fn parse_release(
     release: &Value,
     current: &str,
@@ -84,9 +108,10 @@ fn parse_release(
     }
     let tag = release["tag_name"].as_str().ok_or("unavailable")?;
     let version = tag.strip_prefix('v').unwrap_or(tag);
-    // Stable x.y.z only. No prerelease, build suffix or path components.
-    let newer = tauri::api::version::is_greater(current, version).map_err(|_| "unavailable")?;
-    if !newer || !version.bytes().all(|v| v.is_ascii_digit() || v == b'.') {
+    if version.contains(['-', '+']) {
+        return Ok(None);
+    }
+    if version_key(version)? <= version_key(&public_version(current))? {
         return Ok(None);
     }
     let asset = suffix.and_then(|suffix| asset_for(release, version, suffix));
@@ -360,6 +385,34 @@ mod tests {
         assert!(parse_release(&json!({}), "1.3.1", Some(MAC)).is_err());
         for tag in ["v1.4.0/other", "v1.4", "garbage"] {
             assert!(parse_release(&release(tag), "1.3.1", Some(MAC)).is_err());
+        }
+    }
+
+    #[test]
+    fn compare_hotfixes_numerically_and_keep_the_exact_download_version() {
+        for (current, tag, newer) in [
+            ("1.6.3", "v1.6.3.1", true),
+            ("1.6.3+1", "v1.6.3.1", false),
+            ("1.6.3+1", "v1.6.3", false),
+            ("1.6.3+1", "v1.6.4", true),
+            ("1.6.3.9", "v1.6.3.10", true),
+            ("1.6.4", "v1.6.3.10", false),
+        ] {
+            let result = parse_release(&release(tag), current, Some(MAC)).unwrap();
+            assert_eq!(result.is_some(), newer);
+            if let Some(update) = result {
+                assert_eq!(update.version, &tag[1..]);
+                assert!(update.installable);
+            }
+        }
+        for tag in [
+            "v1.6.3.",
+            "v1.6.3.01",
+            "v1.6.3.2.1",
+            "v1.6.3.x",
+            "v1.6.3.1/path",
+        ] {
+            assert!(parse_release(&release(tag), "1.6.3", None).is_err());
         }
     }
 

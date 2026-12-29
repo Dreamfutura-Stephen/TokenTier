@@ -150,7 +150,11 @@ Check screenshots for project paths, account details and conversation text befor
 
 ## Software updates
 
-If you use a version older than v1.3.2, install the latest release manually once. Starting with v1.3.2, TokenTier checks [GitHub's latest stable release](https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest) once per launch. The check requests public version information without sending local conversations, usage or API keys. Under **Settings → About → Software updates**, turn off startup checks or check manually.
+To upgrade from v1.6.3 or earlier to v1.6.3.1, [install the update manually](https://tokentier.app/#downloads). Older clients cannot read four-part version numbers.
+
+Starting with v1.3.2, TokenTier checks [GitHub's latest stable release](https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest) once per launch. The check requests public version information without sending local conversations, usage or API keys. Under **Settings → About → Software updates**, turn off startup checks or check manually.
+
+From v1.6.3.1, this section shows the available version’s release notes when provided. You can collapse the notes, change the interface language or read them again if an update fails.
 
 When a release is available, select **Update now** in the upper right. Save pending settings first. TokenTier verifies the target version, file size and SHA-256 checksum before installation.
 

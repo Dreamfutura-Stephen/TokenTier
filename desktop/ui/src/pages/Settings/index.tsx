@@ -12,9 +12,10 @@ import Sources from '../Sources'
 import ShortcutsPanel from './ShortcutsPanel'
 import { useAgentDetection, quotaGuide, quotaPath } from '../../lib/detectedAgents'
 import { installedAgents, searchAgents } from '../../lib/agentDirectory'
-import { version as appVersion } from '../../../package.json'
+import { version as packageVersion } from '../../../package.json'
 import { AgentMark } from '../../components/AgentMark'
 
+const appVersion = packageVersion.replace('+', '.')
 type Sect = SettingsSection
 
 const NAV: { id: Sect; labelKey: string }[] = [

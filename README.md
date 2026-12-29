@@ -14,10 +14,10 @@ If you use the same model through a subscription, a direct API account and a thi
 
 | Platform | File ending on [GitHub Releases](https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest) | Installation |
 | --- | --- | --- |
-| macOS 13+ · Apple silicon and Intel | `macOS-Universal.dmg` | Open the disk image and drag TokenTier to Applications. The v1.6.3 release has a Developer ID signature and Apple notarization. |
-| Windows x64 | `Windows-x64-Setup.exe` | Run the installer. Windows may show an unknown publisher warning because v1.6.3 is unsigned. Verify the source and SHA-256 checksum. |
+| macOS 13+ · Apple silicon and Intel | `macOS-Universal.dmg` | Open the disk image and drag TokenTier to Applications. The v1.6.3.1 release has a Developer ID signature and Apple notarization. |
+| Windows x64 | `Windows-x64-Setup.exe` | Run the installer. Windows may show an unknown publisher warning because v1.6.3.1 is unsigned. Verify the source and SHA-256 checksum. |
 
-Each release includes `SHA256SUMS.txt`. If you have an earlier version than v1.3.2, download the latest installer once to upgrade. Starting with v1.3.2, TokenTier checks for updates on launch. Change this in **Settings → About**.
+If you use v1.6.3 or earlier, install v1.6.3.1 manually from [tokentier.app](https://tokentier.app/#downloads). Earlier versions cannot read four-part release numbers. Each release includes `SHA256SUMS.txt`. After upgrading, see **Settings → About → Software updates** for changes in the next available version.
 
 ## Find the source of a usage spike
 

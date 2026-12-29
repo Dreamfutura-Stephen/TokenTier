@@ -186,7 +186,9 @@ fn try_install(mounted: Mounted, version: &str) -> Result<bool, &'static str> {
     let Some(current) = installed_bundle(&exe, std::env::var_os("HOME").map(PathBuf::from)) else {
         return Ok(false);
     };
-    if cfg!(debug_assertions) || !verify_app(&current, env!("CARGO_PKG_VERSION")) {
+    if cfg!(debug_assertions)
+        || !verify_app(&current, &super::public_version(env!("CARGO_PKG_VERSION")))
+    {
         return Ok(false);
     }
     // A private sibling keeps the atomic exchange on one filesystem.
