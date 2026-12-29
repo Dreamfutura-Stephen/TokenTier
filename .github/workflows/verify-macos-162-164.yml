@@ -1,4 +1,4 @@
-name: Verify signed macOS upgrade from 1.6.2 to 1.6.4
+name: Verify signed Intel macOS upgrade from 1.6.2 to 1.6.4
 on:
   push:
     branches: [codex/verify-macos-162-164]
@@ -7,7 +7,7 @@ permissions:
 jobs:
   upgrade:
     if: github.repository == 'Dreamfutura-Stephen/TokenTier' && github.ref == 'refs/heads/codex/verify-macos-162-164'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - name: Fetch the two public test files at this commit and verify checksums
