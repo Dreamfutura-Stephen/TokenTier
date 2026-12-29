@@ -368,6 +368,28 @@ final class IslandQuotaTests: XCTestCase {
         XCTAssertTrue(selection().plans.compactMap { $0.credits?.limit }.isEmpty)
     }
 
+    func testMiniMaxGrantUsageRequiresLiveWalletAndUnexpiredGrants() {
+        let stamp = now.timeIntervalSince1970
+        func read(_ patch: [String: Any], id: String = "minimax", age: Double = 0) -> SubscriptionCredits? {
+            let reading: [String: Any] = ["balance":800, "activeGrantUsed":0, "grantExpiresAt":stamp+60, "used":7]
+            return SubscriptionQuota(["id":id, "checked":stamp-age,
+                                      "creditUsage":reading.merging(patch) { _, value in value }],
+                                     now:now, readCredits:true).credits
+        }
+        XCTAssertEqual(read([:])?.activeGrantUsed, 0)
+        XCTAssertEqual(read(["activeGrantUsed":2.25])?.activeGrantUsed, 2.25)
+        XCTAssertEqual(read([:])?.used, 7)
+        XCTAssertEqual(read([:])?.total, 0)
+        XCTAssertNil(read([:])?.fraction)
+        XCTAssertNil(read([:], id:"codex")?.activeGrantUsed)
+        XCTAssertNil(read([:], age:241)?.activeGrantUsed)
+        for patch: [String:Any] in [["balance":NSNull()], ["activeGrantUsed":-1], ["activeGrantUsed":true],
+                                    ["grantExpiresAt":stamp], ["grantExpiresAt":stamp+0.5], ["grantExpiresAt":NSNull()]] {
+            XCTAssertNil(read(patch)?.activeGrantUsed)
+            XCTAssertEqual(read(patch)?.used, 7)
+        }
+    }
+
     func testBalanceSurvivesMissingOrEstimatedWeek() {
         let stale: [String:Any] = ["daily":[0,0,0,0,0,0,800], "estimated":true]
         for data in [["balance":800], ["balance":800, "week":stale, "balanceChange":-800]] as [[String:Any]] {

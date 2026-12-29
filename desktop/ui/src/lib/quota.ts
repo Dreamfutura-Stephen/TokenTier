@@ -79,10 +79,15 @@ export function subscriptionCredits(snapshot: LocalChannels | undefined, now: nu
   const { resetsAt } = reading
   const active = resetsAt == null ? !cached : (Number.isSafeInteger(resetsAt) && resetsAt > now && resetsAt <= 253402300799)
   const balance = cached ? undefined : credits(reading.balance)
+  const { grantExpiresAt } = reading
+  const activeGrantUsed = id === 'minimax' && balance != null && grantExpiresAt != null &&
+    Number.isSafeInteger(grantExpiresAt) && grantExpiresAt > now && grantExpiresAt <= 253402300799
+    ? credits(reading.activeGrantUsed) : undefined
   const used = active ? credits(reading.used) : undefined
   const limit = used != null ? credits(reading.limit) : undefined
   if (balance == null && used == null && !(week && (account?.plan || account?.windows.length))) return
   return { kind: 'account', ...(week && { week }), ...(balance != null && { balance }),
+    ...(activeGrantUsed != null && { activeGrantUsed, grantExpiresAt }),
     ...(used != null && { used }),
     ...(limit != null && { limit }), ...(resetsAt != null && (used != null || limit != null) && { resetsAt }) }
 }

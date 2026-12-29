@@ -148,6 +148,9 @@ struct IslandCompactView: View {
         .clipShape(IslandPanelShape(topCornerRadius: IslandPanelShape.closedTop, bottomCornerRadius: IslandPanelShape.closedBottom))
         .contentShape(IslandPanelShape(topCornerRadius: IslandPanelShape.closedTop, bottomCornerRadius: IslandPanelShape.closedBottom))
         .onTapGesture { onTap() }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onTap() }
     }
 
     private func scrollIfNeeded() async {

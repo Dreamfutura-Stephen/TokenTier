@@ -638,6 +638,8 @@
     "statusQuotaLow": "Quota low",
     "statusInactive": "Inactive",
     "creditUsage": {
+      "noWeeklyDebit": "7d spent · No confirmed charges",
+      "activeGrantUsed": "Used from unexpired grants · {{amount}} credits",
       "week": "7d · {{amount}} credits used",
       "weekEstimate": "7d · Est. {{amount}} credits used",
       "hoursAgo": "{{range}} h ago",

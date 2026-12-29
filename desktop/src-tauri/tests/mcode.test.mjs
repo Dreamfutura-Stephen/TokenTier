@@ -71,6 +71,19 @@ function client(t) {
         }
       }
       globalThis.fetch = async (url, opts) => {
+        if (process.env.GRANTS && url instanceof URL) {
+          if (process.env.SLOW) {
+            elapsed += 7305
+            for (const t of timers) if (elapsed >= t.until) t.controller.abort()
+            if (opts.signal.aborted) throw new Error('timeout')
+          }
+          if (url.origin !== 'https://agent.minimaxi.com' || url.pathname !== '/minimax-cloud/api/v1/credit/details' ||
+              opts.redirect !== 'error' || opts.headers.Authorization !== 'Bearer private' || !opts.signal) process.exit(77)
+          const page = Number(url.searchParams.get('page_number'))
+          const rows = JSON.parse(process.env.GRANTS)
+          return {ok:true, json:async () => ({base_resp:{status_code:0},total_count:rows.length,
+            details:rows.slice((page-1)*20,page*20)})}
+        }
         if (process.env.SLOW) {
           elapsed += 11500
           for (const t of timers) if (elapsed >= t.until) t.controller.abort()
@@ -191,4 +204,31 @@ test('MiniMax exposes only validated credit balances, including zero without sub
     assert.equal(JSON.parse(run({ BALANCE })[1]).balance, undefined)
   }
   assert.deepEqual(run({ BALANCE:'800', INACTIVE:'1' }), [4,''])
+})
+
+test('only complete matching MiniMax grants contribute actual spending, including zero', t => {
+  const { run } = client(t)
+  const grant = { granted_at_ms: 1700000000000, expire_at_ms: 4102444800000, credit_type: 2,
+    granted_amount: '400.00', remaining_amount: '400.00', consumed_amount: '0.00' }
+  const read = (rows, BALANCE='400', SLOW='') => {
+    const [code, body] = run({ PROFILE:'account', TEST_TOKEN:'private', BALANCE, SLOW, GRANTS:JSON.stringify(rows) })
+    assert.equal(code, 0)
+    assert.doesNotMatch(body, /private|granted_at_ms|consumed_amount/)
+    const result = JSON.parse(body)
+    assert.equal(result.balance, Number(BALANCE))
+    assert.equal(result.week, undefined)
+    return result.activeGrantUsed
+  }
+  const other = { ...grant, granted_at_ms: 1700000000001 }
+  assert.equal(read([grant,other], '800'), 0)
+  assert.equal(read([grant,other], '800', '1'), 0)
+  const spent = { ...other, remaining_amount:'396.75', consumed_amount:'3.25' }
+  assert.equal(read([grant,spent], '796.75'), 3.25)
+  const expired = Array.from({length:20}, (_,i) => ({...spent, granted_at_ms:1600000000000+i, expire_at_ms:1700000000000}))
+  assert.equal(read([...expired,spent], '396.75'), 3.25)
+  assert.equal(read([grant,grant], '800'), undefined)
+  assert.equal(read([grant], '0'), undefined)
+  assert.equal(read([{...grant,consumed_amount:'bad'}]), undefined)
+  assert.equal(read([{...grant,consumed_amount:'400'}]), undefined)
+  assert.equal(read([]), undefined)
 })

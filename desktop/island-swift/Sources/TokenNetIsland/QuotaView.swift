@@ -154,6 +154,7 @@ struct DeviceQuota {
 // The wallet balance and the current spending cap are independent readings.
 struct SubscriptionCredits {
     let balance: Double?
+    let activeGrantUsed: Double?
     let used: Double?
     let limit: Double?
     let reset: Date?
@@ -168,7 +169,7 @@ struct SubscriptionCredits {
         return nil
     }
 
-    init?(_ reading: [String: Any]?, now: Date, live: Bool = true) {
+    init?(_ reading: [String: Any]?, now: Date, live: Bool = true, miniMax: Bool = false) {
         func valid(_ number: NSNumber) -> Bool {
             CFGetTypeID(number) != CFBooleanGetTypeID() && (0...9_007_199_254_740_991).contains(number.doubleValue)
         }
@@ -188,6 +189,12 @@ struct SubscriptionCredits {
             return number.doubleValue
         }
         balance = amount("balance")
+        if miniMax, balance != nil, let expiry = amount("grantExpiresAt"),
+           expiry.rounded() == expiry, expiry > now.timeIntervalSince1970, expiry <= 253_402_300_799 {
+            activeGrantUsed = amount("activeGrantUsed")
+        } else {
+            activeGrantUsed = nil
+        }
         let seconds = amount("resetsAt")
         let live = data["resetsAt"] == nil || data["resetsAt"] is NSNull ||
             (seconds.map { $0.rounded() == $0 && $0 > now.timeIntervalSince1970 && $0 <= 253_402_300_799 } ?? false)
@@ -242,7 +249,8 @@ struct SubscriptionQuota {
         label = fresh && plan?.isEmpty == false ? plan : nil
         issue = fresh ? data?["issue"] as? String : nil
         let creditData = data?["creditUsage"] as? [String: Any]
-        let walletAt = data?["id"] as? String == "minimax" ? (creditData?["checkedAt"] as? NSNumber)?.doubleValue : nil
+        let miniMax = data?["id"] as? String == "minimax"
+        let walletAt = miniMax ? (creditData?["checkedAt"] as? NSNumber)?.doubleValue : nil
         let walletLive = walletAt.map { $0 > 0 && (0...240).contains(now.timeIntervalSince1970 - $0) } ?? (fresh && !historical)
         let live = walletLive && data?["current"] as? Bool != false
         let rows = data?["windows"] as? [[String: Any]] ?? []
@@ -261,7 +269,7 @@ struct SubscriptionQuota {
         }
         let history = historical && fresh && (data?["number"] as? Int ?? 0) > 0 && (label != nil || !windows.isEmpty)
         credits = readCredits && (live || history) && data?["signedOut"] as? Bool != true && data?["mode"] as? String != "api" && issue != "login"
-            ? SubscriptionCredits(creditData, now: now, live: live) : nil
+            ? SubscriptionCredits(creditData, now: now, live: live, miniMax: miniMax) : nil
     }
 }
 
@@ -379,6 +387,8 @@ struct QuotaView: View {
                         }
                         .contentShape(Rectangle())
                         .help(L.creditBreakdown(credits))
+                    } else if credits.activeGrantUsed != nil {
+                        Text(L.noWeeklyDebit).foregroundStyle(.white.opacity(0.7))
                     }
                 }
                 if !plan.manual, let used = plan.balance?.usedCredits {
@@ -397,6 +407,9 @@ struct QuotaView: View {
                 Text(L.creditBalance)
                 Text(balance.formatted(.number.precision(.fractionLength(0...6)))).bold().foregroundStyle(islandAccent)
             }
+        }
+        if let used = credits.activeGrantUsed {
+            Text(L.activeGrantUsage(used))
         }
         if let used = credits.used {
             Text(L.creditUsage(used, limit: credits.limit))

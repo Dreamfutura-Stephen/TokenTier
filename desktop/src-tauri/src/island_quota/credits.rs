@@ -15,6 +15,13 @@ pub(super) struct CreditUsage {
     pub(super) resets_at: Option<u64>,
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     balance: Option<f64>,
+    // A grant set is comparable only in memory, never across a restart.
+    #[serde(skip)]
+    grant_set: Option<u64>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    active_grant_used: Option<f64>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    grant_expires_at: Option<u64>,
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     balance_change: Option<f64>,
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
@@ -46,6 +53,24 @@ impl CreditUsage {
             balance: Some(value.as_f64().filter(|&n| amount(n))?),
             ..Self::default()
         })
+    }
+
+    pub(super) fn minimax(data: &Value, now: u64) -> Option<Self> {
+        let mut wallet = Self::wallet(&data["balance"])?;
+        if let (Some(used), Some(end)) = (
+            data["activeGrantUsed"].as_f64().filter(|&n| amount(n)),
+            data["grantExpiresAt"]
+                .as_u64()
+                .filter(|&t| t > now && t <= 253_402_300_799),
+        ) {
+            wallet.grant_set = data["grantSet"]
+                .as_str()
+                .filter(|s| s.len() == 16)
+                .and_then(|s| u64::from_str_radix(s, 16).ok());
+            wallet.active_grant_used = Some(used);
+            wallet.grant_expires_at = Some(end);
+        }
+        Some(wallet)
     }
 
     pub(super) fn valid(&self, now: u64) -> bool {
@@ -83,6 +108,9 @@ impl CreditUsage {
     pub(super) fn historical(self) -> Option<Self> {
         self.resets_at.map(|_| Self {
             balance: None,
+            grant_set: None,
+            active_grant_used: None,
+            grant_expires_at: None,
             balance_change: None,
             changed_at: None,
             checked_at: None,
@@ -135,7 +163,18 @@ impl CreditUsage {
         if old.resets_at != self.resets_at {
             return None;
         }
-        let amount = rounded(self.used? - old.used?);
+        let amount = match (self.used, old.used) {
+            (Some(current), Some(previous)) => rounded(current - previous),
+            (None, None)
+                if self.grant_set.is_some()
+                    && self.grant_set == old.grant_set
+                    && self.grant_expires_at == old.grant_expires_at
+                    && self.grant_expires_at? > at =>
+            {
+                rounded(self.active_grant_used? - old.active_grant_used?)
+            }
+            _ => return None,
+        };
         (amount > 0.0).then_some(Debit {
             at,
             amount,
@@ -239,6 +278,29 @@ mod tests {
             100
         )
         .is_none());
+    }
+
+    #[test]
+    fn only_increases_in_the_same_unexpired_grant_set_count() {
+        let read =
+            |used, balance, key| {
+                CreditUsage::minimax(&json!({
+            "balance":balance, "activeGrantUsed":used, "grantSet":key, "grantExpiresAt":500
+        }), 100).unwrap()
+            };
+        let key = "1234567890abcdef";
+        let first = read(0., 800., key);
+        assert!(json!(first).get("grantSet").is_none());
+        assert!(read(0., 0., key).observe(first, 200).is_none());
+        let mut next = read(3.25, 796.75, key);
+        assert_eq!(next.observe(first, 200).unwrap().amount, 3.25);
+        assert!(next.observe(next, 210).is_none());
+        assert!(read(1., 799., key).observe(next, 220).is_none());
+        assert!(read(12., 800., "abcdef1234567890")
+            .observe(next, 230)
+            .is_none());
+        assert!(read(12., 800., "").observe(next, 240).is_none());
+        assert!(read(12., 788., key).observe(next, 500).is_none());
     }
 
     #[test]

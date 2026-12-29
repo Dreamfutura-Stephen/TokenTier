@@ -615,6 +615,8 @@
     "statusQuotaLow": "Quota low",
     "statusInactive": "Inactive",
     "creditUsage": {
+      "noWeeklyDebit": "Últimos 7 días · Sin cargos confirmados",
+      "activeGrantUsed": "Créditos usados de lotes vigentes · {{amount}}",
       "week": "7 días · {{amount}} créditos usados",
       "weekEstimate": "7 días · Uso estimado de {{amount}} créditos",
       "hoursAgo": "Hace {{range}} h",

@@ -638,6 +638,8 @@
     "statusQuotaLow": "额度不足",
     "statusInactive": "已停用",
     "creditUsage": {
+      "noWeeklyDebit": "近 7 天消耗 · 暂无已确认扣费",
+      "activeGrantUsed": "有效批次已用 {{amount}} 积分",
       "week": "近 7 天消耗 {{amount}} 积分",
       "weekEstimate": "近 7 天估算消耗 {{amount}} 积分",
       "hoursAgo": "{{range}} 小时前",

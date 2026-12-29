@@ -15,6 +15,8 @@ export type QuotaIssue = 'client' | 'login' | 'incompatible' | 'failed' | 'netwo
 type DetectedAgent = { creditUsage?: CreditReading; expiresAt?: number; cached?: boolean; checked?: number; id: string; name: string; plan?: string; region?: 'cn' | 'en'; windows?: QuotaWindow[]; issue?: QuotaIssue }
 
 export type CreditReading = {
+  activeGrantUsed?: number
+  grantExpiresAt?: number
   /** Rolling 24-hour buckets, oldest first. */
   week?: { daily: number[]; estimated: boolean }
   checkedAt?: number; used?: number; limit?: number; balance?: number; resetsAt?: number; balanceChange?: number; changedAt?: number

@@ -504,7 +504,7 @@ function accountCredits(now, source, checked, historical = false) {
   const walletAt = source.id === 'minimax' ? source.creditUsage?.checkedAt : undefined;
   const at = walletAt ?? checked;
   if (source.signedOut || source.mode === 'api' || source.issue === 'login') return;
-  const { used, limit, balance, resetsAt, week } = source.creditUsage ?? {};
+  const { used, limit, balance, resetsAt, week, activeGrantUsed, grantExpiresAt } = source.creditUsage ?? {};
   const valid = n => Number.isFinite(n) && n >= 0 && n <= Number.MAX_SAFE_INTEGER;
   const result = {};
   if (week?.estimated === false && Array.isArray(week.daily) && week.daily.length === 7 && week.daily.every(valid)) {
@@ -516,6 +516,10 @@ function accountCredits(now, source, checked, historical = false) {
   }
   // Wallet readings are independent of the current spend counter.
   if (valid(balance)) result.balance = balance;
+  if (source.id === 'minimax' && result.balance != null && valid(activeGrantUsed) &&
+      Number.isSafeInteger(grantExpiresAt) && grantExpiresAt > now && grantExpiresAt <= 253402300799) {
+    result.activeGrantUsed = activeGrantUsed;
+  }
   if (valid(used) && (resetsAt == null || (Number.isSafeInteger(resetsAt) && resetsAt > now && resetsAt <= 253402300799))) {
     result.used = used;
     if (valid(limit)) result.limit = limit;
@@ -524,12 +528,15 @@ function accountCredits(now, source, checked, historical = false) {
   if (result.week || result.balance != null || result.used != null) return result;
 }
 
-function creditDetails({ balance, used, limit, resetsAt, week, total }) {
+function creditDetails({ balance, used, limit, resetsAt, week, total, activeGrantUsed }) {
   const amount = value => value.toLocaleString(locale, { maximumFractionDigits: 8 });
   let text = '';
   if (balance != null) {
     text += '<span><b class="wallet">' + t('Credit balance ', '积分余额 ') + amount(balance) + '</b>';
     text += '</span>';
+  }
+  if (activeGrantUsed != null) {
+    text += '<span>' + t('Used from active grants: ', '有效批次已用 ') + amount(activeGrantUsed) + ' ' + units.credits + '</span>';
   }
   if (used != null) {
     text += '<span>' + t('Used ', '已用 ') + amount(used) +
@@ -541,7 +548,8 @@ function creditDetails({ balance, used, limit, resetsAt, week, total }) {
       ' ' + clock(date) + '</small>';
   }
   const labels = text ? '<div class="row credit-row">' + text + '</div>' : '';
-  if (!week) return labels;
+  if (!week) return activeGrantUsed == null ? labels :
+    labels + '<small>' + t('7d spent · No confirmed charges', '近 7 天消耗 · 暂无已确认扣费') + '</small>';
   const remaining = balance ?? (limit != null && used != null ? Math.max(0, limit - used) : null);
   const share = remaining == null ? null : total / (total + remaining);
   const title = t('7d spent', '近 7 天消耗');

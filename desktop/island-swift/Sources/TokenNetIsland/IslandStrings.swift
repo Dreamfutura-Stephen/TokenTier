@@ -221,6 +221,18 @@ final class IslandStrings: ObservableObject {
         return lines.joined(separator: "\n")
     }
 
+    var noWeeklyDebit: String {
+        s(zh: "近 7 天消耗 · 暂无已确认扣费", en: "7d spent · No confirmed charges",
+          ja: "過去7日間の消費 · 確認済みの請求なし")
+    }
+
+    func activeGrantUsage(_ value: Double) -> String {
+        let amount = value.formatted(.number.precision(.fractionLength(0...8)))
+        return s(zh: "有效批次已用 " + amount + " 积分",
+                 en: "Used from active grants: " + amount + " credits",
+                 ja: "有効な付与分の使用量 " + amount + " クレジット")
+    }
+
     func creditUsage(_ value: Double, limit: Double? = nil) -> String {
         let amount = [value, limit].compactMap { $0?.formatted(.number.precision(.fractionLength(0...6))) }.joined(separator: " / ")
         return s(zh: "已用 " + amount + " 积分",

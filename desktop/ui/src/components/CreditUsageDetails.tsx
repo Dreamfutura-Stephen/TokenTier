@@ -21,11 +21,15 @@ export default function CreditUsageDetails({ usage }: { usage?: CreditUsage }) {
     {usage.balance != null && <small>
       {t('channelCard.creditUsage.balance', { amount: amount(usage.balance) })}
     </small>}
+    {usage.activeGrantUsed != null && <small>
+      {t('channelCard.creditUsage.activeGrantUsed', { amount: amount(usage.activeGrantUsed) })}
+    </small>}
     {(usage.used != null || cap) && <small title={reset && t('channelCard.creditUsage.resets', { time: reset })}>
       {usage.used != null
         ? t('channelCard.creditUsage.' + usage.kind, { amount: amount(usage.used) + (cap ? ' / ' + cap : '') })
         : t('channelCard.creditUsage.limit', { amount: cap })}
     </small>}
+    {usage.activeGrantUsed != null && !progress && <small>{t('channelCard.creditUsage.noWeeklyDebit')}</small>}
     {week && progress && <details className="credit-week">
       <summary>
         <span>{label}</span>

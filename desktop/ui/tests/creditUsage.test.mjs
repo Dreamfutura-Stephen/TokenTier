@@ -49,7 +49,7 @@ test('manual credit balances and local debits do not confirm spending', () => {
 const week = { daily: [1, 0, 0, 0, 0, 0, 2], estimated: false }
 
 test('keep balances and official counters independently of invalid or estimated history', () => {
-  for (const invalid of [undefined, {}, { ...week, estimated: true }, { daily: [1], estimated: true }, { daily: Array(7).fill(0), estimated: true },
+  for (const invalid of [undefined, {}, { daily: [0, 0, 0, 800, 0, 800, 0], estimated: true }, { daily: [1], estimated: true }, { daily: Array(7).fill(0), estimated: true },
       { daily: week.daily }, ...[-1, NaN, Infinity, '3', null].map(value => ({ daily: [value, 1, 1, 1, 1, 1, 1], estimated: false }))]) {
     const reading = { balance: 800, balanceChange: -800, changedAt: now, week: invalid }
     assert.equal(creditProgress(reading), undefined)
@@ -183,4 +183,17 @@ test('a new MiniMax balance can accompany older windows only for the current acc
   entry.current = true
   entry.creditUsage.checkedAt = now - 241
   for (const [row] of views({ snapshot })) assert.equal(row.creditUsage, undefined)
+})
+
+test('MiniMax unexpired grants report actual zero and fractional spend outside weekly totals', () => {
+  for (const [value, end, expected] of [[0, now+1, 0], [3.25, now+1, 3.25], [4, now, undefined], [-1, now+1, undefined]]) {
+    const creditUsage = { balance: 800, activeGrantUsed: value, grantExpiresAt: end }
+    const snapshot = { channels: [], quota: { checked: now, windows: [], installed: [{ id: 'minimax', name: 'MiniMax Code', creditUsage }] } }
+    for (const rows of views({ snapshot })) {
+      const reading = rows.find(row => row.creditUsage).creditUsage
+      assert.equal(reading.activeGrantUsed, expected)
+      assert.equal(reading.balance, 800)
+      assert.equal(creditProgress(reading), undefined)
+    }
+  }
 })

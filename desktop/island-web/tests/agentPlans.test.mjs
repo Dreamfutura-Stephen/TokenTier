@@ -789,6 +789,22 @@ test('credit balances and spend limits belong to individual providers, separate 
   }
 })
 
+test('active MiniMax grant usage needs a live balance and never counts as weekly spending', async () => {
+  const view = await tray()
+  const render = (patch, age = 0) => view.show({quota:{checked:now-age,installed:[{id:'minimax',name:'MiniMax Code',plan:'M Plan · Build',
+    creditUsage:{balance:800,activeGrantUsed:0,grantExpiresAt:now+60,used:7,...patch}}]}})
+  assert.match(render({}), /积分余额 800.*有效批次已用 0 积分.*已用 7 积分/)
+  assert.match(render({activeGrantUsed:2.25}), /有效批次已用 2.25 积分/)
+  assert.match(render({activeGrantUsed:2.25}), /近 7 天消耗 · 暂无已确认扣费/)
+  assert.doesNotMatch(render({week:{estimated:false,daily:[0,0,0,0,0,0,2]}}), /暂无已确认扣费/)
+  assert.doesNotMatch(render({}, 241), /有效批次/)
+  for (const patch of [{balance:null}, {activeGrantUsed:-1}, {activeGrantUsed:true}, {grantExpiresAt:now},
+    {grantExpiresAt:now+0.5}, {grantExpiresAt:null}]) {
+    assert.doesNotMatch(render(patch), /有效批次/)
+    assert.match(render(patch), /已用 7 积分/)
+  }
+})
+
 test('a wallet change alone shows only the balance', async () => {
   const view = await tray()
   const render = patch => view.show({quota:{checked:now,installed:[{id:'minimax',name:'MiniMax Code',plan:'M Plan · Build',

@@ -615,6 +615,8 @@
     "statusQuotaLow": "한도 부족",
     "statusInactive": "비활성화됨",
     "creditUsage": {
+      "noWeeklyDebit": "최근 7일 · 확인된 차감 내역 없음",
+      "activeGrantUsed": "유효한 지급분 중 {{amount}} 크레딧 사용",
       "week": "최근 7일 사용 {{amount}} 크레딧",
       "weekEstimate": "최근 7일 추정 사용량 {{amount}} 크레딧",
       "hoursAgo": "{{range}}시간 전",

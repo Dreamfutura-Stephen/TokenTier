@@ -615,6 +615,8 @@
     "statusQuotaLow": "クォータ不足",
     "statusInactive": "停止中",
     "creditUsage": {
+      "noWeeklyDebit": "過去7日間の消費 · 確認済みの請求なし",
+      "activeGrantUsed": "有効な付与分の使用量 {{amount}} クレジット",
       "week": "7日間で {{amount}} クレジット使用",
       "weekEstimate": "7日間で推定 {{amount}} クレジット使用",
       "hoursAgo": "{{range}} 時間前",

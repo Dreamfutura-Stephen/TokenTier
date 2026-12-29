@@ -50,6 +50,54 @@ async function loadClient(entry) {
   if (Account && createSession && configure) return { Account, createSession, configure }
 }
 
+// The desktop client's credit details are per grant, not a transaction ledger.
+// Never turn grant expiry or a change of balance into a spending event.
+async function activeCredits(agent, token, balance, deadline) {
+  const signal = AbortSignal.any([deadline, AbortSignal.timeout(15_000)])
+  const now = Date.now()
+  const seen = new Set()
+  const grants = []
+  let total, expires = Infinity, spent = 0, remaining = 0
+  const amount = value => typeof value === 'string' && /^\d{1,15}(?:\.\d{1,8})?$/.test(value)
+    ? Number(value) : NaN
+  const matches = (a, b) => Math.abs(a - b) < 0.000000005
+  for (let page = 1; page <= 5; page++) {
+    const url = new URL('/minimax-cloud/api/v1/credit/details', agent)
+    url.search = new URLSearchParams({ page_number: page, page_size: 20, include_expired: true })
+    const response = await fetch(url, {
+      headers: { Accept: 'application/json', Authorization: 'Bearer ' + token },
+      signal, redirect: 'error',
+    })
+    if (!response.ok) return
+    const { base_resp, details, total_count } = await response.json()
+    total ??= total_count
+    if (base_resp?.status_code !== 0 || !Number.isSafeInteger(total) || total < 1 || total > 100 ||
+        total !== total_count || !Array.isArray(details) || details.length !== Math.min(20, total - seen.size)) return
+    for (const row of details) {
+      const { granted_at_ms: start, expire_at_ms: end, credit_type: type } = row
+      const key = [start, end, type].join('/')
+      if (seen.has(key) || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+          start <= 0 || end <= start || end > 253402300799000 || !Number.isInteger(type)) return
+      seen.add(key)
+      if (start > now || end <= now) continue
+      const used = amount(row.consumed_amount)
+      const left = amount(row.remaining_amount)
+      if (!matches(used + left, amount(row.granted_amount))) return
+      grants.push(key + "/" + row.granted_amount)
+      spent += used
+      remaining += left
+      expires = Math.min(expires, end)
+    }
+    if (seen.size === total) {
+      if (Number.isFinite(expires) && expires > Date.now() && matches(remaining, balance)) {
+        const grantSet = createHash('sha256').update(grants.sort().join('|')).digest('hex').slice(0, 16)
+        return { grantSet, activeGrantUsed: Number(spent.toFixed(8)), grantExpiresAt: Math.floor(expires / 1000) }
+      }
+      return
+    }
+  }
+}
+
 async function query() {
   const client = await loadClient(process.argv[1])
   if (!client) return 3
@@ -140,7 +188,10 @@ async function query() {
     ? createHash('sha256').update(region + '/' + user).digest('hex').slice(0, 16) : undefined
   const maskedName = profile ? mask(owner.userName) ?? mask(owner.userEmail) : undefined
   const expiresAt = Number.isSafeInteger(expiresAtMs) && expiresAtMs > Date.now() ? Math.floor(expiresAtMs / 1000) : undefined
-  const result = { tier, region, balance, profile, maskedName, expiresAt, network: interrupted || undefined, fiveHour: window(quota?.fiveHour), weekly: window(quota?.weekly) }
+  // Optional, read-only, on the same regional host and existing account only.
+  const grants = balance != null && profile && lease.accessToken && !unauthorized && (!resolvedID || resolvedID === user)
+    ? await activeCredits(agent, lease.accessToken, balance, deadline).catch(() => undefined) : undefined
+  const result = { tier, region, balance, ...grants, profile, maskedName, expiresAt, network: interrupted || undefined, fiveHour: window(quota?.fiveHour), weekly: window(quota?.weekly) }
   await new Promise(resolve => process.stdout.write(JSON.stringify(result), resolve))
   return 0
 }

@@ -68,7 +68,7 @@ fn reading(data: &Value, now: u64) -> Result<Reading, Issue> {
         _ => None,
     };
     let windows = parse(data, now);
-    let credit_usage = super::CreditUsage::wallet(&data["balance"]);
+    let credit_usage = super::CreditUsage::minimax(data, now);
     let issue = windows.is_empty().then_some(if data["network"] == true {
         Issue::Network
     } else {
@@ -238,6 +238,35 @@ mod tests {
         assert!(tool["issue"].is_null(), "{}", tool["issue"]);
         assert!(tool["windows"].as_array().is_some_and(|v| !v.is_empty()));
         println!("MiniMax {} {}", tool["plan"], tool["windows"]);
+    }
+
+    #[test]
+    fn grant_total_is_live_only_and_not_a_weekly_counter() {
+        for used in [0.0, 2.75] {
+            let data = json!({"balance":800,"activeGrantUsed":used,"grantExpiresAt":1000});
+            let credits = reading(&data, 900).unwrap().credit_usage.unwrap();
+            assert_eq!(
+                json!(credits),
+                json!({"balance":800.0,"activeGrantUsed":used,"grantExpiresAt":1000})
+            );
+            assert!(credits.historical().is_none());
+            assert_eq!(
+                json!(reading(&data, 1000).unwrap().credit_usage),
+                json!({"balance":800.0})
+            );
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires signed-in MiniMax Code and active credit grants"]
+    async fn live_minimax_grants() {
+        let cli = std::env::var_os("TOKENTIER_TEST_MCODE").unwrap();
+        let result = super::read(std::path::Path::new(&cli)).await.unwrap();
+        let credits = json!(result.credit_usage);
+        assert!(credits["activeGrantUsed"].is_number());
+        assert!(credits["balance"].is_number());
+        assert!(credits.get("week").is_none());
+        println!("MiniMax credits {credits}");
     }
 
     #[test]
