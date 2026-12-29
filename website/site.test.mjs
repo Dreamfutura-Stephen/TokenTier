@@ -24,6 +24,11 @@ test('offline build links to the advertised GitHub installers without enabling a
   assert.doesNotMatch(html, /data-uas=/);
 });
 
+test('only Simplified Chinese shows the mirror row when a verified installer is available', () => {
+  assert.match(css, /^\.mirror\s*\{\s*display:\s*none\b/m);
+  assert.match(css, /^html\[lang="zh-CN"\] \.mirror:not\(\[hidden\]\)\s*\{\s*display:\s*flex\b/m);
+});
+
 test('all fragments, tab panels and SVG symbols have unique targets', () => {
   const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(match => match[1]);
   assert.equal(ids.length, new Set(ids).size);
@@ -145,9 +150,7 @@ test('all six translations cover the static English page and restore the origina
     context.syncLanguage();
     assert.equal(heading.textContent, messages[lang]?.features ?? 'Features');
     assert.equal(mirror.textContent, messages[lang]?.mirror ?? 'China mirror');
-    assert.equal(mirror.textContent.includes('GitHub'), lang.startsWith('zh'), lang);
-    if (lang === 'zh-CN') assert.match(mirror.textContent, /国内镜像/);
-    if (lang === 'zh-TW') assert.match(mirror.textContent, /鏡像/);
+    if (lang === 'zh-CN') assert.match(mirror.textContent, /GitHub.*国内镜像/);
     assert.equal(guide.href, lang.startsWith('zh') ? 'docs/features.md' : 'docs/features.en.md');
   }
 });

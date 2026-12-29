@@ -86,13 +86,10 @@ em { font-style: normal; color: var(--accent); font-family: "Helvetica Neue", Ar
 .intro p b { font-weight: inherit }
 .intro p { color: var(--sub); line-height: 1.7; margin: 18px auto 0; font-size: clamp(17px, 1.4vw, 21px); letter-spacing: .03em }
 .downloads { flex-wrap: wrap; margin-top: 33px; display: flex; justify-content: center; gap: 16px }
-.mirror:not([hidden]) { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 18px; margin-top: 10px; font-size: 14px; color: var(--sub) }
-.mirror a { display: inline-flex; align-items: center; gap: 3px; min-height: 36px; color: var(--fg); font-weight: 500 }
-.mirror a:hover { color: var(--accent) }
-.mirror svg { color: var(--dim) }
-.mirror:lang(zh) a { color: var(--accent); font-weight: 600 }
-.mirror:lang(zh) a:hover { text-decoration: underline; text-underline-offset: 3px }
-.mirror:lang(zh) svg { color: currentColor }
+.mirror { display: none }
+html[lang="zh-CN"] .mirror:not([hidden]) { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 18px; margin-top: 10px; font-size: 14px; color: var(--sub) }
+.mirror a { display: inline-flex; align-items: center; gap: 3px; min-height: 36px; color: var(--accent); font-weight: 600 }
+.mirror a:hover { text-decoration: underline; text-underline-offset: 3px }
 .button {
   min-height: 54px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center;
   padding: 0 26px; font-size: 17px; gap: 11px; font-weight: 600;
@@ -249,8 +246,8 @@ dialog img { width: auto; max-height: calc(94dvh - 48px); max-width: 96vw }
   .intro p span { display: block }
   .intro p b { display: none }
   .downloads { gap: 10px; margin-top: 27px }
-  #mirror-label:lang(zh) { flex-basis: 100%; margin-top: 4px }
-  .mirror:lang(zh) a { min-height: 44px }
+  #mirror-label { flex-basis: 100%; margin-top: 4px }
+  .mirror a { min-height: 44px }
   .button { padding: 0 15px; gap: 7px; min-height: 48px; font-size: 15px; border-radius: 10px }
   .button svg:not(.small) { width: 19px; height: 19px }
   .showcase { width: 94% }
