@@ -42,13 +42,25 @@ export async function syncRelease(env, request = fetch) {
 
   async function cnb(path, method = 'GET', data) {
     const response = await request(api + path, {
-      method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      method,
+      headers: {
+        Accept: 'application/vnd.cnb.api+json',
+        Authorization: 'Bearer ' + token,
+        'Content-Type': 'application/json'
+      },
       body: JSON.stringify(data), redirect: 'error', signal: AbortSignal.timeout(30000)
     });
     if (method === 'GET' && path.startsWith('/tags/') && response.status === 404) return null;
-    if (!response.ok) throw new Error('CNB ' + method + ' failed: HTTP ' + response.status);
-    // Upload confirmations may have an empty body. Never log signed URLs.
-    if (path.includes('/asset-upload-confirmation/')) return;
+    const confirming = path.includes('/asset-upload-confirmation/');
+    if (!response.ok) {
+      // Never log request URLs or response bodies, which can contain signed upload credentials.
+      const code = (await response.json().catch(() => null))?.errcode;
+      const stage = confirming ? 'upload confirmation' : path.endsWith('/asset-upload-url') ? 'upload URL' : 'release';
+      const detail = Number.isInteger(code) ? ', code ' + code : '';
+      throw new Error('CNB ' + stage + ' ' + method + ' failed: HTTP ' + response.status + detail);
+    }
+    // CNB can acknowledge both writes with an empty HTTP 200.
+    if (confirming || method === 'PATCH') return;
     return response.json();
   }
 
@@ -112,6 +124,7 @@ export async function syncRelease(env, request = fetch) {
   if (target.draft) {
     if (target.body !== body || target.assets.length !== files.length) throw new Error('Unexpected CNB draft');
     await cnb(id, 'PATCH', { draft: false, make_latest: 'legacy' });
+    if ((await cnb(id)).draft !== false) throw new Error('CNB release is still a draft');
   }
   return { tag, uploaded: uploaded.size };
 }

@@ -47,6 +47,7 @@ function fixture({ corrupt = false, unsafeVerify = false } = {}) {
     }
     if (!url.startsWith(cnb)) state.unexpected.push(url);
     assert.equal(auth, 'Bearer cnb-only');
+    assert.equal(new Headers(headers).get('accept'), 'application/vnd.cnb.api+json');
     if (method === 'GET' && [cnb + '/tags/' + tag, cnb + '/123'].includes(url)) {
       return state.release ? Response.json(state.release) : new Response(null, { status: 404 });
     }
@@ -76,7 +77,7 @@ function fixture({ corrupt = false, unsafeVerify = false } = {}) {
       assert.equal(JSON.parse(body).draft, false);
       assert.equal(state.release.assets.length, 3);
       state.release.draft = false;
-      return Response.json(state.release);
+      return new Response(null);
     }
     assert.fail(method + ' ' + url);
   };
