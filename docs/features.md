@@ -128,7 +128,7 @@ Token 用量只统计已计量的调用，按本地日期计算活跃天数。�
 
 ## 软件更新
 
-从 v1.6.3 或更早版本升级到 v1.6.3.1 时，请先[手动下载安装](https://tokentier.app/?lang=zh-CN#downloads)。旧客户端无法识别四段版本号。
+在「设置 → 关于」点击「检查更新」。如果按钮仍显示 v1.6.3，请重新检查，确认显示 v1.6.4 后再点击「立即更新」。也可从[官网](https://tokentier.app/?lang=zh-CN#downloads)下载安装包。
 
 自 v1.3.2 起，桌面端默认在每次启动时检查一次 [GitHub 最新正式版](https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest)。检查时只查询公开的版本信息，不会发送本机的会话、用量或 API 密钥。可以在「设置 → 关于 → 软件更新」关闭启动检查，或随时点击「检查更新」。
 

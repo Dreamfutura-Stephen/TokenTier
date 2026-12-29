@@ -14,10 +14,10 @@
 
 | 平台 | 在 [GitHub Releases](https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest) 中选择 | 安装方式 |
 | --- | --- | --- |
-| macOS 13+ · Apple 芯片和 Intel | `macOS-Universal.dmg` | 打开镜像，将 TokenTier 拖入「应用程序」。v1.6.3.1 已签名并通过 Apple 公证。 |
-| Windows x64 | `Windows-x64-Setup.exe` | 运行安装程序。v1.6.3.1 尚未签名，系统可能提示发布者未知。请核对来源和 SHA-256。 |
+| macOS 13+ · Apple 芯片和 Intel | `macOS-Universal.dmg` | 打开镜像，将 TokenTier 拖入「应用程序」。v1.6.4 已签名并通过 Apple 公证。 |
+| Windows x64 | `Windows-x64-Setup.exe` | 运行安装程序。v1.6.4 尚未签名，系统可能提示发布者未知。请核对来源和 SHA-256。 |
 
-从 v1.6.3 或更早版本升级时，请从[官网](https://tokentier.app/?lang=zh-CN#downloads)手动下载安装 v1.6.3.1。旧版无法识别四段版本号。发布页提供 `SHA256SUMS.txt`。升级后，可在「设置 → 关于 → 软件更新」查看后续新版本的变更说明。
+在「设置 → 关于」点击「检查更新」。如果按钮仍显示 v1.6.3，请重新检查，确认显示 v1.6.4 后再点击「立即更新」。也可从[官网](https://tokentier.app/?lang=zh-CN#downloads)下载安装包。发布页提供 `SHA256SUMS.txt`。
 
 ## 第一次使用
 

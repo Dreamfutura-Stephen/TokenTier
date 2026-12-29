@@ -4015,7 +4015,7 @@ dependencies = [
 
 [[package]]
 name = "tokentier-desktop"
-version = "1.6.3+1"
+version = "1.6.4"
 dependencies = [
  "cocoa",
  "objc",

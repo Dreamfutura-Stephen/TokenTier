@@ -150,7 +150,7 @@ Check screenshots for project paths, account details and conversation text befor
 
 ## Software updates
 
-To upgrade from v1.6.3 or earlier to v1.6.3.1, [install the update manually](https://tokentier.app/#downloads). Older clients cannot read four-part version numbers.
+In **Settings → About**, click **Check for Updates**. If the button still shows v1.6.3, check again and confirm v1.6.4 before updating. You can also download the installer from [tokentier.app](https://tokentier.app/#downloads).
 
 Starting with v1.3.2, TokenTier checks [GitHub's latest stable release](https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest) once per launch. The check requests public version information without sending local conversations, usage or API keys. Under **Settings → About → Software updates**, turn off startup checks or check manually.
 

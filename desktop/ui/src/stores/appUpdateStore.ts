@@ -14,6 +14,10 @@ type State = {
   openRelease: () => Promise<void>
 }
 
+function checked(release: Release | null): Pick<State, 'phase' | 'release' | 'progress'> {
+  return { release, phase: release ? 'available' : 'current', progress: 0 }
+}
+
 export function updateBusy(phase: Phase) {
   return phase === 'checking' || phase === 'downloading' || phase === 'restarting'
 }
@@ -42,11 +46,9 @@ export const useAppUpdate = create<State>((set, get) => ({
     if (!isTauri || updateBusy(phase)) return
     set({ phase: 'checking', error: undefined })
     try {
-      const release = await invoke<Release | null>('check_app_update')
-      set({ release, phase: release ? 'available' : 'current' })
+      set(checked(await invoke<Release | null>('check_app_update')))
     } catch {
-      // Keep an already offered version accessible after a failed recheck.
-      set({ phase: 'checkFailed' })
+      set({ phase: 'checkFailed', release: null, progress: 0 })
     }
   },
   openRelease: async () => {
@@ -65,11 +67,14 @@ export const useAppUpdate = create<State>((set, get) => ({
       if (get().phase === 'downloading' && payload >= 0 && payload <= 100) set({ progress: payload })
     }).catch(() => undefined)
     try {
-      const result = await invoke<'installer' | 'restarting'>('install_app_update', { version: release.version })
-      set({ phase: result })
+      const result = await invoke<'installer' | 'restarting' | Release | null>('install_app_update', { version: release.version })
+      set(typeof result === 'string' ? { phase: result } : checked(result))
     } catch (reason) {
-      const error = reason === 'network' || reason === 'verify' || reason === 'unavailable' ? reason : 'install'
-      set({ phase: 'installFailed', error })
+      if (reason === 'unavailable') {
+        set({ phase: 'checkFailed', release: null, progress: 0, error: reason })
+      } else {
+        set({ phase: 'installFailed', error: reason === 'network' || reason === 'verify' ? reason : 'install' })
+      }
     } finally {
       await stop?.()
     }

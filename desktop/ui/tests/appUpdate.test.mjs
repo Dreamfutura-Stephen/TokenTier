@@ -40,7 +40,7 @@ test('startup, About and the toolbar share checks, releases and installation pro
   let checks = 0, stopped = 0, progress, opened
   const installs = []
   const release = { version: '1.4.0', installable: true, notes: 'Fix credit reporting.' }
-  const checksToReturn = ['network', null, release, 'network', { ...release, installable: false }]
+  const checksToReturn = ['network', null, release, 'network', release, { ...release, installable: false }]
   const installResults = ['verify', 'installer', 'restarting']
   globalThis.window = {
     crypto: globalThis.crypto,
@@ -94,13 +94,18 @@ test('startup, About and the toolbar share checks, releases and installation pro
   await check()
   assert.equal(store.getState().phase, 'available')
   await check()
+  assert.equal(store.getState().phase, 'checkFailed')
+  assert.equal(store.getState().release, null)
+  await install()
+  assert.deepEqual(installs, [])
+  await check()
   assert.equal(store.getState().release, release)
 
   await Promise.all([install(), install(), check()])
   assert.equal(store.getState().error, 'verify')
   assert.equal(store.getState().phase, 'installFailed')
   assert.equal(store.getState().release.notes, release.notes)
-  assert.equal(checks, 4)
+  assert.equal(checks, 5)
   await install()
   assert.equal(store.getState().phase, 'installer')
   assert.equal(store.getState().error, undefined)
@@ -152,4 +157,32 @@ test('an offline startup check recovers on reconnect without overriding the user
   store.setState({ phase: 'checkFailed' })
   await reconnect()
   assert.equal(checks, 2)
+})
+
+test('an obsolete button shows the new offer for confirmation or clears a withdrawn update', async (t) => {
+  const next = { version: '1.6.4', installable: true, notes: 'Update fix' }
+  const installs = []
+  globalThis.window = {
+    crypto: globalThis.crypto,
+    __TAURI_IPC__({ cmd, callback, version }) {
+      if (cmd === 'install_app_update') {
+        installs.push(version)
+        window['_' + callback](version === '1.6.3' ? next : null)
+      } else window['_' + callback](55)
+    },
+  }
+  t.after(() => { delete globalThis.window })
+  const { useAppUpdate: store } = await import('../src/stores/appUpdateStore.ts')
+  store.setState({ ...store.getInitialState(), phase: 'installFailed', progress: 100,
+    error: 'verify', release: { version: '1.6.3', installable: true } })
+  await store.getState().install()
+  assert.deepEqual(installs, ['1.6.3'])
+  assert.equal(store.getState().phase, 'available')
+  assert.equal(store.getState().release, next)
+  assert.equal(store.getState().error, undefined)
+  assert.equal(store.getState().progress, 0)
+  await store.getState().install()
+  assert.deepEqual(installs, ['1.6.3', '1.6.4'])
+  assert.equal(store.getState().phase, 'current')
+  assert.equal(store.getState().release, null)
 })

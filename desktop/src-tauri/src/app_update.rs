@@ -311,22 +311,34 @@ fn install(asset: Asset, stage: Staging, version: String) -> Result<&'static str
     }
 }
 
+// If the offer changed since the click, return the same payload as a check.
+// The user must confirm the replacement before we download anything.
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum InstallResult {
+    Started(&'static str),
+    Rechecked(Option<Update>),
+}
+
 #[tauri::command]
 pub async fn install_app_update(
     window: tauri::Window,
     app: tauri::AppHandle,
     version: String,
-) -> Result<&'static str, &'static str> {
+) -> Result<InstallResult, &'static str> {
     if window.label() != "main" {
         return Err("unavailable");
     }
     let _lock = INSTALL.try_lock().map_err(|_| "unavailable")?;
     let client = client()?;
-    let release = latest(&client, &app.package_info().version.to_string())
-        .await?
-        .filter(|release| release.version == version)
-        .ok_or("unavailable")?;
-    let asset = release.asset.ok_or("unavailable")?;
+    let asset = match latest(&client, &app.package_info().version.to_string()).await? {
+        Some(Update {
+            version: latest,
+            asset: Some(asset),
+            ..
+        }) if latest == version => asset,
+        release => return Ok(InstallResult::Rechecked(release)),
+    };
     let stage = Staging::new()?;
     download(&client, &asset, &stage.0.join(&asset.name), |percent| {
         let _ = window.emit("app-update-progress", percent);
@@ -338,7 +350,7 @@ pub async fn install_app_update(
     if outcome == "restarting" || cfg!(windows) {
         app.exit(0);
     }
-    Ok(outcome)
+    Ok(InstallResult::Started(outcome))
 }
 
 #[cfg(test)]
@@ -389,8 +401,28 @@ mod tests {
     }
 
     #[test]
+    fn rechecked_offers_use_the_check_response_without_exposing_assets() {
+        let offer = parse_release(&release("v1.6.4"), "1.6.2", Some(MAC)).unwrap();
+        let expected = serde_json::to_value(&offer).unwrap();
+        assert!(expected.get("asset").is_none());
+        assert_eq!(
+            serde_json::to_value(InstallResult::Rechecked(offer)).unwrap(),
+            expected
+        );
+        assert_eq!(
+            serde_json::to_value(InstallResult::Rechecked(None)).unwrap(),
+            Value::Null
+        );
+        assert_eq!(
+            serde_json::to_value(InstallResult::Started("installer")).unwrap(),
+            "installer"
+        );
+    }
+
+    #[test]
     fn compare_hotfixes_numerically_and_keep_the_exact_download_version() {
         for (current, tag, newer) in [
+            ("1.6.2", "v1.6.4", true),
             ("1.6.3", "v1.6.3.1", true),
             ("1.6.3+1", "v1.6.3.1", false),
             ("1.6.3+1", "v1.6.3", false),
