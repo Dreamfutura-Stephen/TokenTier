@@ -23,6 +23,8 @@ static INSTALL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 pub struct Update {
     version: String,
     installable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notes: Option<String>,
     #[serde(skip)]
     asset: Option<Asset>,
 }
@@ -91,6 +93,11 @@ fn parse_release(
     Ok(Some(Update {
         version: version.into(),
         installable: asset.is_some(),
+        notes: release["body"]
+            .as_str()
+            .map(str::trim)
+            .filter(|body| !body.is_empty())
+            .map(str::to_owned),
         asset,
     }))
 }
@@ -353,6 +360,25 @@ mod tests {
         assert!(parse_release(&json!({}), "1.3.1", Some(MAC)).is_err());
         for tag in ["v1.4.0/other", "v1.4", "garbage"] {
             assert!(parse_release(&release(tag), "1.3.1", Some(MAC)).is_err());
+        }
+    }
+
+    #[test]
+    fn notes_belong_to_the_offered_release_even_without_an_installer() {
+        let mut data = release("v1.6.3");
+        let body = "## 中文\n修复积分显示\n\n## English\nFix credit reporting";
+        data["body"] = json!(body);
+        for suffix in [Some(MAC), Some(WINDOWS), None] {
+            let update = parse_release(&data, "1.6.2", suffix).unwrap().unwrap();
+            assert_eq!(
+                json!(update),
+                json!({"version":"1.6.3", "installable":suffix.is_some(), "notes":body})
+            );
+        }
+        for empty in [Value::Null, json!("  "), json!({})] {
+            data["body"] = empty;
+            let update = parse_release(&data, "1.6.2", Some(MAC)).unwrap().unwrap();
+            assert!(update.notes.is_none() && update.installable);
         }
     }
 

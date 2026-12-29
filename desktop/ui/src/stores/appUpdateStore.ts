@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { invoke, isTauri, listen, openExternalUrl } from '../lib/tauri.ts'
 import { useAppStore } from './appStore.ts'
 
-type Release = { version: string; installable: boolean }
+type Release = { version: string; installable: boolean; notes?: string }
 type Phase = 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'installer' | 'restarting' | 'checkFailed' | 'installFailed'
 type State = {
   phase: Phase

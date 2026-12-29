@@ -346,6 +346,7 @@
     "checkFailed": "업데이트를 확인할 수 없습니다. 나중에 다시 시도하거나 GitHub에서 확인하세요.",
     "available": "새 버전 v{{version}} 사용 가능",
     "now": "지금 업데이트",
+    "notes": "v{{version}} 변경 사항",
     "viewRelease": "새 버전 보기",
     "downloading": "다운로드 중 {{progress}}%",
     "verifying": "확인 중…",

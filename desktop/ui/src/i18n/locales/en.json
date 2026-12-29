@@ -365,6 +365,7 @@
     "checkFailed": "Could not check for updates. Try again later or visit GitHub.",
     "available": "Version v{{version}} is available",
     "now": "Update now",
+    "notes": "What’s new in v{{version}}",
     "viewRelease": "View release",
     "downloading": "Downloading {{progress}}%",
     "verifying": "Verifying…",

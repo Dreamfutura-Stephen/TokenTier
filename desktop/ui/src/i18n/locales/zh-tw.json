@@ -346,6 +346,7 @@
     "checkFailed": "無法檢查更新，請稍後重試或前往 GitHub 查看。",
     "available": "發現新版本 v{{version}}",
     "now": "立即更新",
+    "notes": "v{{version}} 更新內容",
     "viewRelease": "查看新版",
     "downloading": "下載中 {{progress}}%",
     "verifying": "正在驗證…",

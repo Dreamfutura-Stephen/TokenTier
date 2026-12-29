@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { isMacPlatform, useAppStore, ACCENT_PRESETS, type SettingsSection } from '../../stores/appStore'
 import AppUpdateButton from '../../components/AppUpdateButton'
 import { updateBusy, useAppUpdate } from '../../stores/appUpdateStore'
+import { releaseNotes } from './releaseNotes'
 import { isTauri, isWindowsPlatform, notificationPermission, openExternalUrl } from '../../lib/tauri'
 import { useNotificationStore, type NotificationConfig, type NotificationFailure } from '../../stores/notificationStore'
 import './notifications.css'
@@ -70,11 +71,16 @@ function Group({ label, children }: { label: string; children: React.ReactNode }
   )
 }
 
+function noteText(text: string) {
+  return text.split(/\*\*([^*]+)\*\*/g).map((part, i) => i % 2 ? <strong key={i}>{part}</strong> : part)
+}
+
 function AppUpdates() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const automatic = useAppStore(s => s.checkOnStartup)
   const setAutomatic = useAppStore(s => s.setCheckOnStartup)
   const { phase, release, error, check, openRelease } = useAppUpdate()
+  const notes = releaseNotes(release?.notes, i18n.language)
   const status = !isTauri ? t('usage.desktop')
     : error ? t('updates.' + error)
     : phase === 'current' ? t('settings.currentLatest')
@@ -98,6 +104,18 @@ function AppUpdates() {
         <AppUpdateButton />
       </div>
     </Row>
+    {release && notes.length > 0 && (
+      <details className="app-update-notes" key={release.version} open>
+        <summary>{t('updates.notes', { version: release.version })}</summary>
+        {notes.map((block, i) => {
+          if (block.type === 'list') return <ul key={i}>
+            {block.items.map((item, j) => <li key={j}>{noteText(item)}</li>)}
+          </ul>
+          if (block.type === 'heading') return <h3 key={i}>{block.text}</h3>
+          return <p key={i}>{noteText(block.text)}</p>
+        })}
+      </details>
+    )}
   </Group>
 }
 

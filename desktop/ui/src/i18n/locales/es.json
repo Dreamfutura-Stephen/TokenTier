@@ -346,6 +346,7 @@
     "checkFailed": "No se pudo verificar la versión. Reinténtalo más tarde o visita GitHub.",
     "available": "Disponible la versión v{{version}}",
     "now": "Actualizar",
+    "notes": "Novedades de la versión {{version}}",
     "viewRelease": "Ver versión",
     "downloading": "Descargando {{progress}}%",
     "verifying": "Verificando…",
