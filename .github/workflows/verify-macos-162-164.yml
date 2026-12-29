@@ -1,0 +1,27 @@
+name: Verify signed macOS upgrade from 1.6.2 to 1.6.4
+on:
+  push:
+    branches: [codex/verify-macos-162-164]
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    if: github.repository == 'Dreamfutura-Stephen/TokenTier' && github.ref == 'refs/heads/codex/verify-macos-162-164'
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: Fetch the two public test files at this commit and verify checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://raw.githubusercontent.com/Dreamfutura-Stephen/TokenTier/$GITHUB_SHA/.github/verify-macos-162-164"
+          for script in probe.swift run.sh; do
+            curl --proto '=https' --retry 3 --fail --silent --show-error --max-time 45 "$base/$script" -o "$script"
+          done
+          shasum -a 256 -c <<'HASHES'
+          bafbaf9e5d73fe52e9c6bf0eaa33a74c791e269f7d5008e42dd111d1fa75791c  probe.swift
+          b0dcfce6cf295ff4841d4ee811f5c41ebb1c0c1a91af415f922a08b9ddba2cac  run.sh
+          HASHES
+      - name: Install the public v1.6.2 DMG, click its toolbar button and verify automatic relaunch
+        shell: bash
+        run: bash run.sh
