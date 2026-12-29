@@ -1,0 +1,45 @@
+name: Verify Windows installer upgrade from 1.6.2 to 1.6.4
+on:
+  push:
+    branches: [codex/verify-windows-162-164]
+permissions: {}
+jobs:
+  upgrade:
+    if: github.repository == 'Dreamfutura-Stephen/TokenTier' && github.ref == 'refs/heads/codex/verify-windows-162-164'
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - name: Verify public installers, upgrade in place and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'TokenTierUpgrade'
+          $exe = Join-Path $dir 'tokentier.exe'
+          $remove = Join-Path $dir 'uninstall.exe'
+          if (Test-Path $dir) { throw 'Expected a clean runner' }
+
+          foreach ($v in '1.6.2', '1.6.4') {
+            $base = "https://github.com/Dreamfutura-Stephen/TokenTier/releases/download/v$v"
+            $name = "TokenTier-$v-Windows-x64-Setup.exe"
+            $setup = Join-Path $env:RUNNER_TEMP $name
+            $sums = "$setup.sha256"
+            Invoke-WebRequest "$base/SHA256SUMS.txt" -OutFile $sums -MaximumRetryCount 2
+            Invoke-WebRequest "$base/$name" -OutFile $setup -MaximumRetryCount 2
+            $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
+            if (-not (Select-String -LiteralPath $sums -Pattern "^$hash\s+$([regex]::Escape($name))$")) {
+              throw "SHA-256 mismatch for $name"
+            }
+            Write-Host "$name verified SHA-256 $hash"
+            $p = Start-Process $setup -ArgumentList "/S /D=$dir" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Setup $v returned $($p.ExitCode)" }
+            $actual = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
+            if ($actual -ne $v) { throw "Expected $v at $exe, got $actual" }
+            $bytes = [IO.File]::ReadAllBytes($exe)
+            $pe = [BitConverter]::ToInt32($bytes, 60)
+            if ([BitConverter]::ToUInt16($bytes, $pe + 4) -ne 0x8664) { throw "Expected AMD64 for $v" }
+            Write-Host "Verified $exe $actual x64"
+          }
+
+          $p = Start-Process $remove -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or (Test-Path $exe) -or (Test-Path $remove)) { throw 'Uninstall failed' }
+          Write-Host 'In-place upgrade and uninstall passed'
