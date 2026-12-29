@@ -26,9 +26,9 @@
       } catch {}
     })();
   </script>
-  <link rel="stylesheet" href="index.css?v=lang7">
-  <script src="locales.js?v=lang7" defer></script>
-  <script src="app.js?v=lang7" defer></script>
+  <link rel="stylesheet" href="index.css?v=downloads1">
+  <script src="locales.js?v=downloads1" defer></script>
+  <script src="app.js?v=downloads1" defer></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -91,13 +91,19 @@
         </a>
         <h1 id="headline"><span data-i18n="heroStart">See where every </span><em data-i18n="token">token</em><span data-i18n="heroEnd"> goes</span></h1>
         <p><span data-i18n="track">Track AI usage, quotas and API costs</span><b data-i18n="space"> </b><span data-i18n="local">on your own device.</span></p>
-        <div class="downloads">
-          <a class="button primary" href="https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest" target="_blank" rel="noopener" title="Download for macOS from GitHub Releases" data-i18n-title="macDownload">
-            <svg><use href="#mac"/></svg><span data-i18n="macButton">Get for macOS</span>
-          </a>
-          <a class="button secondary" href="https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest" target="_blank" rel="noopener" title="Download for Windows from GitHub Releases" data-i18n-title="winDownload">
-            <svg><use href="#win"/></svg><span data-i18n="winButton">Get for Windows</span>
-          </a>
+        <div id="downloads">
+          <div class="downloads">
+            <a class="button primary" data-os="macos" href="https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest" target="_blank" rel="noopener noreferrer" title="Download for macOS from GitHub Releases" data-i18n-title="macDownload">
+              <svg><use href="#mac"/></svg><span data-i18n="macButton">Get for macOS</span>
+            </a>
+            <a class="button secondary" data-os="windows" href="https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest" target="_blank" rel="noopener noreferrer" title="Download for Windows from GitHub Releases" data-i18n-title="winDownload">
+              <svg><use href="#win"/></svg><span data-i18n="winButton">Get for Windows</span>
+            </a>
+          </div>
+          <div class="mirror" hidden role="group" aria-labelledby="mirror-label">
+            <span id="mirror-label" data-i18n="mirror">China mirror</span>
+            <!-- mirror-links -->
+          </div>
         </div>
       </div>
       <figure class="showcase">
@@ -191,7 +197,7 @@
       </div>
       <div>
         <details><summary data-i18n="installQ">How do I download and install TokenTier?</summary>
-          <p><span data-i18n="open">Open the </span><a href="https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest" target="_blank" rel="noopener" data-i18n="latest">latest GitHub release</a><span data-i18n="installA"> and select an installer under Assets. The universal DMG supports Apple silicon and Intel Macs running macOS 13 or later. For Windows x64, use the EXE. The v1.6.3 Windows installer is unsigned and may show an unknown publisher warning. Verify the download source.</span></p>
+          <p><span data-i18n="open">Choose your platform above or open the </span><a href="https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest" target="_blank" rel="noopener" data-i18n="latest">latest GitHub release</a><span data-i18n="installA">. Use the universal DMG for macOS 13 or later on Apple silicon or Intel, or the EXE for Windows x64. Windows may warn about an unknown publisher for unsigned builds. Check the installer against SHA256SUMS.txt on GitHub before opening it.</span></p>
         </details>
         <details><summary data-i18n="updateQ">How do I update TokenTier?</summary>
           <p data-i18n="updateA">For versions before v1.3.2, download and install the latest GitHub release manually once. Starting with v1.3.2, TokenTier checks GitHub for stable releases on startup. Click Update now in the upper right to download an update. TokenTier verifies the version, file size and SHA-256 checksum before installation. Check manually or turn off startup checks in Settings → About.</p>
@@ -210,12 +216,13 @@
         </details>
         <details><summary data-i18n="privacyQ">Does TokenTier upload sessions or usage data?</summary>
           <p data-i18n="privacyA">TokenTier organizes usage and sessions locally. Quota, pricing and model updates contact the relevant providers. Startup update checks contact GitHub and can be disabled in Settings → About. Review the locally prepared summary and prompt before sharing them with your own agent. A cloud model may send that content to its provider.</p>
+          <p hidden data-i18n="downloadPrivacy">This site sends installer clicks to DreamFutura UAS with the version, platform, download source and temporary IDs. It does not send account details or desktop usage. Do Not Track and Global Privacy Control disable reporting.</p>
         </details>
       </div>
     </section>
     <section class="closing" aria-label="Download TokenTier" data-i18n-aria-label="download">
       <h2 data-i18n="closing">Start tracking your AI usage</h2>
-      <a class="primary button" href="https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest" target="_blank" rel="noopener"><svg><use href="#github"/></svg><span data-i18n="get">Download on GitHub</span><svg class="small"><use href="#external"/></svg></a>
+      <a class="primary button" href="#downloads"><span data-i18n="get">Choose a download</span><svg class="small"><use href="#arrow"/></svg></a>
     </section>
   </main>
   <footer class="wrap">

@@ -15,22 +15,29 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build and test public files
+      - name: Test the website and download counters
         working-directory: website
-        run: |
-          node build.mjs
-          node --test site.test.mjs
+        run: npm test
+      - name: Build public files from the latest stable release
+        working-directory: website
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TOKENTIER_RELEASE: latest
+          TOKENTIER_CNB_REPO: ${{ vars.TOKENTIER_CNB_REPO }}
+          TOKENTIER_CN_MIRROR: ${{ vars.TOKENTIER_CN_MIRROR }}
+          TOKENTIER_UAS_REGION: ${{ github.repository == 'Dreamfutura-Stephen/TokenTier' && vars.TOKENTIER_UAS_REGION != 'off' && 'cn' || '' }}
+        run: node build.mjs
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: website/dist
   deploy:
     needs: build
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       pages: write

@@ -3,7 +3,7 @@
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong>
   &nbsp; | &nbsp;
-  <a href="https://tokentier.app/?lang=zh-CN">tokentier.app</a> · <a href="https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest">下载最新版</a> · <a href="docs/features.md">使用指南</a> · <a href="https://github.com/Dreamfutura-Stephen/TokenTier/releases">更新日志</a>
+  <a href="https://tokentier.app/?lang=zh-CN">tokentier.app</a> · <a href="https://tokentier.app/?lang=zh-CN#downloads">下载最新版</a> · <a href="docs/features.md">使用指南</a> · <a href="https://github.com/Dreamfutura-Stephen/TokenTier/releases">更新日志</a>
 </p>
 
 **TokenTier 是一款开源的 macOS 和 Windows 桌面用量看板。** 它在本机汇总你授权的 AI 编程工具记录，让你看清哪个项目消耗了最多 Token、哪份订阅快用完了，以及哪些调用产生了额外的 API 费用。
@@ -82,4 +82,4 @@ cargo tauri dev
 
 在 `desktop` 目录运行 `cargo tauri build` 打包。使用 `npm run dev --prefix ui` 可以单独预览界面，读取本机记录需要桌面端。
 
-[桌面界面](desktop/ui) · [采集与计费](desktop/src-tauri) · [macOS 浮岛](desktop/island-swift) · [Windows 托盘](desktop/island-web) · [官网源码](website) · [问题反馈](https://github.com/Dreamfutura-Stephen/TokenTier/issues) · [MIT 许可证](LICENSE)
+[桌面界面](desktop/ui) · [采集与计费](desktop/src-tauri) · [macOS 浮岛](desktop/island-swift) · [Windows 托盘](desktop/island-web) · [官网源码与下载统计](website) · [问题反馈](https://github.com/Dreamfutura-Stephen/TokenTier/issues) · [MIT 许可证](LICENSE)

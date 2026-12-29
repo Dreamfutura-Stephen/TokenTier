@@ -1,19 +1,27 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import { test } from 'node:test';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
-import './build.mjs';
+import { buildSite } from './build.mjs';
 
-const root = new URL('./dist/', import.meta.url);
+const root = pathToFileURL(mkdtempSync(join(tmpdir(), 'tokentier-site-')) + '/');
+after(() => rmSync(root, { recursive: true, force: true }));
+await buildSite(root);
 const html = readFileSync(new URL('index.html', root), 'utf8');
 const css = readFileSync(new URL('index.css', root), 'utf8');
 
-test('both installers and the final download button use the latest official release', () => {
-  const buttons = [...html.matchAll(/<a class="[^"]*\bbutton\b[^"]*" href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
-  assert.equal(buttons.length, 3);
-  for (const [, url] of buttons) assert.equal(url, 'https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest');
-  assert.match(buttons[0][2], /macOS/);
-  assert.match(buttons[1][2], /Windows/);
+test('offline build links to the advertised GitHub installers without enabling analytics or an unverified mirror', () => {
+  const version = html.match(/releases\/tag\/v([\d.]+)"/)[1];
+  const base = `https://github.com/Dreamfutura-Stephen/TokenTier/releases/download/v${version}/TokenTier-${version}-`;
+  assert.ok(html.includes(`data-os="macos" data-source="github" href="${base}macOS-Universal.dmg"`));
+  assert.ok(html.includes(`data-os="windows" data-source="github" href="${base}Windows-x64-Setup.exe"`));
+  assert.equal(html.match(/data-source=/g).length, 2);
+  assert.ok(html.includes('class="mirror" hidden'));
+  assert.ok(html.includes('class="primary button" href="#downloads"'));
+  assert.doesNotMatch(html, /data-uas=/);
 });
 
 test('all fragments, tab panels and SVG symbols have unique targets', () => {

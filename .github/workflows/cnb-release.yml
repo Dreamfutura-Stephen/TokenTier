@@ -1,0 +1,58 @@
+name: Sync TokenTier release to CNB
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable release tag (e.g. v1.6.3) or latest
+        required: true
+        default: latest
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cnb-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: >-
+      github.repository == 'Dreamfutura-Stephen/TokenTier' &&
+      ((github.event_name == 'release' && !github.event.release.prerelease) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Mirror verified installers and checksums
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TOKENTIER_RELEASE: ${{ github.event.release.tag_name || inputs.tag }}
+          TOKENTIER_CNB_REPO: ${{ vars.TOKENTIER_CNB_REPO }}
+          TOKENTIER_CNB_TOKEN: ${{ secrets.TOKENTIER_CNB_TOKEN }}
+        run: |
+          for attempt in 1 2 3; do
+            node website/cnb-sync.mjs && exit 0
+            if [ "$attempt" -lt 3 ]; then sleep 30; fi
+          done
+          exit 1
+
+  # Pages may restrict deployments to main. A mirror outage must not hold back GitHub downloads.
+  refresh:
+    needs: sync
+    if: ${{ !cancelled() && needs.sync.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Publish the latest stable downloads from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run website.yml --repo "$GITHUB_REPOSITORY" --ref main

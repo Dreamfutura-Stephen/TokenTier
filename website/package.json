@@ -4,7 +4,8 @@
   "description": "",
   "main": "app.js",
   "scripts": {
-    "test": "node --test site.test.mjs",
+    "test": "node --test *.test.mjs",
+    "downloads": "node download-stats.mjs",
     "mock": "json-server --watch db.json --port 4000",
     "build": "node build.mjs"
   },

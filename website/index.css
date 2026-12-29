@@ -86,6 +86,10 @@ em { font-style: normal; color: var(--accent); font-family: "Helvetica Neue", Ar
 .intro p b { font-weight: inherit }
 .intro p { color: var(--sub); line-height: 1.7; margin: 18px auto 0; font-size: clamp(17px, 1.4vw, 21px); letter-spacing: .03em }
 .downloads { flex-wrap: wrap; margin-top: 33px; display: flex; justify-content: center; gap: 16px }
+.mirror:not([hidden]) { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0 18px; margin-top: 10px; font-size: 14px; color: var(--sub) }
+.mirror a { display: inline-flex; align-items: center; gap: 3px; min-height: 36px; color: var(--fg); font-weight: 500 }
+.mirror a:hover { color: var(--accent) }
+.mirror svg { color: var(--dim) }
 .button {
   min-height: 54px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center;
   padding: 0 26px; font-size: 17px; gap: 11px; font-weight: 600;

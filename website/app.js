@@ -6,7 +6,7 @@ const links = [...nav.querySelectorAll('a')];
 const sections = links.map(link => document.querySelector(link.hash));
 
 // Keep the English content from the static page, including the original tab labels.
-const language = document.getElementById('language');
+const language = /** @type {HTMLSelectElement} */ (document.getElementById('language'));
 const translations = [];
 for (const attribute of ['', 'aria-label', 'title', 'alt', 'content', 'data-alt', 'data-tip']) {
   const key = attribute ? 'data-i18n-' + attribute : 'data-i18n';
@@ -24,7 +24,8 @@ function syncPreview(tab) {
   image.src = 'assets/' + tab.id + suffix + '.png';
   image.alt = tab.dataset.alt;
   if (desktop) {
-    for (const part of document.querySelectorAll('[data-platform]')) {
+    const parts = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-platform]'));
+    for (const part of parts) {
       part.hidden = part.dataset.platform !== tab.id;
     }
     document.getElementById('desk-tip').textContent = tab.dataset.tip;
@@ -34,7 +35,7 @@ function syncPreview(tab) {
 function syncLanguage() {
   language.value = root.lang;
   document.getElementById('language-code').textContent = language.selectedOptions[0].dataset.code;
-  const guide = document.getElementById('guide');
+  const guide = /** @type {HTMLAnchorElement} */ (document.getElementById('guide'));
   guide.href = guide.href.replace(/features(\.en)?\.md$/, root.lang.startsWith('zh') ? 'features.md' : 'features.en.md');
   for (const { node, attribute, key, en } of translations) {
     const value = siteTranslations[root.lang]?.[key] ?? en;
@@ -72,6 +73,37 @@ theme.addEventListener('click', () => {
   paintWaves();
 });
 syncLanguage();
+
+// A page-scoped pair satisfies the UAS event schema without storing a visitor ID.
+function bindDownloads(container) {
+  const { uas, version } = container.dataset;
+  const optedOut = navigator.doNotTrack === '1' ||
+    ('globalPrivacyControl' in navigator && navigator.globalPrivacyControl);
+  if (!uas || location.origin !== 'https://tokentier.app' || optedOut || !globalThis.crypto?.randomUUID) return;
+
+  const sessionId = crypto.randomUUID();
+  const deviceId = crypto.randomUUID();
+  async function report(event) {
+    if (event.defaultPrevented || !event.isTrusted ||
+        event.button !== (event.type === 'auxclick' ? 1 : 0)) return;
+    const { os, source } = event.currentTarget.dataset;
+    await fetch(uas + '/api/v1/analytics/track', {
+      method: 'POST', keepalive: true, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ events: [{
+        type: 'event', timestamp: Date.now(), appId: 'tokentier', platform: 'web', sessionId, deviceId,
+        data: { event: 'download_click', version, os, source, arch: os === 'macos' ? 'universal' : 'x64' }
+      }] })
+    });
+  }
+  // Leave navigation entirely to the browser. Failed reports must never retry or block a download.
+  for (const link of container.querySelectorAll('a[data-source]')) {
+    for (const type of ['click', 'auxclick']) {
+      link.addEventListener(type, event => report(event).catch(() => {}), { passive: true });
+    }
+  }
+}
+bindDownloads(document.getElementById('downloads'));
 
 function setMenu(open) {
   nav.classList.toggle('open', open);

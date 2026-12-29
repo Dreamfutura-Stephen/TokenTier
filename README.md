@@ -3,7 +3,7 @@
 <p align="center">
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
   &nbsp; | &nbsp;
-  <a href="https://tokentier.app/?lang=en">tokentier.app</a> · <a href="https://github.com/Dreamfutura-Stephen/TokenTier/releases/latest">Download</a> · <a href="docs/features.en.md">Guide</a> · <a href="https://github.com/Dreamfutura-Stephen/TokenTier/releases">Releases</a>
+  <a href="https://tokentier.app/?lang=en">tokentier.app</a> · <a href="https://tokentier.app/?lang=en#downloads">Download</a> · <a href="docs/features.en.md">Guide</a> · <a href="https://github.com/Dreamfutura-Stephen/TokenTier/releases">Releases</a>
 </p>
 
 **TokenTier is an open-source desktop dashboard for AI coding tools on macOS and Windows.** It brings together the records you authorize on your computer. See which projects use the most tokens, which plans might run out before they reset, and which requests add to your API bill.
@@ -82,4 +82,4 @@ cargo tauri dev
 
 From `desktop`, run `cargo tauri build` to package the app. For a UI preview, use `npm run dev --prefix ui`. Local data collection requires the desktop app.
 
-[Desktop UI](desktop/ui) · [Collection and billing](desktop/src-tauri) · [macOS panel](desktop/island-swift) · [Windows tray](desktop/island-web) · [Website](website) · [Report an issue](https://github.com/Dreamfutura-Stephen/TokenTier/issues) · [MIT license](LICENSE)
+[Desktop UI](desktop/ui) · [Collection and billing](desktop/src-tauri) · [macOS panel](desktop/island-swift) · [Windows tray](desktop/island-web) · [Website and download statistics](website) · [Report an issue](https://github.com/Dreamfutura-Stephen/TokenTier/issues) · [MIT license](LICENSE)
