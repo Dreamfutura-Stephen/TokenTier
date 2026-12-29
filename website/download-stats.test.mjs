@@ -34,6 +34,16 @@ async function run(env, ...responses) {
   return { ok, rows, calls, messages, errors };
 }
 
+test('four-part releases keep separate GitHub totals and require matching mirror filenames', async () => {
+  const name = 'TokenTier-1.6.3.1-Windows-x64-Setup.exe';
+  const patch = { ...release, tag_name: 'v1.6.3.1', assets: [asset(name, 2)] };
+  const { rows } = await run({}, Response.json([release, patch]));
+  assert.deepEqual(rows['v1.6.3.1'], { macOS: '—', Windows: 2, total: 2 });
+  assert.equal(rows.total.total, 17);
+  const counts = await mirrorDownloads(['GET 200 42 42 0 /v1.6.3.1/' + name, 'GET 200 42 42 0 /v1.6.3/' + name]);
+  assert.deepEqual(counts, { macOS: 0, Windows: 1, total: 1 });
+});
+
 test('counts only uploaded official installers across stable releases and pages', async () => {
   const other = [asset('SHA256SUMS.txt', 90), asset('Source.zip', 50), asset('other.exe', 11)];
   const first = Response.json([

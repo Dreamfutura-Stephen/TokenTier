@@ -26,15 +26,15 @@ npm run build --prefix website
 
 1. 在 CNB 使用自己的组织创建公开镜像仓库，初始化 `main` 分支。仅同步发布附件，无需导入源代码或构建密钥。
 2. 在 GitHub 仓库的 Settings → Secrets and variables → Actions 添加仓库变量 `TOKENTIER_CNB_REPO`，取值如 `org/tokentier`。添加仓库机密 `TOKENTIER_CNB_TOKEN`，使用仅该镜像仓库的 Release 读写令牌。令牌只交给同步步骤，不能放入变量、网站目录、镜像 URL 或提交历史。
-3. 在 `main` 手动运行 [Sync TokenTier release to CNB](../.github/workflows/cnb-release.yml)，标签填 `latest` 或完整的 `vX.Y.Z`，完成首次同步。确认 [官网](https://tokentier.app/#downloads) 显示两个国内入口，并核对匿名下载和文件大小。
+3. 在 `main` 手动运行 [Sync TokenTier release to CNB](../.github/workflows/cnb-release.yml)，标签填 `latest` 或完整的 `vX.Y.Z`、`vX.Y.Z.N`，完成首次同步。确认 [简体中文官网](https://tokentier.app/?lang=zh-CN#downloads) 显示两个国内入口，并核对匿名下载和文件大小。
 
 ### 后续发版
 
-- 将正式版的两个安装包及 `SHA256SUMS.txt` 全部上传到 GitHub 草稿后再发布。标签格式为 `vX.Y.Z`，附件格式为 `TokenTier-X.Y.Z-macOS-Universal.dmg` 和 `TokenTier-X.Y.Z-Windows-x64-Setup.exe`。校验文件每行使用 SHA-256、两个空格和文件名。
+- 将正式版的两个安装包及 `SHA256SUMS.txt` 全部上传到 GitHub 草稿后再发布。标签使用三段或四段数字，如 `v1.6.3.1`。附件名保留完整版本号，如 `TokenTier-1.6.3.1-macOS-Universal.dmg` 和 `TokenTier-1.6.3.1-Windows-x64-Setup.exe`。校验文件每行使用 SHA-256、两个空格和文件名。
 - 发布正式 Release 后，[同步任务](../.github/workflows/cnb-release.yml)使用 `main` 的脚本和本次发布的标签，核对 GitHub 提供的大小及 SHA-256，上传至 CNB 草稿。已有相同文件会跳过，遇到冲突停止，禁止覆盖。机器人获取 GitHub 附件也可能被计为一次下载。若以后改用 GitHub Actions 默认的 `GITHUB_TOKEN` 发版，需在发版任务中[显式触发同步工作流](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)。
 - 无论同步成功还是失败，都会从 `main` 触发[官网发布](../.github/workflows/website.yml)，始终选 GitHub 最新正式版。构建时匿名拉取每个镜像安装包，校验大小及 SHA-256，校验失败的平台只保留 GitHub。CNB 只允许一次从 `https://cnb.cool` 发行附件地址到 `https://asset.cnb.cool` 的 302，页面只写入固定链接。补传、更新令牌或修复故障后，可手动重跑同步。
 - CNB [附件接口](https://api.cnb.cool/swagger.json)未列出实时下载量。官网记录镜像点击，UAS 在无下载日志时将镜像下载量显示为“—”。构建校验不产生官网点击。
-- 如需临时下线国内入口，清空 `TOKENTIER_CNB_REPO` 和 `TOKENTIER_CN_MIRROR` 后重新发布官网。仅使用自有文件服务器时，可单独配置 `TOKENTIER_CN_MIRROR` 为无重定向的公共 HTTPS 目录，其下按 `vX.Y.Z/文件名` 存放相同附件。配置 CNB 时优先使用 CNB。
+- 如需临时下线国内入口，清空 `TOKENTIER_CNB_REPO` 和 `TOKENTIER_CN_MIRROR` 后重新发布官网。仅使用自有文件服务器时，可单独配置 `TOKENTIER_CN_MIRROR` 为无重定向的公共 HTTPS 目录，其下按 `完整标签/文件名` 存放相同附件。配置 CNB 时优先使用 CNB。
 
 ## 接入 DreamFutura UAS
 

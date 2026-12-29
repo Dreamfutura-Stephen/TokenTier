@@ -4,6 +4,10 @@ const repository = 'Dreamfutura-Stephen/TokenTier';
 export const releases = `https://github.com/${repository}/releases`;
 const platforms = { macos: 'macOS', windows: 'Windows' };
 
+export function isReleaseTag(tag) {
+  return typeof tag === 'string' && /^v\d+(?:\.\d+){2,3}$/.test(tag);
+}
+
 export function installerName(version, os) {
   const suffix = os === 'macos' ? 'macOS-Universal.dmg' : 'Windows-x64-Setup.exe';
   return `TokenTier-${version}-${suffix}`;
@@ -50,7 +54,7 @@ export function cnbBase(repo) {
 }
 
 export async function githubRelease(request, token, tag = 'latest') {
-  if (tag !== 'latest' && !/^v\d+\.\d+\.\d+$/.test(tag)) throw new Error('Invalid release tag');
+  if (tag !== 'latest' && !isReleaseTag(tag)) throw new Error('Invalid release tag');
   const ref = tag === 'latest' ? tag : 'tags/' + tag;
   const headers = { Accept: 'application/vnd.github+json' };
   if (token) headers.Authorization = 'Bearer ' + token;
@@ -60,7 +64,7 @@ export async function githubRelease(request, token, tag = 'latest') {
   if (!response.ok) throw new Error('GitHub HTTP ' + response.status);
   const release = await response.json();
   if (release.draft !== false || release.prerelease !== false || (tag !== 'latest' && release.tag_name !== tag) ||
-      !/^v\d+\.\d+\.\d+$/.test(release.tag_name) || !Array.isArray(release.assets)) {
+      !isReleaseTag(release.tag_name) || !Array.isArray(release.assets)) {
     throw new Error('Invalid stable release');
   }
   return release;
@@ -97,7 +101,8 @@ export async function verifyMirror(url, asset, request) {
 export async function renderDownloads(html, env, request = fetch) {
   const mirror = env.TOKENTIER_CNB_REPO ? cnbBase(env.TOKENTIER_CNB_REPO) : mirrorBase(env.TOKENTIER_CN_MIRROR);
   const uas = uasOrigin(env.TOKENTIER_UAS_REGION);
-  const pinned = html.match(/releases\/tag\/(v\d+\.\d+\.\d+)"/)[1];
+  const pinned = html.match(/releases\/tag\/([^"]+)"/)?.[1];
+  if (!isReleaseTag(pinned)) throw new Error('Invalid website release tag');
   let release;
   if (mirror || env.TOKENTIER_RELEASE === 'latest') {
     try {
@@ -105,7 +110,8 @@ export async function renderDownloads(html, env, request = fetch) {
     } catch {
       // The raw HTML still links to GitHub's latest page. Do not count those as installer clicks.
       console.warn('Cannot verify the latest release. Keeping GitHub release page links.');
-      return html;
+      // A push to main can precede publication of the version in the template.
+      return html.replace(/<a class="release" [^>]*>[\s\S]*?<\/a>/, '');
     }
   }
   const tag = release?.tag_name ?? pinned;

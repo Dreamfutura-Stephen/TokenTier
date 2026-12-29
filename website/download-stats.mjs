@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
-import { installerName, uasOrigin } from './downloads.mjs';
+import { installerName, isReleaseTag, uasOrigin } from './downloads.mjs';
 
 const releases = 'https://api.github.com/repos/Dreamfutura-Stephen/TokenTier/releases?per_page=100';
 const query = 'appId=tokentier&eventType=event&eventName=download_click&platform=web';
@@ -30,7 +30,7 @@ async function githubDownloads(request, token) {
     if (!Array.isArray(data)) throw new Error('Invalid releases');
     for (const release of data) {
       const { tag_name: tag, assets } = release;
-      if (release.draft || release.prerelease || !/^v\d+\.\d+\.\d+$/.test(tag) || rows[tag]) continue;
+      if (release.draft || release.prerelease || !isReleaseTag(tag) || rows[tag]) continue;
       const downloads = os => {
         const name = installerName(tag.slice(1), os);
         const asset = assets.find(item => item.state === 'uploaded' && item.name === name);
@@ -60,9 +60,9 @@ export async function mirrorDownloads(lines) {
     const [method, status, sent, length, check, uri] = fields;
     if (method !== 'GET' || status !== '200' || check !== '0' ||
         !/^[1-9]\d*$/.test(length) || sent !== length) continue;
-    const match = uri.match(/\/v(\d+\.\d+\.\d+)\/([^/]+)$/);
-    if (!match) continue;
-    const [, version, file] = match;
+    const match = uri.match(/\/([^/]+)\/([^/]+)$/);
+    if (!match || !isReleaseTag(match[1])) continue;
+    const version = match[1].slice(1), file = match[2];
     if (file === installerName(version, 'macos')) totals.macOS++;
     else if (file === installerName(version, 'windows')) totals.Windows++;
     else continue;

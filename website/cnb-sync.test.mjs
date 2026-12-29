@@ -5,15 +5,15 @@ import { syncRelease } from './cnb-sync.mjs';
 
 const env = {
   TOKENTIER_CNB_REPO: 'our-org/tokentier', TOKENTIER_CNB_TOKEN: 'cnb-only',
-  GITHUB_TOKEN: 'gh-only', TOKENTIER_RELEASE: 'v1.6.3'
+  GITHUB_TOKEN: 'gh-only', TOKENTIER_RELEASE: 'v1.6.3.1'
 };
 const cnb = 'https://api.cnb.cool/our-org/tokentier/-/releases';
 const github = 'Dreamfutura-Stephen/TokenTier/releases';
 const tag = env.TOKENTIER_RELEASE;
 const digest = data => createHash('sha256').update(data).digest('hex');
 const files = {
-  'TokenTier-1.6.3-macOS-Universal.dmg': 'macOS',
-  'TokenTier-1.6.3-Windows-x64-Setup.exe': 'Windows'
+  'TokenTier-1.6.3.1-macOS-Universal.dmg': 'macOS',
+  'TokenTier-1.6.3.1-Windows-x64-Setup.exe': 'Windows'
 };
 files['SHA256SUMS.txt'] = Object.entries(files).map(([name, data]) => digest(data) + '  ' + name + '\n').join('');
 const assets = Object.entries(files).map(([name, data]) => ({
@@ -124,5 +124,7 @@ test('refuses existing mismatched assets and invalid repository or release input
   for (const repo of ['https://cnb.cool/example', '../test', 'org/repo?key=a', 'org/../repo']) {
     await assert.rejects(syncRelease({ ...env, TOKENTIER_CNB_REPO: repo }, assert.fail), /TOKENTIER_CNB_REPO/);
   }
-  await assert.rejects(syncRelease({ ...env, TOKENTIER_RELEASE: 'v1.6.3/other' }, assert.fail), /Invalid release tag/);
+  for (const invalid of ['v1.6', 'v1.6.3/other', 'v1.6.3.1/other', 'v1.6.3.1.0', 'v1.6.3.1-beta', 'v1.6.3+1']) {
+    await assert.rejects(syncRelease({ ...env, TOKENTIER_RELEASE: invalid }, assert.fail), /Invalid release tag/);
+  }
 });

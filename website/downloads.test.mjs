@@ -105,6 +105,7 @@ test('invalid releases, missing installers and unverified assets never become tr
     Response.json({ ...release, prerelease: true }), Response.json({ ...release, tag_name: 'v1.0.0/other' })]) {
     const html = await renderDownloads(template, source, async () => response);
     assert.doesNotMatch(html, /data-source=/);
+    assert.doesNotMatch(html, /releases\/tag\//);
     assert.match(html, /data-os="macos" href="[^"]+\/releases\/latest"/);
   }
   const html = await renderDownloads(template, source, async () => Response.json({
@@ -139,7 +140,7 @@ function bind({ origin = 'https://tokentier.app', navigator = {}, uas = 'https:/
   const calls = [], handlers = {};
   const link = { dataset: { os: 'windows', source: 'cn' }, addEventListener: (type, fn) => { handlers[type] = fn; } };
   const container = {
-    dataset: { version: '1.6.2', uas },
+    dataset: { version: '1.6.3.1', uas },
     querySelectorAll: selector => selector === 'a[data-source]' ? [link] : []
   };
   runInNewContext(script.slice(script.indexOf('function bindDownloads'), script.indexOf('function setMenu')), {
@@ -171,7 +172,7 @@ test('one anonymous event per activation, with no retries, credentials, page URL
   const { timestamp, deviceId, sessionId, ...event } = events[0];
   assert.ok(Number.isInteger(timestamp) && deviceId && sessionId);
   assert.deepEqual(event, { type: 'event', appId: 'tokentier', platform: 'web',
-    data: { event: 'download_click', version: '1.6.2', os: 'windows', source: 'cn', arch: 'x64' } });
+    data: { event: 'download_click', version: '1.6.3.1', os: 'windows', source: 'cn', arch: 'x64' } });
   const other = bind();
   await other.click('click', 0);
   assert.notEqual(JSON.parse(other.calls[0].options.body).events[0].deviceId, deviceId);
