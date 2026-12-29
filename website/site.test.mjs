@@ -129,13 +129,14 @@ test('all six translations cover the static English page and restore the origina
 
   const js = readFileSync(new URL('app.js', root), 'utf8');
   const heading = { textContent: 'Features', getAttribute: () => 'features' };
+  const mirror = { textContent: 'China mirror', getAttribute: () => 'mirror' };
   const guide = { href: 'docs/features.en.md' };
   const language = { selectedOptions: [{ dataset: { code: 'EN' } }] };
   const context = {
     root: {}, siteTranslations: messages, language, syncTheme() {},
     document: {
       getElementById: id => id === 'guide' ? guide : {},
-      querySelectorAll: selector => selector === '[data-i18n]' ? [heading] : []
+      querySelectorAll: selector => selector === '[data-i18n]' ? [heading, mirror] : []
     }
   };
   runInNewContext(js.slice(js.indexOf('const translations'), js.indexOf("language.addEventListener")), context);
@@ -143,6 +144,10 @@ test('all six translations cover the static English page and restore the origina
     context.root.lang = lang;
     context.syncLanguage();
     assert.equal(heading.textContent, messages[lang]?.features ?? 'Features');
+    assert.equal(mirror.textContent, messages[lang]?.mirror ?? 'China mirror');
+    assert.equal(mirror.textContent.includes('GitHub'), lang.startsWith('zh'), lang);
+    if (lang === 'zh-CN') assert.match(mirror.textContent, /国内镜像/);
+    if (lang === 'zh-TW') assert.match(mirror.textContent, /鏡像/);
     assert.equal(guide.href, lang.startsWith('zh') ? 'docs/features.md' : 'docs/features.en.md');
   }
 });

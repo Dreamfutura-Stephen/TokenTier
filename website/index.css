@@ -90,6 +90,9 @@ em { font-style: normal; color: var(--accent); font-family: "Helvetica Neue", Ar
 .mirror a { display: inline-flex; align-items: center; gap: 3px; min-height: 36px; color: var(--fg); font-weight: 500 }
 .mirror a:hover { color: var(--accent) }
 .mirror svg { color: var(--dim) }
+.mirror:lang(zh) a { color: var(--accent); font-weight: 600 }
+.mirror:lang(zh) a:hover { text-decoration: underline; text-underline-offset: 3px }
+.mirror:lang(zh) svg { color: currentColor }
 .button {
   min-height: 54px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center;
   padding: 0 26px; font-size: 17px; gap: 11px; font-weight: 600;
@@ -246,6 +249,8 @@ dialog img { width: auto; max-height: calc(94dvh - 48px); max-width: 96vw }
   .intro p span { display: block }
   .intro p b { display: none }
   .downloads { gap: 10px; margin-top: 27px }
+  #mirror-label:lang(zh) { flex-basis: 100%; margin-top: 4px }
+  .mirror:lang(zh) a { min-height: 44px }
   .button { padding: 0 15px; gap: 7px; min-height: 48px; font-size: 15px; border-radius: 10px }
   .button svg:not(.small) { width: 19px; height: 19px }
   .showcase { width: 94% }

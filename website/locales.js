@@ -86,7 +86,7 @@ const siteTranslations = {
     "close": "关闭预览",
     "light": "切换到浅色模式",
     "dark": "切换到深色模式",
-    "mirror": "国内下载",
+    "mirror": "GitHub 下载慢？试试国内镜像",
     "downloadPrivacy": "官网会向 DreamFutura UAS 上报安装包点击事件，包含版本、平台、下载源和临时标识，不含账号或桌面端使用记录。浏览器开启“请勿跟踪”或全局隐私控制后停止上报。"
   },
   "zh-TW": {
@@ -175,7 +175,7 @@ const siteTranslations = {
     "close": "關閉預覽",
     "light": "切換至淺色模式",
     "dark": "切換至深色模式",
-    "mirror": "中國大陸下載",
+    "mirror": "GitHub 下載慢？試試中國大陸鏡像",
     "downloadPrivacy": "官網會向 DreamFutura UAS 回報安裝檔點擊事件，包含版本、平台、下載來源和暫時識別碼，不含帳號或桌面版使用紀錄。瀏覽器啟用「不要追蹤」或全域隱私控制後即停止回報。"
   },
   "ja": {
