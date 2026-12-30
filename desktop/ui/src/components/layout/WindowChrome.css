@@ -1,3 +1,33 @@
+.mac-window-controls {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.mac-window-controls button {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 1px solid rgb(0 0 0 / 18%);
+  border-radius: 50%;
+  color: rgb(0 0 0 / 65%);
+  cursor: pointer;
+}
+
+.mac-window-controls svg {
+  pointer-events: none;
+  opacity: 0;
+}
+
+.mac-window-controls:hover svg,
+.mac-window-controls button:focus-visible svg {
+  opacity: 1;
+}
+
 .chrome-back-home {
   display: flex;
   align-items: center;

@@ -203,22 +203,19 @@ export default function WindowChrome({ children }: { children?: React.ReactNode 
         justifyContent: 'space-between', flexShrink: 0, userSelect: 'none' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
         {platform === 'macos' && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-            <button
-              onClick={closeWindow}
-              style={{ width: 14, height: 14, borderRadius: '50%', background: '#ff5f57', border: '1px solid rgba(0,0,0,0.18)', cursor: 'pointer', padding: 0, flexShrink: 0 }}
-              title={t('windowChrome.close')}
-            />
-            <button
-              onClick={minimizeWindow}
-              style={{ width: 14, height: 14, borderRadius: '50%', background: '#ffbd2e', border: '1px solid rgba(0,0,0,0.18)', cursor: 'pointer', padding: 0, flexShrink: 0 }}
-              title={t('windowChrome.minimize')}
-            />
-            <button
-              onClick={maximizeWindow}
-              style={{ width: 14, height: 14, borderRadius: '50%', background: '#28c840', border: '1px solid rgba(0,0,0,0.18)', cursor: 'pointer', padding: 0, flexShrink: 0 }}
-              title={t('windowChrome.maximize')}
-            />
+          <div className="mac-window-controls" data-no-window-drag>
+            {[
+              { label: t('windowChrome.close'), action: closeWindow, color: '#ff5f57', icon: 'M3 3l6 6M9 3 3 9' },
+              { label: t('windowChrome.minimize'), action: minimizeWindow, color: '#ffbd2e', icon: 'M2.5 6h7' },
+              { label: t('windowChrome.maximize'), action: maximizeWindow, color: '#28c840', icon: 'M2.5 2.5H8L2.5 8ZM9.5 9.5H4L9.5 4Z', filled: true },
+            ].map(({ label, action, color, icon, filled }) => (
+              <button key={color} type="button" aria-label={label} title={label} onClick={action} style={{ backgroundColor: color }}>
+                <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+                  <path d={icon} fill={filled ? 'currentColor' : 'none'} stroke={filled ? 'none' : 'currentColor'}
+                    strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+              </button>
+            ))}
           </div>
         )}
         {children}
