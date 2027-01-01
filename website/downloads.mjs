@@ -34,9 +34,9 @@ function mirrorBase(value) {
   return url.href.replace(/\/$/, '');
 }
 
-async function canReport(uas, request) {
+async function canReport(uas, request, path = '/api/v1/analytics/track') {
   const origin = 'https://tokentier.app';
-  const response = await request(uas + '/api/v1/analytics/track', {
+  const response = await request(uas + path, {
     method: 'OPTIONS', redirect: 'error', signal: AbortSignal.timeout(8000),
     headers: { Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' }
   });
@@ -124,6 +124,15 @@ export async function renderDownloads(html, env, request = fetch) {
       .replace('hidden data-i18n="downloadPrivacy"', 'data-i18n="downloadPrivacy"');
   } else if (uas) {
     console.warn('UAS preflight failed for https://tokentier.app. Click reporting is off. Check CORS and rebuild.');
+  }
+
+  if (uas) {
+    // Never infer region from language. Each destination needs its own preflight.
+    const available = await Promise.all(['cn', 'global'].map(async region =>
+      await canReport(uasOrigin(region), request, '/api/v1/app-analytics/events').catch(() => false) ? region : null
+    ));
+    const reports = available.filter(Boolean).join(' ');
+    if (reports) html = html.replace('id="downloads"', `id="downloads" data-reports="${reports}"`);
   }
 
   const links = await Promise.all(Object.entries(platforms).map(async ([os, label]) => {

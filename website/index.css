@@ -189,6 +189,9 @@ details[open] summary::after { background-size: 100% 1.5px,0 }
 details p { color: var(--sub); line-height: 1.9; padding: 0 28px 24px 0 }
 .closing { text-align: center; padding: 72px 0 92px; background: radial-gradient(ellipse 50% 100% at bottom,var(--haze),transparent) }
 .closing a { margin-top: 30px }
+.measurement { margin-top: 14px; font-size: 14px; color: var(--sub) }
+.measurement select { background: var(--bg); color: var(--fg); font: inherit; border: 1px solid var(--line); border-radius: 8px; margin: 8px 0 0; max-width: 100%; padding: 8px }
+.measurement label { margin-right: 8px }
 footer { border-top: 1px solid var(--line); padding-block: 32px; color: var(--sub); font-size: 14px; gap: 30px }
 footer .logo { margin-right: auto; width: 140px }
 footer svg { width: 16px; margin-left: 5px }

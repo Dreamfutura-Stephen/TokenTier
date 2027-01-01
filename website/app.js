@@ -74,29 +74,91 @@ theme.addEventListener('click', () => {
 });
 syncLanguage();
 
-// A page-scoped pair satisfies the UAS event schema without storing a visitor ID.
+// Legacy download counters use page-local IDs. Persistent measurement only
+// starts after the visitor explicitly selects one available collection region.
 function bindDownloads(container) {
-  const { uas, version } = container.dataset;
-  const optedOut = navigator.doNotTrack === '1' ||
+  const { uas, version, reports } = container.dataset;
+  if ((!uas && !reports) || location.origin !== 'https://tokentier.app' || !globalThis.crypto?.randomUUID) return;
+  const key = 'tokentier-analytics-v1';
+  const blocked = () => navigator.doNotTrack === '1' ||
     ('globalPrivacyControl' in navigator && navigator.globalPrivacyControl);
-  if (!uas || location.origin !== 'https://tokentier.app' || optedOut || !globalThis.crypto?.randomUUID) return;
+  if (blocked()) {
+    try { localStorage.removeItem(key); } catch {}
+    return;
+  }
 
   const sessionId = crypto.randomUUID();
   const deviceId = crypto.randomUUID();
+  const endpoints = { cn: 'https://auth.dreamfutura.com', global: 'https://gl-auth.dreamfutura.com' };
+  const available = (reports || '').split(' ').filter(id => Object.hasOwn(endpoints, id));
+  const fallback = { mode: uas ? 'clicks' : 'off' };
+  function read() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) || 'null');
+      if (!saved) return fallback;
+      if (saved.mode === 'off') return { mode: 'off' };
+      if (Object.hasOwn(endpoints, saved.mode) && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(saved.id)) return saved;
+    } catch { /* Storage may be disabled. */ }
+    return fallback;
+  }
+  let choice = read();
+  async function post(url, body) {
+    if (blocked()) return;
+    await fetch(url, {
+      method: 'POST', keepalive: true, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+  }
+  function measure(fields) {
+    if (!available.includes(choice.mode)) return;
+    void post(endpoints[choice.mode] + '/api/v1/app-analytics/events', {
+      appId: 'tokentier', platform: 'web', version, channel: fields.source || 'direct',
+      eventId: crypto.randomUUID(), visitorId: choice.id, ...fields
+    }).catch(() => {});
+  }
+  if (reports) {
+    const picker = document.getElementById('measurement');
+    function sync() {
+      for (const option of picker.options) {
+        option.disabled = option.value === 'clicks' ? !uas : option.value !== 'off' && !available.includes(option.value);
+      }
+      picker.value = choice.mode;
+    }
+    sync();
+    picker.parentElement.hidden = false;
+    picker.addEventListener('change', event => {
+      if (!event.isTrusted) { sync(); return; }
+      const mode = picker.value;
+      choice = available.includes(mode) ? { mode, id: crypto.randomUUID() } :
+        mode === 'clicks' && uas ? fallback : { mode: 'off' };
+      try {
+        localStorage.removeItem(key);
+        if (choice.mode !== 'clicks') localStorage.setItem(key, JSON.stringify(choice));
+      } catch { /* Only this page uses the choice if storage is blocked. */ }
+      measure({ event: 'page_view', page: 'home' });
+    });
+    window.addEventListener('storage', event => {
+      if (event.key === key || event.key === null) { choice = read(); sync(); }
+    });
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) { choice = read(); sync(); }
+    });
+    measure({ event: 'page_view', page: 'home' });
+  }
   async function report(event) {
     if (event.defaultPrevented || !event.isTrusted ||
         event.button !== (event.type === 'auxclick' ? 1 : 0)) return;
     const { os, source } = event.currentTarget.dataset;
-    await fetch(uas + '/api/v1/analytics/track', {
-      method: 'POST', keepalive: true, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ events: [{
-        type: 'event', timestamp: Date.now(), appId: 'tokentier', platform: 'web', sessionId, deviceId,
-        data: { event: 'download_click', version, os, source, arch: os === 'macos' ? 'universal' : 'x64' }
-      }] })
-    });
+    if (choice.mode !== 'clicks') {
+      measure({ event: 'download_click', os, source: source === 'cn' ? 'mirror' : source });
+      return;
+    }
+    await post(uas + '/api/v1/analytics/track', { events: [{
+      type: 'event', timestamp: Date.now(), appId: 'tokentier', platform: 'web', sessionId, deviceId,
+      data: { event: 'download_click', version, os, source, arch: os === 'macos' ? 'universal' : 'x64' }
+    }] });
   }
-  // Leave navigation entirely to the browser. Failed reports must never retry or block a download.
+  // Keep navigation entirely in the browser. Never retry a failed beacon.
   for (const link of container.querySelectorAll('a[data-source]')) {
     for (const type of ['click', 'auxclick']) {
       link.addEventListener(type, event => report(event).catch(() => {}), { passive: true });

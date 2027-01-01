@@ -217,6 +217,16 @@
         <details><summary data-i18n="privacyQ">Does TokenTier upload sessions or usage data?</summary>
           <p data-i18n="privacyA">TokenTier organizes usage and sessions locally. Quota, pricing and model updates contact the relevant providers. Startup update checks contact GitHub and can be disabled in Settings → About. Review the locally prepared summary and prompt before sharing them with your own agent. A cloud model may send that content to its provider.</p>
           <p hidden data-i18n="downloadPrivacy">This site sends installer clicks to DreamFutura UAS with the version, platform, download source and temporary IDs. It does not send account details or desktop usage. Do Not Track and Global Privacy Control disable reporting.</p>
+          <div class="measurement" hidden>
+            <p id="measurement-note" data-i18n="visitConsent">If you opt in to visits, only your selected region receives site visits, installer clicks, version, platform, source and a random visitor ID stored on this device. Switching regions or leaving visit analytics deletes the previous ID.</p>
+            <label for="measurement" data-i18n="metrics">Analytics</label>
+            <select id="measurement" aria-describedby="measurement-note" autocomplete="off">
+              <option value="clicks" data-i18n="clicksOnly">Download clicks only</option>
+              <option value="cn" data-i18n="visitsChina">Allow visits · Mainland China</option>
+              <option value="global" data-i18n="visitsGlobal">Allow visits · International</option>
+              <option value="off" data-i18n="metricsOff">Off</option>
+            </select>
+          </div>
         </details>
       </div>
     </section>

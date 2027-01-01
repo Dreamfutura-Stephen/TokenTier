@@ -57,6 +57,12 @@ curl -i -X OPTIONS https://auth.dreamfutura.com/api/v1/analytics/track \
 TOKENTIER_UAS_REGION=cn npm run downloads --prefix website
 ```
 
+## 可选访问统计
+
+- 正式站 FAQ 的隐私说明下可选择仅统计下载点击（原有默认行为）、中国大陆访问统计、海外访问统计或关闭统计。每个区域单独预检 `POST /api/v1/app-analytics/events`。若某区域不可用，则停用该选项，已有选择不会自动改投其他区域。两区均需登记 `clientId=tokentier` 和 `website=https://tokentier.app`。
+- 主动选择访问统计时，每次加载官网首页记录一次 `page_view`，点击安装包记录一次 `download_click`，后者替代原接口。官网访问渠道为 `direct`，安装包点击渠道与来源均为 `github` 或 `mirror`，版本为当时展示的安装包版本。浏览器按所选区域保存随机访客 UUID，切换区域、撤销或开启浏览器隐私信号后停用旧标识。浏览器禁止存储时只在当前页面有效。
+- 区域登录、注册、安装和支付须分别从对应业务事实统计，官网点击不产生这些事件。设置 `TOKENTIER_UAS_REGION=off` 的正式 Pages 工作流会同时关闭两种统计。
+
 ## 可选的国内日志统计
 
 使用直接向用户提供文件的服务器或 CDN **边缘日志**，避免拿 CDN 回源次数代替下载。下面的 [Nginx 日志示例](https://nginx.org/en/docs/http/ngx_http_log_module.html) 只保留方法、状态码、已发送正文大小、响应 Content-Length、是否为构建校验和文件路径。其他 CDN 可将日志转换成同样的六列空格分隔格式，不写入 IP、Cookie、查询参数和完整 UA。

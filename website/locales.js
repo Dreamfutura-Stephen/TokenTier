@@ -87,6 +87,12 @@ const siteTranslations = {
     "light": "切换到浅色模式",
     "dark": "切换到深色模式",
     "mirror": "GitHub 下载慢？试试国内镜像",
+    "metrics": "统计设置",
+    "clicksOnly": "仅统计下载点击",
+    "visitsChina": "同意访问统计 · 中国大陆",
+    "visitsGlobal": "同意访问统计 · 海外",
+    "metricsOff": "关闭统计",
+    "visitConsent": "选择访问统计后，仅向所选区域发送官网访问和下载点击、版本、平台、下载源及本地保存的随机访客标识。切换区域或关闭访问统计将删除原标识。",
     "downloadPrivacy": "官网会向 DreamFutura UAS 上报安装包点击事件，包含版本、平台、下载源和临时标识，不含账号或桌面端使用记录。浏览器开启“请勿跟踪”或全局隐私控制后停止上报。"
   },
   "zh-TW": {
@@ -176,6 +182,12 @@ const siteTranslations = {
     "light": "切換至淺色模式",
     "dark": "切換至深色模式",
     "mirror": "GitHub 下載慢？試試中國大陸鏡像",
+    "metrics": "統計設定",
+    "clicksOnly": "僅統計下載點擊",
+    "visitsChina": "同意瀏覽統計 · 中國大陸",
+    "visitsGlobal": "同意瀏覽統計 · 海外",
+    "metricsOff": "關閉統計",
+    "visitConsent": "選擇瀏覽統計後，僅向所選區域傳送官網瀏覽和下載點擊、版本、平台、下載來源與本機保存的隨機訪客識別碼。切換區域或關閉瀏覽統計將刪除原識別碼。",
     "downloadPrivacy": "官網會向 DreamFutura UAS 回報安裝檔點擊事件，包含版本、平台、下載來源和暫時識別碼，不含帳號或桌面版使用紀錄。瀏覽器啟用「不要追蹤」或全域隱私控制後即停止回報。"
   },
   "ja": {
@@ -265,6 +277,12 @@ const siteTranslations = {
     "light": "ライトモードに切り替え",
     "dark": "ダークモードに切り替え",
     "mirror": "中国国内ミラー",
+    "metrics": "統計設定",
+    "clicksOnly": "ダウンロードのクリックのみ",
+    "visitsChina": "訪問統計に同意 · 中国本土",
+    "visitsGlobal": "訪問統計に同意 · 海外",
+    "metricsOff": "統計をオフ",
+    "visitConsent": "訪問統計を選ぶと、サイト訪問、ダウンロードのクリック、バージョン、OS、配布元、ローカルに保存したランダムな訪問者 ID を選択した地域だけに送信します。地域変更や訪問統計の停止で元の ID は削除されます。",
     "downloadPrivacy": "このサイトではインストーラーのクリック時に、バージョン、OS、配布元、一時 ID を DreamFutura UAS に送信します。アカウントやアプリの使用履歴は含みません。Do Not Track または Global Privacy Control が有効な場合は送信しません。"
   },
   "ko": {
@@ -354,6 +372,12 @@ const siteTranslations = {
     "light": "라이트 모드로 전환",
     "dark": "다크 모드로 전환",
     "mirror": "중국 내 다운로드",
+    "metrics": "통계 설정",
+    "clicksOnly": "다운로드 클릭만 집계",
+    "visitsChina": "방문 통계 동의 · 중국 본토",
+    "visitsGlobal": "방문 통계 동의 · 해외",
+    "metricsOff": "통계 끄기",
+    "visitConsent": "방문 통계에 동의하면 웹사이트 방문, 다운로드 클릭, 버전, 플랫폼, 다운로드 출처와 로컬에 저장한 무작위 방문자 ID를 선택한 지역에만 보냅니다. 지역을 바꾸거나 방문 통계를 끄면 이전 ID가 삭제됩니다.",
     "downloadPrivacy": "이 사이트는 설치 파일을 클릭할 때 버전, 플랫폼, 다운로드 출처, 임시 ID를 DreamFutura UAS에 전송합니다. 계정 정보와 앱 사용 기록은 포함하지 않습니다. Do Not Track 또는 Global Privacy Control을 켜면 전송하지 않습니다."
   },
   "es": {
@@ -443,6 +467,12 @@ const siteTranslations = {
     "light": "Activar modo claro",
     "dark": "Activar modo oscuro",
     "mirror": "Servidor en China",
+    "metrics": "Estadísticas",
+    "clicksOnly": "Solo clics de descarga",
+    "visitsChina": "Acepto visitas · China continental",
+    "visitsGlobal": "Acepto visitas · Internacional",
+    "metricsOff": "Desactivar",
+    "visitConsent": "Al aceptar el recuento de visitas, se envían visitas, clics de descarga, versión, plataforma, origen y un ID aleatorio guardado en este dispositivo solo a la región elegida. El ID se elimina al cambiar de región o desactivar las visitas.",
     "downloadPrivacy": "Al pulsar un enlace de instalación, este sitio envía a DreamFutura UAS la versión, la plataforma, el origen de la descarga e identificadores temporales. No incluye datos de la cuenta ni del uso de la aplicación. Do Not Track y Global Privacy Control desactivan el envío."
   },
   "fr": {
@@ -532,6 +562,12 @@ const siteTranslations = {
     "light": "Activer le mode clair",
     "dark": "Activer le mode sombre",
     "mirror": "Miroir en Chine",
+    "metrics": "Statistiques",
+    "clicksOnly": "Clics de téléchargement seuls",
+    "visitsChina": "Accepter les visites · Chine continentale",
+    "visitsGlobal": "Accepter les visites · International",
+    "metricsOff": "Désactiver",
+    "visitConsent": "Avec votre accord, les visites, clics de téléchargement, version, plateforme, source et un identifiant aléatoire stocké localement sont transmis uniquement à la région choisie. Changer de région ou désactiver le suivi des visites supprime cet identifiant.",
     "downloadPrivacy": "Quand vous cliquez sur un fichier d’installation, ce site transmet à DreamFutura UAS la version, la plateforme, la source du téléchargement et des identifiants temporaires. Aucune donnée de compte ou d’utilisation de l’application n’est envoyée. Do Not Track et Global Privacy Control désactivent cet envoi."
   }
 };

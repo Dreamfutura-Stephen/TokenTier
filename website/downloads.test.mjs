@@ -125,7 +125,12 @@ test('enables the UAS notice and endpoint only after an anonymous preflight succ
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Accept'
     } });
   });
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(calls.slice(1).map(call => call.url), [
+    'https://auth.dreamfutura.com/api/v1/app-analytics/events',
+    'https://gl-auth.dreamfutura.com/api/v1/app-analytics/events'
+  ]);
+  assert.match(html, /data-reports="cn global"/);
   assert.equal(calls[0].url, 'https://auth.dreamfutura.com/api/v1/analytics/track');
   assert.equal(calls[0].options.method, 'OPTIONS');
   assert.equal(calls[0].options.headers.Origin, 'https://tokentier.app');
@@ -136,19 +141,25 @@ test('enables the UAS notice and endpoint only after an anonymous preflight succ
   assert.equal(disabled.match(/data-source="github"/g).length, 2);
 });
 
-function bind({ origin = 'https://tokentier.app', navigator = {}, uas = 'https://auth.dreamfutura.com' } = {}) {
+function bind({ reports = '', storage = new Map(), origin = 'https://tokentier.app', navigator = {}, uas = 'https://auth.dreamfutura.com' } = {}) {
   const calls = [], handlers = {};
   const link = { dataset: { os: 'windows', source: 'cn' }, addEventListener: (type, fn) => { handlers[type] = fn; } };
   const container = {
-    dataset: { version: '1.6.3.1', uas },
+    dataset: { version: '1.6.3.1', uas, reports },
     querySelectorAll: selector => selector === 'a[data-source]' ? [link] : []
   };
+  const picker = { parentElement: {}, options: ['clicks', 'cn', 'global', 'off'].map(value => ({ value })),
+    addEventListener: (type, fn) => { handlers[type] = fn; } };
+  const localStorage = { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value),
+    removeItem: key => storage.delete(key) };
   runInNewContext(script.slice(script.indexOf('function bindDownloads'), script.indexOf('function setMenu')), {
-    navigator, crypto: { randomUUID }, location: { origin }, document: { getElementById: () => container },
+    navigator, crypto: { randomUUID }, location: { origin }, document: { getElementById: id => id === 'measurement' ? picker : container },
+    window: { addEventListener: (type, fn) => { handlers[type] = fn; } }, localStorage,
     fetch: async (url, options) => { calls.push({ url, options }); throw new Error('offline'); }
   });
   const click = (type, button, overrides) => handlers[type]?.({ type, button, currentTarget: link, isTrusted: true, ...overrides });
-  return { calls, click };
+  const choose = (value, isTrusted = true) => { picker.value = value; handlers.change?.({ isTrusted }); };
+  return { calls, click, choose, handlers, picker };
 }
 
 test('one anonymous event per activation, with no retries, credentials, page URL or user record', async () => {
@@ -184,5 +195,54 @@ test('local previews, disabled UAS, Do Not Track and Global Privacy Control neve
     const { calls, click } = bind(settings);
     await click('click', 0);
     assert.equal(calls.length, 0);
+  }
+});
+
+test('visit IDs are scoped to a consented region, reused until revoked and never sent to the legacy route', async () => {
+  const storage = new Map();
+  const settings = { reports: 'cn global', storage };
+  const { calls, click, choose, handlers } = bind(settings);
+  choose('global', false);
+  assert.equal(storage.size, 0);
+  assert.equal(calls.length, 0);
+  choose('cn');
+  await click('click', 0);
+  assert.equal(calls.length, 2);
+  const [{ visitorId, eventId, ...view }, second] = calls.map(c => JSON.parse(c.options.body));
+  assert.deepEqual(view, { appId: 'tokentier', platform: 'web', version: '1.6.3.1', channel: 'direct',
+    event: 'page_view', page: 'home' });
+  assert.equal(second.visitorId, visitorId);
+  assert.notEqual(second.eventId, eventId);
+  assert.equal(second.os, 'windows');
+  assert.equal(second.source, 'mirror');
+  assert.equal(second.event, 'download_click');
+  assert.ok(calls.every(c => c.url === 'https://auth.dreamfutura.com/api/v1/app-analytics/events'
+    && c.options.credentials === 'omit' && c.options.referrerPolicy === 'no-referrer'));
+  const another = bind(settings);
+  assert.equal(JSON.parse(another.calls[0].options.body).visitorId, visitorId);
+  another.choose('global');
+  assert.equal(another.calls[1].url, 'https://gl-auth.dreamfutura.com/api/v1/app-analytics/events');
+  assert.notEqual(JSON.parse(another.calls[1].options.body).visitorId, visitorId);
+  assert.equal(bind({ ...settings, reports: 'cn' }).calls.length, 0);
+  another.choose('off');
+  handlers.storage({ key: 'tokentier-analytics-v1' });
+  await click('auxclick', 1);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(JSON.parse([...storage.values()][0]), { mode: 'off' });
+  choose('clicks');
+  assert.equal(storage.size, 0);
+  await click('click', 0);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].url, 'https://auth.dreamfutura.com/api/v1/analytics/track');
+});
+
+test('privacy signals take priority over existing visit consent', async () => {
+  for (const navigator of [{ doNotTrack: '1' }, { globalPrivacyControl: true }]) {
+    const settings = { reports: 'cn global', storage: new Map() };
+    bind(settings).choose('global');
+    const { calls, click } = bind({ ...settings, navigator });
+    await click('click', 0);
+    assert.equal(calls.length, 0);
+    assert.equal(settings.storage.size, 0);
   }
 });
