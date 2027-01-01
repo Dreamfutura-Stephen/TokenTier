@@ -240,3 +240,34 @@ test('onboarding never grants an announcement subscription through the reminder 
   }
   assert.equal(resetAlertsEnabled({ ...first, quotaEarlyReset:true }),true)
 })
+
+test('X notifications are separately opt-in and an official source can replace one without redelivery',async()=>{
+  const socialUrl='https://x.com/thsottiaux/status/2109812360596865224'
+  const event={type:'quotaEarlyReset',title:'Awaiting confirmation',body:'Staff notice',socialUrl}
+  assert.equal(defaults.resetSocial,false)
+  storage.set(NOTIF_KEY,JSON.stringify({resetSocial:'false'}))
+  assert.equal(loadNotificationConfig().resetSocial,false)
+  const enabled={...defaults,quotaEarlyReset:true,resetFeeds:true,resetSocial:true}
+  for(const patch of [{resetFeeds:false},{resetSocial:false},{quotaEarlyReset:false}]) {
+    setConfig({...enabled,...patch})
+    await emit(event)
+  }
+  assert.equal(delivery.length,0)
+  setConfig(enabled)
+  assert.equal(loadNotificationConfig().resetSocial,true)
+  await emit(event)
+  assert.equal(delivery.length,2)
+  const original=store.getState().items[0]
+  store.getState().markRead(original.id)
+  const notice={title:'Official',body:'Check eligibility',officialUrl:'https://openai.com/index/confirmation/'}
+  store.getState().confirmSocial(socialUrl,notice)
+  assert.equal(delivery.length,2)
+  assert.equal(store.getState().items.length,1)
+  assert.equal(store.getState().items[0].read,true)
+  assert.equal(store.getState().items[0].id,original.id)
+  assert.equal(store.getState().toasts[0].officialUrl,notice.officialUrl)
+  assert.equal(store.getState().items[0].socialUrl,undefined)
+  const persisted=JSON.parse(storage.get('tokennet_notification_items'))
+  assert.equal(persisted[0].officialUrl,notice.officialUrl)
+  assert.equal(persisted[0].socialUrl,undefined)
+})

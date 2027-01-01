@@ -28,13 +28,13 @@ export default function NotificationHost() {
 
   return (
     <div className="notification-toast-stack" aria-live="polite" aria-atomic="false">
-      {toasts.map((toast) => toast.officialUrl ? (
+      {toasts.map((toast) => toast.officialUrl || toast.socialUrl ? (
         <div key={toast.id} className={`notification-toast is-${toast.type}`}>
           <span className="material-symbols-outlined">{iconForType[toast.type]}</span>
           <div className="notification-toast-copy">
             <strong>{toast.title}</strong>
             <em>{toast.body}</em>
-            <OfficialLink url={toast.officialUrl} onOpened={() => { markRead(toast.id); removeToast(toast.id) }} />
+            <OfficialLink url={toast.officialUrl} socialUrl={toast.socialUrl} onOpened={() => { markRead(toast.id); removeToast(toast.id) }} />
           </div>
           <button type="button" aria-label={t('common.close')} onClick={() => removeToast(toast.id)}>
             <span className="material-symbols-outlined notification-toast-close">close</span>

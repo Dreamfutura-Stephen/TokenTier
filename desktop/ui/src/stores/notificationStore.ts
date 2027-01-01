@@ -20,6 +20,7 @@ export type NotificationConfig = {
   quotaWarning: boolean
   quotaRefresh: boolean
   resetFeeds: boolean
+  resetSocial: boolean
   resetPriorityOnly: boolean
   resetAt?: Partial<Record<'codex' | 'gemini', number>>
   quotaEarlyReset: boolean
@@ -36,6 +37,7 @@ export type NotificationItem = {
   createdAt: string
   read: boolean
   officialUrl?: string
+  socialUrl?: string
 }
 
 type NotificationState = {
@@ -44,6 +46,7 @@ type NotificationState = {
   toasts: NotificationItem[]
   setConfig: (config: NotificationConfig) => boolean
   emit: (input: Omit<NotificationItem, 'id' | 'createdAt' | 'read'>, preview?: NotificationConfig) => Promise<NotificationFailure[]>
+  confirmSocial: (url: string, notice: Pick<NotificationItem, 'title' | 'body' | 'officialUrl'>) => void
   removeToast: (id: string) => void
   markRead: (id: string) => void
   markAllRead: () => void
@@ -61,6 +64,7 @@ const defaults: NotificationConfig = {
   quotaWarning: true,
   quotaRefresh: true,
   resetFeeds: false,
+  resetSocial: false,
   resetPriorityOnly: false,
   quotaEarlyReset: false,
   quotaResetSoon: false,
@@ -79,7 +83,7 @@ export function resetAlertSelection(enabled: boolean) {
 }
 
 export function initialNotifications(config: NotificationConfig) {
-  return { ...config, ...resetAlertSelection(false), resetFeeds: false }
+  return { ...config, ...resetAlertSelection(false), resetFeeds: false, resetSocial: false }
 }
 
 export const resetLeadOptions = [5, 15, 30, 60]
@@ -101,7 +105,7 @@ export function loadNotificationConfig(): NotificationConfig {
     const raw = localStorage.getItem(NOTIF_KEY)
     if (!raw) return config
     const saved = JSON.parse(raw)
-    for (const key of ['popupEnabled', 'voiceEnabled', 'islandEnabled', 'planExpiry', 'quotaWarning', 'quotaRefresh', 'resetFeeds', 'resetPriorityOnly', 'quotaEarlyReset', 'quotaResetSoon'] as const) {
+    for (const key of ['popupEnabled', 'voiceEnabled', 'islandEnabled', 'planExpiry', 'quotaWarning', 'quotaRefresh', 'resetFeeds', 'resetSocial', 'resetPriorityOnly', 'quotaEarlyReset', 'quotaResetSoon'] as const) {
       if (typeof saved[key] === 'boolean') config[key] = saved[key]
     }
     const resetAt = futureResets(saved.resetAt)
@@ -167,9 +171,19 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
     return true
   },
 
+  confirmSocial: (url, notice) => {
+    if (!get().items.some(item => item.socialUrl === url)) return
+    const replace = (item: NotificationItem) => item.socialUrl === url
+      ? { ...item, ...notice, socialUrl: undefined } : item
+    const items = get().items.map(replace)
+    persistItems(items)
+    set({ items, toasts: get().toasts.map(replace) })
+  },
+
   emit: async (input, preview) => {
     const config = preview ?? get().config
-    if (!eventEnabled(config, input.type) || (input.officialUrl && !config.resetFeeds)) return []
+    if (!eventEnabled(config, input.type) || (input.officialUrl && !config.resetFeeds)
+      || (input.socialUrl && (!config.resetFeeds || !config.resetSocial))) return []
     const failed: NotificationFailure[] = []
 
     const item: NotificationItem = {

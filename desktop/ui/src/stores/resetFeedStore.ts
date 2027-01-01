@@ -31,9 +31,9 @@ export const useResetFeeds = create<State>((set, get) => {
     refresh: async () => {
       if (!enabled() || get().pending) return
       const request = ++generation
-      const priorityOnly = useNotificationStore.getState().config.resetPriorityOnly
+      const { resetPriorityOnly: priorityOnly, resetSocial: includeSocial } = useNotificationStore.getState().config
       set({ pending: true })
-      const response = await invoke<FeedResult>('fetch_reset_feeds', { priorityOnly }).catch(() => undefined)
+      const response = await invoke<FeedResult>('fetch_reset_feeds', { priorityOnly, includeSocial }).catch(() => undefined)
       if (request !== generation) return
       if (!enabled() || priorityOnly !== useNotificationStore.getState().config.resetPriorityOnly) {
         get().clear()
@@ -48,7 +48,7 @@ export const useResetFeeds = create<State>((set, get) => {
 // A React remount is not a permission change. Preserve the pending request
 // and check time across remounts, but discard both on actual revocation.
 useNotificationStore.subscribe(({ config }, previous) => {
-  if (config.resetFeeds !== previous.config.resetFeeds || config.resetPriorityOnly !== previous.config.resetPriorityOnly) {
+  if (config.resetFeeds !== previous.config.resetFeeds || config.resetSocial !== previous.config.resetSocial || config.resetPriorityOnly !== previous.config.resetPriorityOnly) {
     useResetFeeds.getState().clear()
   }
 })

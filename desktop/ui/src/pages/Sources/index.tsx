@@ -209,7 +209,7 @@ export default function Sources({ onboarding = false }: { onboarding?: boolean }
           </label>
           <label>
             <input type="checkbox" checked={notifications.resetFeeds} aria-describedby="reset-feed-hint"
-              onChange={e => setNotifications({ ...notifications, resetFeeds: e.target.checked })} />
+              onChange={e => setNotifications({ ...notifications, resetFeeds: e.target.checked, resetSocial: false })} />
             {t('settings.resetFeedOptIn')}
           </label>
           {notifications.resetFeeds && <label>
@@ -217,9 +217,15 @@ export default function Sources({ onboarding = false }: { onboarding?: boolean }
               onChange={e => setNotifications({ ...notifications, resetPriorityOnly: e.target.checked })} />
             {t('settings.resetFeedOnly')}
           </label>}
+          {notifications.resetFeeds && <label>
+            <input type="checkbox" checked={notifications.resetSocial} aria-describedby="reset-social-hint"
+              onChange={e => setNotifications({ ...notifications, resetSocial: e.target.checked })} />
+            {t('settings.resetSocial')}
+          </label>}
         </div>
         <p id="reset-alerts-hint">{t('settings.resetAlertsDesc')}</p>
         <p id="reset-feed-hint">{t('settings.resetFeedsDesc')}</p>
+        {notifications.resetFeeds && <p id="reset-social-hint">{t('settings.resetSocialRules')}</p>}
         {notifications.resetFeeds && !resetAlertsEnabled(notifications) && <p role="status">{t('settings.resetFeedReadOnly')}</p>}
         <ResetRules />
       </section>}

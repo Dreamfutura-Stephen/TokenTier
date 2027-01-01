@@ -54,9 +54,9 @@ Claude 空闲时不产生新响应。每轮确认同一登录、套餐、直连�
 - 「接收额度重置提醒」控制常规、临时和预告三类通知，开启后可以逐项调整。仅开启此项时，依据账号读数或手动补录的时间提醒。
 - 「获取官方重置预告」允许联网读取公告。仅开启此项时可以浏览公告，不会推送。两项都开启时，临时提醒可推送新公告，预告提醒可按明确的生效时间提前通知。
 
-首次启用后立即检查一次，运行期间所有已订阅平台每小时检查一次。重启应用、变更订阅范围或手动刷新可提前重新检查。本地预告计时独立运行，无需等到下一次联网。OpenAI News 及官方更新日志不保证收录每次重置，程序不读取 Tibo 或其他个人账号在 X 上的发言。仅在 X 或客户端发布的消息可能漏掉。
+首次启用后立即检查一次，运行期间所有已订阅平台每小时检查一次。重启应用、变更订阅范围或手动刷新可提前重新检查。本地预告计时独立运行，无需等到下一次联网。OpenAI News 及官方更新日志不保证收录每次重置，可另选下方的 X 人员预告。
 
-需授权额度查询并保持桌面端运行。只关注重点平台时，勾选「只订阅 Codex 和 Gemini」，仅检查下表前四个来源。面板支持手动刷新、查看过往公告及打开原文。
+需授权额度查询并保持桌面端运行。只关注重点平台时，勾选「只订阅 Codex 和 Gemini」，官网仅检查下表前四个来源。面板支持手动刷新、查看过往公告及打开原文。
 
 | 平台 | 公开来源 | 自动检查间隔 |
 | --- | --- | --- |
@@ -77,7 +77,28 @@ Claude 空闲时不产生新响应。每轮确认同一登录、套餐、直连�
 - **预告重置提醒**只在公告明确给出重置、发券或补量的生效时间和时区时触发，且生效时间须在发布后 90 天内。发布日期、兑换截止时间和仅有日期的活动均不能代替生效时间。面板显示生效时间和计划提醒时间。按所选提前量发送，首次发现已进入预告范围时只发一条。
 - **去重与改期**按最新检查结果处理撤回和改期。Codex 和 Gemini 的同平台、同类型、同一生效时间跨来源公告合并提醒。公告与预告分别去重，本地保留最近 128 个标记。
 
-过往案例仅供查看，不进入推送队列。包括 [MiniMax 9 月 28 日的 Token Plan 重置](https://code.minimax.io/docs/changelog)、[Codex 11 月 24 日的 Business 重置券](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex)、[Claude 12 月 21 日的手动重置机会](https://support.claude.com/en/articles/19096155-holiday-2026-usage-promotion)和 [Antigravity 12 月 24 日的节日公告](https://x.com/antigravity/status/2136234006907883978)。Claude 活动的计量减半和重置券期限不同。[Antigravity 引用的原帖](https://x.com/_mohansolo/status/2136233307503525904)说明当次重置涉及 Antigravity 的 Gemini 额度，原周刷新时间不变。不能据此推断 Gemini 应用或 Gemini CLI 的额度也已重置。X 仅作历史案例链接，TokenTier 不自动监控社交媒体。
+过往案例仅供查看，不进入推送队列。包括 [MiniMax 9 月 28 日的 Token Plan 重置](https://code.minimax.io/docs/changelog)、[Codex 11 月 24 日的 Business 重置券](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex)、[Claude 12 月 21 日的手动重置机会](https://support.claude.com/en/articles/19096155-holiday-2026-usage-promotion)和 [Antigravity 12 月 24 日的节日公告](https://x.com/antigravity/status/2136234006907883978)。Claude 活动的计量减半和重置券期限不同。[Antigravity 引用的原帖](https://x.com/_mohansolo/status/2136233307503525904)说明当次重置涉及 Antigravity 的 Gemini 额度，原周刷新时间不变。不能据此推断 Gemini 应用或 Gemini CLI 的额度也已重置。该历史链接不参与自动提醒。
+
+## X 人员预告与官方确认
+
+首次授权或「设置 → 通知」中开启「获取官方重置预告」后，可以单独勾选「同时获取 X 重置预告」，默认关闭。关闭官方预告会同时关闭 X。若只想浏览，保持「临时重置提醒」关闭。打开帖子会跳转至 X，自动检查无需登录 X，也不会向采集端发送个人用量。
+
+| 关注产品 | 人员与原帖示例 | 如何显示 |
+| --- | --- | --- |
+| Codex | [Tibo @thsottiaux](https://x.com/thsottiaux/status/2109812360596865224) | 即使只提到当天结束前全局重置，也仅作为预告 |
+| Gemini / Antigravity | [Varun Mohan @_mohansolo](https://x.com/_mohansolo/status/2099922649380192426)、[Anshul Ramachandran @_anshulr](https://x.com/_anshulr/status/2065159034869830019) | 限于相应产品，不能推断所有 Gemini 客户端同时重置 |
+
+[采集脚本](../tools/reset_signals.py)通过 [X Recent Search](https://docs.x.com/x-api/posts/search-recent-posts) 按账号和重置关键词查询过去 24 小时的英文帖子，一次最多 100 条。再次核对作者数字 ID，排除转发、一般规则、疑问和否定等内容。遇到未读完的分页或部分错误，标注为部分结果。措辞变化、跨帖上下文、删除或未被搜索收录的消息都有可能影响识别。
+
+- **X 预告 · 待官方确认**显示作者、发布时间和原帖入口。只有临时提醒会推送，帖子不安排倒计时，不更新额度。
+- **官方公告**来自上表的官网来源。帖子按 ID 去重，同产品、发布时间相差至多 12 小时的重置按一次活动合并。官方公告优先，已有的 X 通知在通知中心原位更新。窗口内不同活动可能误合并，间隔较久的同一活动也可能被分开。充值和重置券单独处理。
+- 官方确认带有明确生效时间且尚未进入提前提醒时段时，可再按用户选择的提前量提醒一次。若确认时已经进入提醒时段，直接更新原通知，避免连续打扰。
+
+### 维护者部署
+
+[GitHub Actions 工作流](../.github/workflows/reset-signals.yml)合入默认分支后生效。仓库管理员在 Actions Secrets 中配置 `X_BEARER_TOKEN`，并确保工作流可写入独立的 `reset-signals` 分支。配置前请确认 [X API 计费](https://docs.x.com/x-api/getting-started/pricing)和用量上限。不要在客户端或仓库中保存密钥。
+
+每小时第 17 分钟采集，也可手动触发。工作流只发布 `signals.json`，包含采集时间、状态、产品、账号、帖子 ID 和发布时间，不含帖子正文。未配密钥时发布未启用状态。桌面端按自己的小时周期读取 GitHub 快照，手动刷新不会额外调用 X。两次轮询的相位、网络与 Actions 排队可能延迟展示。超过三小时的快照、采集失败或限流均有状态提示，不影响官网订阅。
 
 ## 补录一次重置时间
 

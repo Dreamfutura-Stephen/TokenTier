@@ -189,6 +189,7 @@ function NotificationsPanel() {
   function update(patch: Partial<NotificationConfig>) {
     setDraft(prev => ({
       ...prev, ...patch,
+      ...(patch.resetFeeds === false && { resetSocial: false }),
       // Clearing a required field and then disabling the event hides that field.
       // Keep the last valid saved time so other changes can still be saved.
       expiryTime: patch.planExpiry === false && !prev.expiryTime
@@ -229,6 +230,7 @@ function NotificationsPanel() {
     islandEnabled: islandLabel, voiceEnabled: methods.voice,
     planExpiry: t('settings.expiryReminder'), quotaWarning: t('settings.quotaWarning'),
     resetFeeds: t('settings.resetFeedOptIn'),
+    resetSocial: t('settings.resetSocial'),
     quotaRefresh: t('settings.quotaRefresh'),
     quotaEarlyReset: t('settings.quotaEarlyReset'),
     quotaResetSoon: t('settings.quotaResetSoon'),
@@ -319,6 +321,7 @@ function NotificationsPanel() {
     <section className="notification-feeds">
       <h3>{t('settings.resetFeeds')}</h3>
       {toggle('resetFeeds', t('settings.resetFeedsDesc'))}
+      {config.resetFeeds && toggle('resetSocial', t('settings.resetSocialRules'))}
       <OfficialResets config={config} update={update} />
     </section>
   </form>

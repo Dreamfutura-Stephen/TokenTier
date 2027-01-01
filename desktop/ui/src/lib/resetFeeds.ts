@@ -28,9 +28,49 @@ export const resetArchive = [
 ] as const
 
 export type Announcement = { kind?: 'reset' | 'credit' | 'voucher'; provider: Provider; title: string; url: string; published: number; startsAt?: number }
-export type FeedResult = { ok: Provider[]; partial?: Provider[]; entries: Announcement[] }
-type Settings = Pick<NotificationConfig, 'resetFeeds' | 'quotaEarlyReset' | 'quotaResetSoon' | 'resetLeadMinutes' | 'resetPriorityOnly' | 'resetAt'>
+type Signal = { provider: FocusProvider; author: string; id: string; published: number }
+type SocialReport = {
+  status: 'ok' | 'partial' | 'limited' | 'unavailable' | 'unconfigured'
+  checked: number
+  entries: Signal[]
+}
+export type FeedResult = { ok: Provider[]; partial?: Provider[]; entries: Announcement[]; social?: SocialReport }
+type Settings = Pick<NotificationConfig, 'resetFeeds' | 'resetSocial' | 'quotaEarlyReset' | 'quotaResetSoon' | 'resetLeadMinutes' | 'resetPriorityOnly' | 'resetAt'>
 const day = 86400
+// A post doesn't identify a provider's event. Group nearby staff reports
+// only with resets on the same product, never with credits or vouchers.
+const nearby = (a: number, b: number) => Math.abs(a - b) <= 12 * 3600
+
+export function socialLink(url: unknown, provider?: Provider): url is string {
+  if (typeof url !== 'string') return false
+  const match = /^https:\/\/x\.com\/(thsottiaux|_mohansolo|_anshulr)\/status\/[1-9]\d{0,19}$/.exec(url)
+  return !!match && (!provider || provider === (match[1] === 'thsottiaux' ? 'codex' : 'gemini'))
+}
+
+export function socialStatus(report: SocialReport | undefined, now: number) {
+  if (!report || !Number.isSafeInteger(report.checked) || report.checked > now + 300
+    || now - report.checked > 10800 || !Array.isArray(report.entries)) return 'unavailable'
+  return report.status
+}
+
+export function visibleSocial(result: FeedResult | undefined, now: number) {
+  const signals: (Signal & { url: string })[] = []
+  const report = result?.social
+  if (!report || !['ok', 'partial'].includes(socialStatus(report, now))) return signals
+  // A confirmed reset must still mask the post once its countdown expires.
+  const official = validatedAnnouncements(result, now, true)
+  const recent = report.entries.filter(post => post && isFocus(post.provider) && typeof post.author === 'string'
+    && typeof post.id === 'string' && Number.isSafeInteger(post.published) && post.published <= report.checked
+    && post.published <= now && now - post.published < day).sort((a, b) => b.published - a.published)
+  for (const post of recent) {
+    const url = 'https://x.com/' + post.author + '/status/' + post.id
+    if (!socialLink(url, post.provider)) continue
+    if (official.some(e => e.provider === post.provider && (!e.kind || e.kind === 'reset') && nearby(e.published, post.published))
+      || signals.some(e => e.id === post.id || (e.provider === post.provider && nearby(e.published, post.published)))) continue
+    signals.push({ ...post, url })
+  }
+  return signals
+}
 
 // Also check links restored from the notification inbox. They can outlive
 // the native fetch that supplied them or be edited in local storage.
@@ -42,6 +82,10 @@ export function officialLink(url: unknown, provider?: Provider): url is string {
 }
 
 export function visibleAnnouncements(result: FeedResult, now: number, priorityOnly = false) {
+  return validatedAnnouncements(result, now, priorityOnly).filter(entry => !entry.startsAt || entry.startsAt > now)
+}
+
+function validatedAnnouncements(result: FeedResult, now: number, priorityOnly: boolean) {
   return result.entries.filter(entry => {
     if (!entry || entry.url === holidaySource || (priorityOnly && !isFocus(entry.provider))
       || (entry.kind !== undefined && !['reset', 'credit', 'voucher'].includes(entry.kind))
@@ -50,7 +94,7 @@ export function visibleAnnouncements(result: FeedResult, now: number, priorityOn
       || entry.title.length > 240 || /[\p{Cc}\u202a-\u202e\u2066-\u2069<>]/u.test(entry.title)
       || !Number.isSafeInteger(entry.published) || entry.published <= 0 || entry.published > now) return false
     if (entry.startsAt == null) return now - entry.published < 3 * day
-    return Number.isSafeInteger(entry.startsAt) && entry.startsAt > now && entry.startsAt <= entry.published + 90 * day
+    return Number.isSafeInteger(entry.startsAt) && entry.startsAt > entry.published && entry.startsAt > now - day && entry.startsAt <= entry.published + 90 * day
   }).sort((a, b) => Number(isFocus(b.provider)) - Number(isFocus(a.provider))
     || (a.startsAt ?? Infinity) - (b.startsAt ?? Infinity) || b.published - a.published)
 }
@@ -70,9 +114,10 @@ export const feedTitles = {
 const seenKey = 'tokentier.official-resets.v1'
 let seen: Set<string> | undefined
 
+type Notice = { type: 'quotaEarlyReset' | 'quotaResetSoon'; title: string; body: string; officialUrl?: string; socialUrl?: string }
 export function takeAnnouncements(result: FeedResult | undefined, config: Settings, now: number, t: TFunction,
-  language: string, accountDeadlines: number[] = []) {
-  const due: { type: 'quotaEarlyReset' | 'quotaResetSoon'; title: string; body: string; officialUrl?: string }[] = []
+  language: string, accountDeadlines: number[] = [], confirm?: (url: string, notice: Notice) => void) {
+  const due: Notice[] = []
   if (!config.quotaEarlyReset && !config.quotaResetSoon) return due
   if (!seen) {
     seen = new Set()
@@ -82,9 +127,16 @@ export function takeAnnouncements(result: FeedResult | undefined, config: Settin
     } catch { /* De-duplicate within this session. */ }
   }
   const localTime = (value: number) => new Date(value * 1000).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' })
-  const entries = config.resetFeeds && result ? visibleAnnouncements(result, now, config.resetPriorityOnly) : []
+  const entries = config.resetFeeds && result ? validatedAnnouncements(result, now, config.resetPriorityOnly) : []
   const recordedKey = (id: FocusProvider, at: number) => 'recorded/' + id + '/' + Math.floor(at / 60)
   let changed = false
+  // Keep cross-source matches across restarts and transient feed outages.
+  // A confirmed item consumes one pending notice, leaving distinct official
+  // schedules and their lead-time reminders independent.
+  function previous(tier: 'post' | 'official', provider: Provider, published: number) {
+    const prefix = tier + '/' + provider + '/'
+    return [...seen!].reverse().find(key => key.startsWith(prefix) && nearby(Number(key.split('/')[2]), published))
+  }
   for (const { provider, url, title, published, startsAt, kind = 'reset' } of entries) {
     const name = resetSources[provider].name
     const key = url + '|' + published
@@ -92,13 +144,39 @@ export function takeAnnouncements(result: FeedResult | undefined, config: Settin
     const soon = startsAt && isFocus(provider) ? [provider, kind, startsAt].join('|') : key + '|soon|' + startsAt
     const publishedKey = startsAt && isFocus(provider) ? 'published/' + soon : key
     const [generalTitle, timedTitle] = feedTitles[kind]
+    const matchable = isFocus(provider) && kind === 'reset'
+    const officialKey = 'official/' + provider + '/' + published
+    const bulletin = (): Notice => {
+      const schedule = startsAt ? t(kind === 'reset' ? 'settings.resetFeedSchedule' : 'settings.resetFeedStart',
+        { time: localTime(startsAt) }) + ' · ' : ''
+      return { type: 'quotaEarlyReset', title: t(generalTitle, { name }),
+        body: schedule + t('settings.resetFeedBody', { title }), officialUrl: url }
+    }
+    const inWindow = startsAt && config.quotaResetSoon && startsAt - now <= config.resetLeadMinutes * 60
+    const pending = matchable && !seen.has(key) && previous('post', provider, published)
+    if (pending) {
+      const original = pending.split('/').slice(3).join('/')
+      if (socialLink(original, provider)) confirm?.(original, bulletin())
+      // Avoid a second push when confirmation first arrives inside the
+      // lead window. A future window still has its own timed reminder.
+      if (inWindow) {
+        seen.add(soon)
+        seen.add(recordedKey(provider, startsAt))
+      }
+      seen.delete(pending)
+      seen.add(officialKey)
+      seen.add(publishedKey)
+      seen.add(key)
+      changed = true
+    }
+    if (startsAt && startsAt <= now) continue
     // On startup the local reminder can run before the public request completes.
     if (startsAt && isFocus(provider) && kind === 'reset' && config.resetAt?.[provider]
       && recordedKey(provider, config.resetAt[provider]) === recordedKey(provider, startsAt)
       && seen.has(recordedKey(provider, startsAt))) continue
     // A newly discovered event already inside its lead window gets one
     // timed heads-up, not a second general announcement at the same time.
-    if (startsAt && config.quotaResetSoon && startsAt - now <= config.resetLeadMinutes * 60 && !seen.has(soon)) {
+    if (startsAt && inWindow && !seen.has(soon)) {
       const time = localTime(startsAt)
       due.push({ type: 'quotaResetSoon', title: t(timedTitle, { name }),
         body: t(kind === 'reset' ? 'settings.resetFeedAt' : 'settings.resetFeedNotifyAt', { time }), officialUrl: url })
@@ -107,12 +185,22 @@ export function takeAnnouncements(result: FeedResult | undefined, config: Settin
       seen.add(key)
       if (isFocus(provider) && kind === 'reset') seen.add(recordedKey(provider, startsAt))
     } else if (config.quotaEarlyReset && now - published < day && !seen.has(publishedKey) && !seen.has(key)) {
-      const schedule = startsAt ? t(kind === 'reset' ? 'settings.resetFeedSchedule' : 'settings.resetFeedStart',
-        { time: localTime(startsAt) }) + ' · ' : ''
-      due.push({ type: 'quotaEarlyReset', title: t(generalTitle, { name }),
-        body: schedule + t('settings.resetFeedBody', { title }), officialUrl: url })
+      due.push(bulletin())
       seen.add(publishedKey)
       seen.add(key)
+    }
+    if (matchable && seen.has(key) && !seen.has(officialKey)) {
+      seen.add(officialKey)
+      changed = true
+    }
+  }
+  if (config.resetFeeds && config.resetSocial && config.quotaEarlyReset) {
+    for (const { provider, url, published, author } of visibleSocial(result, now)) {
+      if (seen.has(url) || previous('official', provider, published) || previous('post', provider, published)) continue
+      due.push({ type: 'quotaEarlyReset', title: t('settings.resetSocialTitle', { name: resetSources[provider].name }),
+        body: t('settings.resetSocialBody', { author: '@' + author }), socialUrl: url })
+      seen.add(url)
+      seen.add('post/' + provider + '/' + published + '/' + url)
     }
   }
   // A time copied from the provider's usage page can work offline. It has

@@ -1,5 +1,6 @@
 //! Public announcements only. A feed item is never evidence that a particular
 //! account's limits changed. No credentials, user settings or local data are sent.
+mod social;
 use crate::{local_usage::sources, usage_parser::timestamp};
 use regex::Regex;
 use serde::Serialize;
@@ -87,10 +88,15 @@ pub(crate) struct Report {
     ok: Vec<&'static str>,
     partial: Vec<&'static str>,
     entries: Vec<Entry>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    social: Option<social::Signals>,
 }
 
 #[tauri::command]
-pub(crate) async fn fetch_reset_feeds(priority_only: Option<bool>) -> Result<Report, String> {
+pub(crate) async fn fetch_reset_feeds(
+    priority_only: Option<bool>,
+    include_social: Option<bool>,
+) -> Result<Report, String> {
     let mut changes = sources::subscribe();
     if !sources::quota_allowed() {
         return Err("permission_denied".into());
@@ -98,7 +104,7 @@ pub(crate) async fn fetch_reset_feeds(priority_only: Option<bool>) -> Result<Rep
     tokio::select! {
         biased;
         _ = changes.changed() => Err("permission_denied".into()),
-        report = fetch_public(priority_only.unwrap_or(false)) => {
+        report = fetch_public(priority_only.unwrap_or(false), include_social.unwrap_or(false)) => {
             if !sources::quota_allowed() || changes.has_changed().unwrap_or(true) {
                 return Err("permission_denied".into());
             }
@@ -125,7 +131,7 @@ impl Report {
     }
 }
 
-async fn fetch_public(priority_only: bool) -> Result<Report, String> {
+async fn fetch_public(priority_only: bool, include_social: bool) -> Result<Report, String> {
     let client = reqwest::Client::builder()
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
@@ -156,6 +162,23 @@ async fn fetch_public(priority_only: bool) -> Result<Report, String> {
             Some((feed.provider, entries, partial))
         });
     }
+    // Keep the opt-in request in this future so revoking quota access cancels
+    // all network work. Social outages never affect official provider status.
+    let social = async {
+        if include_social {
+            Some(social::fetch(&client).await)
+        } else {
+            None
+        }
+    };
+    let (mut result, signals) = tokio::join!(collect_public(requests), social);
+    result.social = signals;
+    Ok(result)
+}
+
+async fn collect_public(
+    mut requests: tokio::task::JoinSet<Option<(&'static str, Vec<Entry>, bool)>>,
+) -> Report {
     let mut result = Report::default();
     while let Some(response) = requests.join_next().await {
         // A failed or malformed source is absent from ok, never a successful empty feed.
@@ -168,7 +191,7 @@ async fn fetch_public(priority_only: bool) -> Result<Report, String> {
         }
     }
     result.finish();
-    Ok(result)
+    result
 }
 
 // The two newest-first OpenAI feeds are large (Codex alone is over 4 MiB).
@@ -1056,7 +1079,8 @@ mod tests {
     #[ignore = "manual check of public HTTPS feeds only"]
     async fn public_feeds_live() {
         for priority in [false, true] {
-            let report = fetch_public(priority).await.unwrap();
+            let report = fetch_public(priority, false).await.unwrap();
+            assert!(report.social.is_none());
             println!("{report:?}");
             assert!(report.partial.is_empty());
             if priority {

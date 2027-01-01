@@ -160,7 +160,7 @@ function NotificationQuotaMonitor() {
       const current = settings.resetFeeds ? currentFeed(+now / 1000) : undefined
       if (current || settings.resetAt) {
         const deadlines = events.flatMap(e => e.type === 'quotaResetSoon' && 'deadline' in e && e.key.startsWith('codex@') ? [e.deadline] : [])
-        for (const message of takeAnnouncements(current, settings, +now / 1000, t, i18n.language, deadlines)) void emit(message)
+        for (const message of takeAnnouncements(current, settings, +now / 1000, t, i18n.language, deadlines, useNotificationStore.getState().confirmSocial)) void emit(message)
       }
       if (!settings.planExpiry) return
       const plans = planExpiries(snapshot, channels, accounts, canQueryRelay(sources, 'sub2api'))

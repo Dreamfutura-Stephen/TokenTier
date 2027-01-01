@@ -171,3 +171,107 @@ test('a local reminder sent while loading is not repeated by the pending public 
   assert.deepEqual((await load())(feed,config,now+5,t,'en'),[])
   assert.deepEqual(visibleAnnouncements({ ok:['gemini'],entries:[{ ...google,url:resetArchive[0].url }] },now),[])
 })
+
+const subscribed = { ...settings, resetSocial:true }
+const post = { provider:'codex', author:'thsottiaux', id:'2109812360596865224', published:now-300 }
+const second = { provider:'gemini', author:'_mohansolo', id:'2099922649380192426', published:now-180 }
+const staff = (...entries) => ({ status:'ok',checked:now,entries })
+const report = (social, ...entries) => ({ ...result(...entries), social })
+
+test('X previews require both opt-ins, current snapshots and exact staff links, never a timer',async()=>{
+  const take = await load()
+  const { socialLink, visibleSocial } = await import('../src/lib/resetFeeds.ts')
+  const src = 'https://x.com/thsottiaux/status/' + post.id
+  assert.equal(socialLink(src, 'codex'),true)
+  assert.equal(socialLink(src, 'gemini'),false)
+  assert.equal(officialLink(src),false)
+  for (const url of [src+'?x',src+'#foo',src+'\n',src+'/../',src.replace('x.com','x.com.invalid'),null]) {
+    assert.equal(socialLink(url),false)
+  }
+  for (const patch of [{author:'unknown'},{provider:'gemini'},{id:'12?x'},{id:'0'},{id:123},{published:now-86400},{published:now+1}]) {
+    assert.deepEqual(visibleSocial(report(staff({...post,...patch})),now),[])
+  }
+  for (const patch of [{status:'limited'},{status:'unavailable'},{status:'unconfigured'},{checked:now-10801},{checked:now+301}]) {
+    assert.deepEqual(take(report({...staff(post),...patch}),subscribed,now,t,'en'),[])
+  }
+  for (const cfg of [settings,{...subscribed,resetFeeds:false},{...subscribed,quotaEarlyReset:false}]) {
+    assert.deepEqual(take(report(staff(post)),cfg,now,t,'en'),[])
+  }
+  const signals = {...staff({...post,startsAt:now+60}),status:'partial'}
+  const [message] = take(report(signals),subscribed,now,t,'en')
+  assert.equal(message.socialUrl,src)
+  assert.match(message.body,/@thsottiaux/)
+  assert.equal(message.officialUrl,undefined)
+  assert.equal(message.type,'quotaEarlyReset')
+  assert.deepEqual((await load())(report(signals),subscribed,now+15,t,'en'),[])
+})
+
+test('nearby posts merge across staff but keep both products, vouchers and top-ups distinct',async()=>{
+  const { visibleSocial } = await import('../src/lib/resetFeeds.ts')
+  const reply = {...second,author:'_anshulr',id:'2065159034869830019',published:now-5400}
+  const social = staff(post,reply,second,post)
+  assert.deepEqual(visibleSocial(report(social,codex,google),now).map(p=>p.author),['_mohansolo','thsottiaux'])
+  assert.deepEqual(visibleSocial(report(social,entry),now).map(p=>p.author),['_mohansolo'])
+  const mixed = {ok:['codex','gemini'],entries:[codex,google],social}
+  const due = (await load())(mixed,subscribed,now,t,'en')
+  assert.equal(due.length,4)
+  assert.equal(due.filter(m=>m.socialUrl).length,2)
+  assert.deepEqual((await load())(report(staff(reply)),subscribed,now+600,t,'en'),[])
+})
+
+test('confirmed resets that have already started never turn back into pending X previews',async()=>{
+  const feed = report(staff(post),{...entry,startsAt:now-30})
+  const { visibleSocial } = await import('../src/lib/resetFeeds.ts')
+  assert.deepEqual(visibleAnnouncements(feed,now),[])
+  assert.deepEqual(visibleSocial(feed,now),[])
+  assert.deepEqual((await load())(feed,subscribed,now,t,'en'),[])
+})
+
+test('confirmation discovered in the lead window updates the inbox without another push',async()=>{
+  const take = await load()
+  assert.equal(take(report(staff(post)),subscribed,now,t,'en').length,1)
+  const feed = result({...entry,startsAt:now+120})
+  const upgrades = []
+  assert.deepEqual(take(feed,subscribed,now+1,t,'en',[],(_,message)=>upgrades.push(message)),[])
+  assert.equal(upgrades.length,1)
+  assert.match(upgrades[0].body,/resetFeedSchedule/)
+  assert.deepEqual((await load())(feed,subscribed,now+2,t,'en'),[])
+})
+
+test('official confirmation silently upgrades a saved X alert, with one later confirmed countdown',async()=>{
+  const [first] = (await load())(report(staff(post)),subscribed,now,t,'en')
+  const confirmations=[]
+  const later = await load()
+  const scheduled = {...entry,startsAt:now+5400,published:now+3500}
+  const refresh = at=>later(result(scheduled),subscribed,at,t,'en',[],(...args)=>confirmations.push(args))
+  assert.deepEqual(refresh(now+3600),[])
+  assert.deepEqual(refresh(now+3601),[])
+  assert.equal(confirmations.length,1)
+  assert.equal(confirmations[0][0],first.socialUrl)
+  assert.equal(confirmations[0][1].officialUrl,url)
+  assert.deepEqual(refresh(now+4500).map(m=>m.type),['quotaResetSoon'])
+  assert.deepEqual((await load())(result(scheduled),subscribed,now+4501,t,'en'),[])
+})
+
+test('an official reset wins over simultaneous and late X reports even across restart',async()=>{
+  const first = (await load())(report(staff(post),entry),subscribed,now,t,'en')
+  assert.deepEqual(first.map(m=>m.officialUrl),[url])
+  assert.deepEqual((await load())(report(staff(post)),subscribed,now+120,t,'en'),[])
+  const nextDay = now+48000
+  const next = {...post,id:'2345',published:nextDay}
+  const fresh = report({...staff(next),checked:nextDay})
+  assert.equal((await load())(fresh,subscribed,nextDay,t,'en').length,1)
+})
+
+test('all locales mark staff messages as unconfirmed and interpolate their source',async()=>{
+  for (const [i,lng] of ['zh','en','zh-tw','ja','ko','es','fr'].entries()) {
+    const translation=JSON.parse(readFileSync(new URL('../src/i18n/locales/'+lng+'.json',import.meta.url)))
+    const i18n=i18next.createInstance()
+    await i18n.init({ lng,lowerCaseLng:true,resources:{[lng]:{translation}},fallbackLng:false })
+    const at=now+i*86400
+    const [message]=(await load())(report({...staff({...post,id:String(i+1),published:at}),checked:at}),subscribed,at,i18n.t,lng)
+    assert.match(message.title,/Codex/)
+    assert.match(message.body,/@thsottiaux/)
+    assert.doesNotMatch(JSON.stringify(message),/settings\.|\{\{/)
+  }
+})

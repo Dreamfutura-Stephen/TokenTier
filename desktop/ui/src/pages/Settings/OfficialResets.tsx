@@ -4,7 +4,7 @@ import ResetRules from '../../components/ResetRules'
 import { ProviderIcon } from '../../components/icons/ProviderIcons'
 import { isTauri, openExternalUrl } from '../../lib/tauri'
 import {
-  feedTitles, focusProviders, isFocus, providers, resetArchive, resetSources, visibleAnnouncements,
+  feedTitles, focusProviders, isFocus, providers, resetArchive, resetSources, socialStatus, visibleAnnouncements, visibleSocial,
   type Announcement, type FocusProvider,
 } from '../../lib/resetFeeds'
 import { useSources } from '../../stores/sourceStore'
@@ -36,10 +36,17 @@ export default function OfficialResets({ config, update }: Props) {
     }
   }, [])
 
-  const changed = saved.resetFeeds !== config.resetFeeds || saved.resetPriorityOnly !== config.resetPriorityOnly
+  const changed = saved.resetFeeds !== config.resetFeeds || saved.resetSocial !== config.resetSocial || saved.resetPriorityOnly !== config.resetPriorityOnly
   const live = allowed && isTauri && config.resetFeeds && !changed
   const report = live ? result : undefined
   const active = report ? visibleAnnouncements(report, now, config.resetPriorityOnly) : []
+  const social = config.resetSocial ? report?.social : undefined
+  const signals = config.resetSocial ? visibleSocial(report, now) : []
+  const status = socialStatus(social, now)
+  const warnings = {
+    unavailable: 'settings.resetSocialUnavailable', limited: 'settings.resetSocialLimited',
+    unconfigured: 'settings.resetSocialUnconfigured', partial: 'settings.resetSocialPartial',
+  } as const
   const other = providers.filter(id => !isFocus(id))
   const missing = report ? other.filter(id => !report.ok.includes(id)) : []
   const open = (url: string) => {
@@ -61,6 +68,7 @@ export default function OfficialResets({ config, update }: Props) {
   const entry = ({ provider, kind = 'reset', url, published, title, startsAt }: Announcement) =>
     <div key={url + published + title} className="feed-entry">
       <div>
+        {config.resetSocial && isFocus(provider) && <span className="feed-tier">{t('settings.resetSocialOfficial')}</span>}
         <strong>{t(feedTitles[kind][0], { name: resetSources[provider].name })}</strong>
         <p>{title}</p>
         {startsAt
@@ -93,6 +101,11 @@ export default function OfficialResets({ config, update }: Props) {
       : changed ? <p role="status">{t('settings.resetFeedPending')}</p>
       : !live ? <p>{t('settings.resetFeedDisabled')}</p>
       : report && <p role="status">{timeLabel(checked)}</p>}
+    {report && config.resetSocial && <>
+      {social && (status === 'ok' || status === 'partial') &&
+        <p role="status">{t('settings.resetSocialChecked', { time: time(social.checked) })}</p>}
+      {status !== 'ok' && <p role="status">{t(warnings[status] ?? warnings.unavailable)}</p>}
+    </>}
     {allowed && isTauri && (!config.resetFeeds || !config.quotaResetSoon) &&
       <div className="feed-sources">
         <button type="button" onClick={() => update({ resetFeeds: true, quotaResetSoon: true, quotaEarlyReset: true })}>
@@ -105,6 +118,7 @@ export default function OfficialResets({ config, update }: Props) {
       {focusProviders.map(id => {
         const { name, home } = resetSources[id]
         const list = active.filter(e => e.provider === id)
+        const posts = signals.filter(e => e.provider === id)
         return <section key={id}>
           <div className="feed-sources">
             <button type="button" onClick={() => open(home)}>
@@ -116,8 +130,15 @@ export default function OfficialResets({ config, update }: Props) {
             ? <p role="alert">{t('settings.resetFeedError', { providers: name })}</p>
             : report.partial?.includes(id)
               ? <p role="alert">{t('settings.resetFeedPartial', { name })}</p>
-              : !list.length && <p>{t('settings.resetFeedNone')}</p>)}
+              : !list.length && !posts.length && <p>{t('settings.resetFeedNone')}</p>)}
           {list.map(entry)}
+          {posts.map(post => <div key={post.url} className="feed-entry feed-post">
+            <div>
+              <strong>{t('settings.resetSocialPending')}</strong>
+              <p>{t('settings.resetSocialTime', { author: '@' + post.author, time: time(post.published) })}</p>
+            </div>
+            <button type="button" onClick={() => open(post.url)}>{t('settings.resetSocialSource')} ↗</button>
+          </div>)}
         </section>
       })}
     </div>

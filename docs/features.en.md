@@ -97,7 +97,9 @@ When enabled, TokenTier checks all subscribed sources hourly. Sources include th
 
 Use **Add a one-time reset reminder** to save one local reset time each for Codex and Gemini. Copy the time from the provider’s usage page and save. With quota access and **Advance notice** enabled, TokenTier can remind you once at the selected lead time even offline. The time stays on this device. You can leave public announcements off.
 
-Top-ups and quota resets are listed separately. Announcements cannot confirm that your account received extra quota. TokenTier does not read personal Gemini quotas automatically or monitor social media.
+Top-ups and quota resets are listed separately. Announcements cannot confirm that your account received extra quota. TokenTier does not read personal Gemini quotas automatically.
+
+In setup or Settings → Notifications, enable official announcements to reveal **Also check X for reset notices**. This optional switch is off by default. It checks the GitHub feed hourly for Codex, Gemini and Antigravity notices from Tibo, Varun Mohan and Anshul Ramachandran. Each notice links to the post and is marked **Awaiting official confirmation**. Enable **Early resets** to receive these alerts. Matching official announcements update the existing notification. Posts never start a countdown. See the [collector and deployment guide in Chinese](phase-three-quota-resets.zh-CN.md#x-人员预告与官方确认).
 
 Official announcements, early resets and advance notice are off by default. Plan expiry reminders are independent. Sleep, offline periods or usage between checks can prevent confirmation.
 
