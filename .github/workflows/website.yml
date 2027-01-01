@@ -1,9 +1,6 @@
 name: Publish TokenTier website
 
 on:
-  push:
-    branches: [main]
-    paths: ['website/**', '.github/workflows/website.yml']
   workflow_dispatch:
 
 permissions:
@@ -20,6 +17,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Keep current downloads available while publishing moves to the site pipeline.
+          ref: 28d47c3a0b8c1cd80493f6a5385c2d6b0bd445bf
           persist-credentials: false
       - name: Test the website and download counters
         working-directory: website

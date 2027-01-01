@@ -56,7 +56,7 @@ Open the floating panel at the top of your Mac screen or click the Windows tray 
 
 | macOS floating panel | Windows tray preview |
 | :---: | :---: |
-| ![Plan quotas and agent usage on macOS](website/assets/macos-island-en.png) | ![Model usage and heatmap in the Windows tray](website/assets/windows-tray-en.png) |
+| ![Plan quotas and agent usage on macOS](docs/images/macos-island-en.png) | ![Model usage and heatmap in the Windows tray](docs/images/windows-tray-en.png) |
 
 For supported plans, the last reading and its timestamp stay visible until the current period ends, even after the agent quits. Per-agent shares are estimates based on local records and can differ from actual usage across devices. [Calculation details](docs/features.en.md#desktop-shortcuts)
 

@@ -89,7 +89,7 @@ In **Usage**, compare trends, requests, tokens and shares by **model**, **plan**
 
 | macOS floating panel | Windows tray preview |
 | :---: | :---: |
-| ![ChatGPT and MiniMax quotas and reset times on macOS](../website/assets/macos-island-en.png) | ![Model usage and heatmap in the Windows tray](../website/assets/windows-tray-en.png) |
+| ![ChatGPT and MiniMax quotas and reset times on macOS](images/macos-island-en.png) | ![Model usage and heatmap in the Windows tray](images/windows-tray-en.png) |
 
 - **In progress** means a supported local agent has an unfinished task. It may be waiting for a tool and consuming no tokens.
 - **Last 5 minutes** means a call was recorded recently. Activity with no confirmed plan appears separately to avoid assigning API requests to a subscription with the same name.

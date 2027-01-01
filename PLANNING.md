@@ -10,7 +10,7 @@ status: Phase 1 - Core P2P Infrastructure
     - [x] CSS 极致视觉设计（玻璃态、氛围光、网格渐变）。
     - [x] JS 核心交互逻辑（Hero 粒子动画、数字增长统计、节点交互）。
 - [x] **核心交互增强**:
-    - [x] 官网宣传站 (website/) 前端实现。
+    - [x] 官网宣传站前端实现，现已独立维护。
     - [x] 桌面端 UI 初版 (desktop/src/) 渠道/令牌管理。
 - [x] **服务端骨架搭建**:
     - [x] Go Edge Gateway (`server/main.go`)。

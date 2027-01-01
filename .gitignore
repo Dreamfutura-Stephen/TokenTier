@@ -19,3 +19,6 @@ nohup.out
 *.backup
 *.corrupted
 backend/tokenloop
+
+# Website sources are maintained separately. Keep old local artifacts out of Git.
+/website/

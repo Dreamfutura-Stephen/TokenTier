@@ -99,4 +99,4 @@ TokenNet 是一个 **纯开源、零法币** 的 P2P 算力互助网络（类似
 | `server/main.go` | 中央路由网关 |
 | `server/core/karma.go` | Karma 积分结算引擎 |
 | `server/core/tribunal.go` | 暗水印防作弊系统 |
-| `website/index.html` | 官方宣传主站 |
+| [tokentier.app](https://tokentier.app) | 独立维护的下载站 |

@@ -29,7 +29,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          # Run the last public mirror client against the requested release.
+          ref: 28d47c3a0b8c1cd80493f6a5385c2d6b0bd445bf
           persist-credentials: false
       - name: Mirror verified installers and checksums
         env:
@@ -52,7 +53,7 @@ jobs:
     permissions:
       actions: write
     steps:
-      - name: Publish the latest stable downloads from main
+      - name: Refresh the download links for the latest stable release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run website.yml --repo "$GITHUB_REPOSITORY" --ref main
