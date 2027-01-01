@@ -1,6 +1,7 @@
 // Only normalized plan labels, masked account hints and measurements leave the readers.
 mod accounts;
 mod cache;
+pub(crate) mod claude;
 mod credits;
 use credits::CreditUsage;
 mod local;
@@ -31,6 +32,34 @@ pub struct Window {
     pub(crate) reset: Option<u64>,
 }
 
+// The count is authoritative. The optional detail list can be incomplete.
+// Keep only a known upcoming expiry, never voucher IDs or provider text.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ResetCredits {
+    available_count: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_expiry: Option<u64>,
+}
+
+impl ResetCredits {
+    fn parse(value: &Value, now: u64) -> Option<Self> {
+        let available_count = u32::try_from(value["availableCount"].as_u64()?).ok()?;
+        let next_expiry = value["credits"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|row| available_count > 0 && row["status"] == "available")
+            .filter_map(|row| row["expiresAt"].as_u64())
+            .filter(|&expiry| expiry > now && expiry <= 253_402_300_799)
+            .min();
+        Some(Self {
+            available_count,
+            next_expiry,
+        })
+    }
+}
+
 #[derive(Clone, Default, Serialize)]
 pub struct Quota {
     #[serde(skip)]
@@ -56,6 +85,9 @@ pub struct Quota {
     codex_reported: bool,
     #[serde(rename = "creditUsage", skip_serializing_if = "Option::is_none")]
     credit_usage: Option<CreditUsage>,
+    // Only the completed poll carries this. Never copy it to a preview or account cache.
+    #[serde(rename = "resetCredits", skip_serializing_if = "Option::is_none")]
+    reset_credits: Option<ResetCredits>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     cached: bool,
     #[serde(rename = "signedOut", skip_serializing_if = "std::ops::Not::not")]
@@ -199,6 +231,7 @@ fn parse(result: &Value, now: u64) -> Quota {
         checked: now,
         codex_reported: limits.is_object(),
         credit_usage: CreditUsage::parse(limits, now),
+        reset_credits: ResetCredits::parse(&result["rateLimitResetCredits"], now),
         windows,
         ..Quota::default()
     }
@@ -352,6 +385,7 @@ pub fn initial() -> Quota {
 
 pub(crate) fn clear_cache() {
     cache::clear();
+    claude::clear();
 }
 
 fn preview_codex(current: &mut Quota, codex: &Quota) -> bool {
@@ -456,6 +490,7 @@ pub async fn refresh(progress: Option<&tokio::sync::watch::Sender<Quota>>) -> Qu
     quota.routes = crate::local_channels::detect();
     quota.checked = now();
     quota.installed = Some(detected.agents);
+    claude::attach(&mut quota);
     let prior = progress
         .map(|tx| tx.borrow().accounts.clone())
         .unwrap_or_default();
@@ -552,6 +587,67 @@ mod tests {
         data["rateLimits"] = json!({"limitId":"another","planType":"pro"});
         data["rateLimitsByLimitId"] = Value::Null;
         assert!(parse(&data, 100).plan.is_none());
+    }
+
+    #[test]
+    fn codex_reset_credits_use_the_count_and_only_known_available_expiries() {
+        let data = json!({
+            "rateLimits": {"primary": {"windowDurationMins":300,"usedPercent":78}},
+            "rateLimitResetCredits": {"availableCount":10,"credits":[
+                {"status":"available","expiresAt":400,"id":"private","title":"private"},
+                {"status":"used","expiresAt":110},
+                {"status":"available","expiresAt":100},
+                {"status":"available","expiresAt":null},
+                {"status":"available","expiresAt":200,"description":"private"}
+            ]}
+        });
+        let mut quota = parse(&data, 100);
+        assert_eq!(
+            json!(quota),
+            json!({
+                "checked":100,"windows":[{"minutes":300,"remaining":22,"reset":null}],
+                "resetCredits":{"availableCount":10,"nextExpiry":200}
+            })
+        );
+        let mut cold = Quota::default();
+        assert!(preview_codex(&mut cold, &quota));
+        assert!(cold.reset_credits.is_none());
+        quota.identities.insert("codex", 1.into());
+        let mut cache = cache::Cache::default();
+        cache.merge(&mut quota, 100);
+        assert!(!json!(cache).to_string().contains("resetCredits"));
+    }
+
+    #[test]
+    fn codex_unknown_reset_credits_are_distinct_from_zero_or_missing_details() {
+        let read = |credits| {
+            let input = json!({"rateLimitResetCredits":credits});
+            json!(parse(&input, 100)).get("resetCredits").cloned()
+        };
+        for count in [
+            Value::Null,
+            json!(-1),
+            json!("1"),
+            json!(1.5),
+            json!(u64::MAX),
+        ] {
+            assert_eq!(read(json!({"availableCount":count})), None);
+        }
+        assert_eq!(read(Value::Null), None);
+        assert_eq!(
+            read(json!({"availableCount":0,"credits":[{"status":"available","expiresAt":300}]})),
+            Some(json!({"availableCount":0}))
+        );
+        for details in [
+            Value::Null,
+            json!([]),
+            json!([{"expiresAt":150},{"status":"available","expiresAt":1700000000000_u64}]),
+        ] {
+            assert_eq!(
+                read(json!({"availableCount":2,"credits":details})),
+                Some(json!({"availableCount":2}))
+            );
+        }
     }
 
     #[test]

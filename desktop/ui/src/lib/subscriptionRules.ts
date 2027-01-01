@@ -20,12 +20,12 @@ export function mPlanCycle(title: string, model: string) {
 // The editor and lookup use the same product names. A model name alone never
 // selects a subscription, even for a first-party model.
 const editions: [string, string[], QuotaCycle][] = [
+  ['ChatGPT', ['Go'], 'monthly'],
   ['ChatGPT', ['Plus', 'Business Standard'], 'fiveWeekly'],
   ['ChatGPT', ['Pro 100', 'Pro 200', 'Pro 500', 'Business Premium'], 'weekly'],
   ['Claude', ['Pro', 'Max 5x', 'Max 20x'], 'fiveWeekly'],
   ['Claude', ['Ultra'], 'weekly'],
-  ['Kimi Code', ['Plus', 'Pro', 'Max', 'Ultra'], 'fiveMonthly'],
-  ['Kimi Code', ['Andante', 'Moderato', 'Allegretto', 'Allegro'], 'fiveWeeklyMonthly'],
+  ['Kimi Code', ['Plus', 'Pro', 'Max', 'Ultra', 'Andante', 'Moderato', 'Allegretto', 'Allegro'], 'fiveMonthly'],
   ['GLM Coding Plan', ['Lite', 'Pro', 'Max'], 'fiveWeekly'],
   ['Alibaba Cloud Coding Plan', ['Lite', 'Pro'], 'fiveWeeklyMonthly'],
   ['Alibaba Cloud Token Plan', ['Personal'], 'monthly'],

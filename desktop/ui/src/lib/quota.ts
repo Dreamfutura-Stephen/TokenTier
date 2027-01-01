@@ -206,7 +206,7 @@ export function quotaRows(snapshot: LocalChannels | undefined, channels: Channel
     const windows = currentWindows(snapshot, now, account.windows, account.checked, cached)
     const reading = subscriptionCredits(snapshot, now, account.id, account)
     if (!windows.length && !reading && (!account.current || (account.creditUsage && !account.plan))) continue
-    const row = local(account.id, account.id === 'codex' ? 'OpenAI' : 'MiniMax', 'subscription', account.plan ?? undefined, account.number)
+    const row = local(account.id, account.id === 'codex' ? 'OpenAI' : account.id === 'claude' ? 'Anthropic' : 'MiniMax', 'subscription', account.plan ?? undefined, account.number)
     row.windows = windows
     row.creditUsage = reading
     row.name = snapshot?.quota.installed?.find(a => a.id === account.id)?.name ?? row.name

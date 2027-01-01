@@ -159,3 +159,84 @@ test('retired task results are ignored in preferences, inbox and delivery', asyn
   assert.deepEqual(reloaded.getState().items, [expiry])
   assert.deepEqual(delivery, [])
 })
+
+test('legacy reset opt-outs persist, new reminders are opt-in and lead time is validated', () => {
+  storage.set(NOTIF_KEY, JSON.stringify({ quotaRefresh:false, resetLeadMinutes:7, quotaResetSoon:'true' }))
+  assert.deepEqual(loadNotificationConfig(), { ...defaults, quotaRefresh:false })
+  assert.equal(defaults.quotaEarlyReset, false)
+  assert.equal(defaults.quotaResetSoon, false)
+  assert.equal(defaults.resetLeadMinutes, 15)
+  for (const resetLeadMinutes of [0, 10, '15', 120]) assert.equal(setConfig({ ...defaults, resetLeadMinutes }), false)
+  for (const resetLeadMinutes of [5, 15, 30, 60]) {
+    const config = { ...defaults, quotaRefresh:false, quotaEarlyReset:true, quotaResetSoon:true, resetLeadMinutes }
+    assert.equal(setConfig(config), true)
+    assert.deepEqual(loadNotificationConfig(), config)
+  }
+})
+
+test('each reset switch controls only its own deliveries and inbox records survive restart', async () => {
+  const types = ['quotaRefresh', 'quotaEarlyReset', 'quotaResetSoon']
+  for (const enabled of types) {
+    setConfig({ ...defaults, quotaRefresh:false, [enabled]:true })
+    for (const type of types) await emit({ type, title:type, body:'quota' })
+  }
+  assert.deepEqual(delivery.map(d => d.title), types.flatMap(type => [type,type]))
+  const { useNotificationStore: reloaded } = await import('../src/stores/notificationStore.ts?resets')
+  assert.deepEqual(reloaded.getState().items.map(item => item.type), types.reverse())
+})
+
+test('official feeds require separate opt-in and respect the selected reminder type', async () => {
+  const event = { type:'quotaEarlyReset', title:'Official', body:'Check eligibility', officialUrl:'https://claude.com/changelog/reset' }
+  assert.equal(defaults.resetFeeds, false)
+  storage.set(NOTIF_KEY, JSON.stringify({ resetFeeds:'yes' }))
+  assert.equal(loadNotificationConfig().resetFeeds, false)
+  setConfig({ ...defaults, quotaEarlyReset:true })
+  await emit(event)
+  assert.equal(delivery.length, 0)
+  setConfig({ ...defaults, resetFeeds:true })
+  assert.equal(loadNotificationConfig().resetFeeds, true)
+  await emit(event)
+  assert.equal(delivery.length, 0)
+  setConfig({ ...defaults, resetFeeds:true, quotaEarlyReset:true })
+  await emit(event)
+  assert.equal(delivery.length, 2)
+  assert.equal(store.getState().items[0].officialUrl, event.officialUrl)
+})
+
+test('priority-only subscriptions and future local reminders round-trip independently', () => {
+  const now = Math.floor(Date.now() / 1000)
+  assert.equal(defaults.resetPriorityOnly,false)
+  const config = { ...defaults, resetPriorityOnly:true, resetAt:{ codex:now+3600, gemini:now+7200 } }
+  assert.equal(setConfig(config),true)
+  assert.deepEqual(loadNotificationConfig(),config)
+  storage.set(NOTIF_KEY,JSON.stringify({ resetPriorityOnly:'false', resetAt:{ ...config.resetAt, codex:now-1, other:now+20 } }))
+  assert.deepEqual(loadNotificationConfig(),{ ...defaults, resetAt:{ gemini:now+7200 } })
+  assert.equal(setConfig({ ...defaults,resetAt:{ codex:'123',gemini:now*1000 } }),true)
+  assert.deepEqual(loadNotificationConfig(),defaults)
+})
+
+test('onboarding never grants an announcement subscription through the reminder choice', async () => {
+  const { initialNotifications, resetAlertsEnabled, resetAlertSelection } = await import('../src/stores/notificationStore.ts')
+  const previous = { ...defaults, resetFeeds:true, quotaResetSoon:true, resetLeadMinutes:30 }
+  const first = initialNotifications(previous)
+  assert.equal(resetAlertsEnabled(first),false)
+  assert.equal(first.resetFeeds,false)
+  assert.equal(previous.resetFeeds,true)
+  assert.equal(previous.quotaResetSoon,true)
+  for (const alerts of [false,true]) for (const resetFeeds of [false,true]) {
+    const selected = { ...first,resetFeeds,...resetAlertSelection(alerts) }
+    assert.equal(setConfig(selected),true)
+    const saved = loadNotificationConfig()
+    assert.equal(saved.resetFeeds,resetFeeds)
+    assert.equal(resetAlertsEnabled(saved),alerts)
+    assert.equal(saved.resetLeadMinutes,30)
+    for (const type of ['quotaRefresh','quotaEarlyReset','quotaResetSoon']) assert.equal(saved[type],alerts)
+    const item = { type:'quotaResetSoon',title:'Scheduled reset',body:'Eligibility varies.' }
+    store.getState().clear()
+    await emit({ ...item,officialUrl:'https://learn.chatgpt.com/docs/changelog#grant' })
+    assert.equal(store.getState().items.length,Number(alerts && resetFeeds))
+    await emit(item)
+    assert.equal(store.getState().items.length,Number(alerts && resetFeeds) + Number(alerts))
+  }
+  assert.equal(resetAlertsEnabled({ ...first, quotaEarlyReset:true }),true)
+})

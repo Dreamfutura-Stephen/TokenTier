@@ -814,3 +814,12 @@ test('a wallet change alone shows only the balance', async () => {
   assert.doesNotMatch(result, /已用|上限|−20|近 7 天消耗/)
   assert.doesNotMatch(render({balanceChange:35}), /\+35/)
 })
+
+test('Claude Code accounts retain their own status-line readings in the tray and compact pill', async () => {
+  const accounts = [1, 2].map(number => ({ id:'claude', number, current:number === 2, checked:now,
+    plan:'Claude Pro', windows:[{ minutes:300, remaining:10 * number, reset:now + 1800 }] }))
+  for (const view of [await tray(), await tray(false)]) {
+    const html = view.show({ quota:{ checked:now, accounts } })
+    assert.match(html, /Claude Pro（2号）.*20%.*Claude Pro（1号）.*上次读取.*10%/s)
+  }
+})

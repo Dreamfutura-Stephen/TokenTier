@@ -1,5 +1,5 @@
 import type { Account } from './billingTypes'
-import { subscriptionId, type LocalChannels } from './localChannels.ts'
+import type { LocalChannels } from './localChannels.ts'
 import { subscriptionReadings } from './quotaHistory.ts'
 import type { Channel } from '../stores/gatewayStore'
 import type { NotificationConfig } from '../stores/notificationStore'
@@ -7,7 +7,7 @@ import type { NotificationConfig } from '../stores/notificationStore'
 type Plan = { id: string; name: string; expiresAt: number }
 type Schedule = Pick<NotificationConfig, 'planExpiry' | 'expiryDays' | 'expiryTime'>
 
-const brands: Record<string, string> = { codex: 'ChatGPT', minimax: 'MiniMax', mmx: 'MiniMax' }
+const brands: Record<string, string> = { codex: 'Codex', claude: 'Claude Code', minimax: 'MiniMax Code', mmx: 'MiniMax mmx' }
 
 // System notifications may appear on a locked screen. Never include an account
 // name, masked login, custom channel name, API URL or order reference.
@@ -110,8 +110,8 @@ export function expiryMessage(plan: Plan, language: string) {
   return { title, body }
 }
 
-export function subscriptionWarnings(snapshot: LocalChannels | undefined, now: number) {
-  return subscriptionReadings(snapshot, now).flatMap(({ id, point: [checked, percent, reset] }) => {
+export function subscriptionWarnings(snapshot: LocalChannels | undefined, now: number, includeCached = false) {
+  return subscriptionReadings(snapshot, now, includeCached).flatMap(({ id, point: [checked, percent, reset] }) => {
     const [key, duration] = id.split(':')
     const [source, login] = key.split('@')
     const brand = Object.hasOwn(brands, source) ? brands[source] : undefined
@@ -122,32 +122,4 @@ export function subscriptionWarnings(snapshot: LocalChannels | undefined, now: n
     // A moving reset timestamp alone does not mean quota has been replenished.
     return [{ key: id, name: brand + label + ' · ' + period, percent, checked, reset, minutes }]
   })
-}
-
-// Compare only adjacent live observations. A cached balance, changing login,
-// read after sleep or sliding deadline is not evidence of a quota reset.
-export function confirmedResets(previous: LocalChannels | undefined, snapshot: LocalChannels, now: number) {
-  if (!previous?.quota.checked || !snapshot.quota.checked) return []
-  const prior = subscriptionWarnings(previous, previous.quota.checked)
-  return subscriptionWarnings(snapshot, now).filter(row => {
-    const account = snapshot.quota.accounts?.find(a => a.current && a.key && subscriptionId(a) + ':' + row.minutes === row.key)
-    const last = previous.quota.accounts?.find(a => a.current && account && subscriptionId(a) === subscriptionId(account))
-    if (!account || !last || account.plan !== last.plan || account.region !== last.region) return false
-    const before = prior.find(p => p.key === row.key)
-    if (!before?.reset || !row.reset || row.percent <= before.percent) return false
-    const duration = row.minutes * 60
-    return row.checked - before.checked <= 300 && before.checked < before.reset && before.reset <= row.checked
-      && Math.abs(row.reset - before.reset - duration) < 60
-  })
-}
-
-export function resetMessage(name: string, percent: number, language: string) {
-  const lang = language.toLowerCase()
-  const amount = new Intl.NumberFormat(lang, { style: 'percent' }).format(percent / 100)
-  const labels: Record<string, string> = {
-    zh: '额度已重置，剩余 ' + amount, 'zh-tw': '額度已重設，剩餘 ' + amount,
-    ja: 'リセット後の残り ' + amount, ko: '초기화 후 잔여량 ' + amount,
-    es: 'Cuota restablecida. Queda ' + amount, fr: 'Quota réinitialisé. Il reste ' + amount,
-  }
-  return name + ' · ' + (labels[lang] ?? 'Quota reset. ' + amount + ' remaining')
 }

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ProviderIcon } from '../../components/icons/ProviderIcons'
-import { useNotificationStore } from '../../stores/notificationStore'
+import ResetRules from '../../components/ResetRules'
+import { initialNotifications, resetAlertsEnabled, resetAlertSelection, useNotificationStore } from '../../stores/notificationStore'
 import { isWindowsPlatform, notificationPermission, openExternalUrl } from '../../lib/tauri'
 import { relayName } from '../../lib/relayPlatforms'
 import { relayKeys, selectGateways, sourcePreferences, useSources, type Preferences } from '../../stores/sourceStore'
@@ -69,7 +70,7 @@ export default function Sources({ onboarding = false }: { onboarding?: boolean }
   const { data, save, reload, error } = useSources()
   const [draft, setDraft] = useState<Preferences>()
   const [status, setStatus] = useState<'idle' | 'busy' | 'saved' | 'failed' | 'notifyFailed'>('idle')
-  const [notifications, setNotifications] = useState(() => useNotificationStore.getState().config)
+  const [notifications, setNotifications] = useState(() => initialNotifications(useNotificationStore.getState().config))
   const [permission, setPermission] = useState<Awaited<ReturnType<typeof notificationPermission>>>()
   const blocked = permission === 'denied' || permission === 'unavailable'
   useEffect(() => {
@@ -100,6 +101,7 @@ export default function Sources({ onboarding = false }: { onboarding?: boolean }
 
   async function update(action: 'authorize' | 'skip' | 'refresh') {
     setStatus('busy')
+    const previous = useNotificationStore.getState().config
     try {
       if (onboarding && action === 'authorize') {
         let result = permission
@@ -115,11 +117,14 @@ export default function Sources({ onboarding = false }: { onboarding?: boolean }
           return
         }
       }
+      // Skipping cannot grant a public subscription even if the draft was checked.
+      if (onboarding && action === 'skip') useNotificationStore.getState().setConfig(initialNotifications(previous))
       if (action === 'refresh') await reload()
       else await save(action === 'skip' ? empty : chosen)
       setDraft(undefined)
       setStatus(action === 'refresh' ? 'idle' : 'saved')
     } catch {
+      if (onboarding && action !== 'refresh') useNotificationStore.getState().setConfig(previous)
       setStatus('failed')
     }
   }
@@ -193,6 +198,30 @@ export default function Sources({ onboarding = false }: { onboarding?: boolean }
           })}
         </div>
         <p id="notification-hint" role="status">{notificationHint()}</p>
+      </section>}
+      {onboarding && <section className="source-notifications" aria-labelledby="reset-heading">
+        <h2 id="reset-heading"><Icon name="refresh" />{t('settings.resetGroup')}</h2>
+        <div className="notification-choices">
+          <label>
+            <input type="checkbox" checked={resetAlertsEnabled(notifications)} aria-describedby="reset-alerts-hint"
+              onChange={e => setNotifications({ ...notifications, ...resetAlertSelection(e.target.checked) })} />
+            {t('settings.resetAlerts')}
+          </label>
+          <label>
+            <input type="checkbox" checked={notifications.resetFeeds} aria-describedby="reset-feed-hint"
+              onChange={e => setNotifications({ ...notifications, resetFeeds: e.target.checked })} />
+            {t('settings.resetFeedOptIn')}
+          </label>
+          {notifications.resetFeeds && <label>
+            <input type="checkbox" checked={notifications.resetPriorityOnly}
+              onChange={e => setNotifications({ ...notifications, resetPriorityOnly: e.target.checked })} />
+            {t('settings.resetFeedOnly')}
+          </label>}
+        </div>
+        <p id="reset-alerts-hint">{t('settings.resetAlertsDesc')}</p>
+        <p id="reset-feed-hint">{t('settings.resetFeedsDesc')}</p>
+        {notifications.resetFeeds && !resetAlertsEnabled(notifications) && <p role="status">{t('settings.resetFeedReadOnly')}</p>}
+        <ResetRules />
       </section>}
     </fieldset>}
     {(error || status === 'failed') && <p role="alert">{labels.failed}</p>}

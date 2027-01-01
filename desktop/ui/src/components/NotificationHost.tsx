@@ -1,14 +1,19 @@
 import { useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
+import OfficialLink from './OfficialLink'
 import { useNotificationStore } from '../stores/notificationStore'
 
 const iconForType = {
   quotaWarning: 'warning',
   quotaRefresh: 'sync',
+  quotaEarlyReset: 'bolt',
+  quotaResetSoon: 'schedule',
   planExpiry: 'event_upcoming',
   system: 'notifications_active',
 }
 
 export default function NotificationHost() {
+  const { t } = useTranslation()
   const toasts = useNotificationStore((state) => state.toasts)
   const removeToast = useNotificationStore((state) => state.removeToast)
   const markRead = useNotificationStore((state) => state.markRead)
@@ -23,7 +28,19 @@ export default function NotificationHost() {
 
   return (
     <div className="notification-toast-stack" aria-live="polite" aria-atomic="false">
-      {toasts.map((toast) => (
+      {toasts.map((toast) => toast.officialUrl ? (
+        <div key={toast.id} className={`notification-toast is-${toast.type}`}>
+          <span className="material-symbols-outlined">{iconForType[toast.type]}</span>
+          <div className="notification-toast-copy">
+            <strong>{toast.title}</strong>
+            <em>{toast.body}</em>
+            <OfficialLink url={toast.officialUrl} onOpened={() => { markRead(toast.id); removeToast(toast.id) }} />
+          </div>
+          <button type="button" aria-label={t('common.close')} onClick={() => removeToast(toast.id)}>
+            <span className="material-symbols-outlined notification-toast-close">close</span>
+          </button>
+        </div>
+      ) : (
         <button
           key={toast.id}
           type="button"

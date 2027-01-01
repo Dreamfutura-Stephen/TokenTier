@@ -29,6 +29,7 @@ export function useLocalChannels(enabled: boolean, revision: number, focused = t
             source.creditUsage?.checkedAt && source.creditUsage.checkedAt + 240.001,
             source.creditUsage?.changedAt && source.creditUsage.changedAt + 86400,
             (source.checked ?? data.quota.checked) + 240.001, ...(source.windows ?? []).map(w => w.reset)])
+          deadlines.push(data.quota.resetCredits?.nextExpiry)
           if (data.quota.codexChecked) deadlines.push(data.quota.codexChecked + 240.001)
           for (const end of deadlines) {
             if (end && end > now) delay = Math.min(delay, Math.ceil((end - now) * 1000))

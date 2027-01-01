@@ -14,6 +14,7 @@ mod billing_config;
 mod official_purchases;
 mod channel_balance;
 mod relay_quota;
+mod reset_feeds;
 mod system_notification;
 mod island_notification;
 mod island_plans;
@@ -1155,8 +1156,18 @@ fn desktop_builder() -> tauri::Builder<tauri::Wry> {
 
 // --- Main Application ---
 
+fn main() {
+    // Claude Code launches a short-lived helper on each status-line update.
+    // Skip the desktop runtime, preferences migration and window initialization.
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--claude-quota-statusline") {
+        island_quota::claude::statusline();
+        return;
+    }
+    run_desktop();
+}
+
 #[tokio::main]
-async fn main() {
+async fn run_desktop() {
     #[cfg(target_os = "macos")]
     app_update::macos::wait_for_previous_app();
     let initial_data = load_config();
@@ -1405,6 +1416,8 @@ async fn main() {
             island_plans::set_api_quota,
             island_quota::get_local_channels,
             island_quota::refresh_local_quota,
+            island_quota::claude::claude_quota_command,
+            reset_feeds::fetch_reset_feeds,
             local_usage::get_session_messages,
             open_main_window,
             resize_island,

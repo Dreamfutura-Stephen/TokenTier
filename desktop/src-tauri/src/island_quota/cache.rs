@@ -108,17 +108,22 @@ impl Cache {
         // after restart with a different PATH). Keep a historical source only
         // while at least one of its own readings remains valid.
         for (id, name, slot) in [
-            ("minimax", "MiniMax Code", &mut self.minimax),
-            ("mmx", "MiniMax Token Plan · mmx", &mut self.mmx),
+            ("minimax", "MiniMax Code", Some(&mut self.minimax)),
+            ("mmx", "MiniMax Token Plan · mmx", Some(&mut self.mmx)),
+            // Claude always requires a matching profile. No unscoped fallback.
+            ("claude", "Claude Code", None),
         ] {
             if preview {
                 break;
             }
             if q.identities.contains_key(id) || self.books.contains_key(id) {
-                *slot = None;
+                if let Some(slot) = slot {
+                    *slot = None;
+                }
                 let agent = q.installed.iter().flatten().find(|a| a.id == id);
                 let reading = Reading {
-                    checked: q.checked,
+                    // A status-line observation predates the desktop poll.
+                    checked: agent.and_then(|a| a.checked).unwrap_or(q.checked),
                     plan: agent.and_then(|a| a.plan.clone()),
                     region: agent.and_then(|a| a.region.map(str::to_owned)),
                     credit_usage: agent.and_then(|a| a.credit_usage),
@@ -130,6 +135,7 @@ impl Cache {
                     .update(q, id, now, reading, false);
                 continue;
             }
+            let Some(slot) = slot else { continue };
             let agents = q.installed.get_or_insert_with(Vec::new);
             if let Some(last) = slot {
                 if !last.valid(now) {
