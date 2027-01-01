@@ -18,9 +18,9 @@ const GITHUB_URL = 'https://github.com/Dreamfutura-Stephen/TokenTier'
 export const TITLEBAR_HEIGHT = 46
 
 const LANGS = [
-  { code: 'zh', label: '简体中文' },
+  { code: 'zh', label: '简体中文', webCode: 'zh-CN' },
   { code: 'en', label: 'English' },
-  { code: 'zh-tw', label: '繁體中文' },
+  { code: 'zh-tw', label: '繁體中文', webCode: 'zh-TW' },
   { code: 'ja', label: '日本語' },
   { code: 'ko', label: '한국어' },
   { code: 'es', label: 'Español' },
@@ -74,7 +74,7 @@ function useChromeMenu() {
 
 function WindowActions() {
   const { t, i18n } = useTranslation()
-  const { theme, setTheme } = useAppStore()
+  const { theme, setTheme, lang } = useAppStore()
   const { menu, setMenu, actionsRef, toggle, openSettings, languageList } = useChromeMenu()
   const isLight = theme === 'light' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: light)').matches)
   const notifications = useNotificationStore((s) => s.items)
@@ -161,6 +161,15 @@ function WindowActions() {
         setTheme(isLight ? 'dark' : 'light')
       }}>
         <span className="material-symbols-outlined">{isLight ? 'dark_mode' : 'light_mode'}</span>
+      </button>
+      <button type="button" className="chrome-icon" title={t('windowChrome.weeklyLeaderboard')} aria-label={t('windowChrome.weeklyLeaderboard')} onClick={() => {
+        setMenu(null)
+        const language = LANGS.find(({ code }) => code === lang)
+        void openExternalUrl(`https://tokentier.app/community/?lang=${language?.webCode ?? language?.code ?? 'en'}`)
+      }}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M6 3h12v6a6 6 0 0 1-12 0V3ZM6 5H3v2a5 5 0 0 0 4 5m11-7h3v2a5 5 0 0 1-4 5M12 15v5m-4 1h8" />
+        </svg>
       </button>
       <button type="button" className="chrome-icon" title={GITHUB_URL} aria-label="TokenTier GitHub" onClick={() => {
         setMenu(null)

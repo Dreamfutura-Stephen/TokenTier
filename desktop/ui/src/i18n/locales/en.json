@@ -208,6 +208,7 @@
     "signIn": "Sign In"
   },
   "windowChrome": {
+    "weeklyLeaderboard": "Open the global weekly leaderboard",
     "switchLang": "Switch Language",
     "notifications": "Notifications",
     "notifCenter": "Notification Center",

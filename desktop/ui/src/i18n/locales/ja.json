@@ -208,6 +208,7 @@
     "signIn": "Sign In"
   },
   "windowChrome": {
+    "weeklyLeaderboard": "世界週間ランキングを開く",
     "switchLang": "言語を切替",
     "notifications": "通知",
     "notifCenter": "通知センター",

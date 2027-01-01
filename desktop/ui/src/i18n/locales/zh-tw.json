@@ -208,6 +208,7 @@
     "signIn": "Sign In"
   },
   "windowChrome": {
+    "weeklyLeaderboard": "開啟全球週榜",
     "switchLang": "切換語言",
     "notifications": "通知",
     "notifCenter": "通知中心",

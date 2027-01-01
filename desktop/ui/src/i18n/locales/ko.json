@@ -208,6 +208,7 @@
     "signIn": "Sign In"
   },
   "windowChrome": {
+    "weeklyLeaderboard": "전 세계 주간 순위 열기",
     "switchLang": "언어 전환",
     "notifications": "알림",
     "notifCenter": "알림 센터",

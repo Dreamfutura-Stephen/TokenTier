@@ -208,6 +208,7 @@
     "signIn": "Sign In"
   },
   "windowChrome": {
+    "weeklyLeaderboard": "Abrir la clasificación semanal mundial",
     "switchLang": "Cambiar idioma",
     "notifications": "Notificaciones",
     "notifCenter": "Centro de notificaciones",
