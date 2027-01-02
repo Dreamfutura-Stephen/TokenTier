@@ -1,4 +1,5 @@
 import AppUpdateButton from '../AppUpdateButton'
+import OfficialLink from '../OfficialLink'
 import { useState, useRef, useEffect, type MouseEvent as ReactMouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isMacPlatform, useAppStore } from '../../stores/appStore'
@@ -132,7 +133,7 @@ function WindowActions() {
               </div>
             ) : (
               <div style={{ display: 'grid', gap: 8, maxHeight: 360, overflowY: 'auto' }}>
-                {notifications.slice(0, 8).map((item) => (
+                {notifications.map((item) => (
                   <div
                     key={item.id}
                     style={{
@@ -146,6 +147,7 @@ function WindowActions() {
                       <strong style={{ color: 'var(--color-text)', fontFamily: 'var(--font-headline)', fontSize: 12, fontWeight: 820, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</strong>
                     </div>
                     <p style={{ margin: 0, color: 'var(--color-text-dim)', fontSize: 11, lineHeight: 1.45 }}>{item.body}</p>
+                    <OfficialLink url={item.officialUrl} socialUrl={item.socialUrl} source={item.socialSource} onOpened={() => setMenu(null)} />
                     <span style={{ color: 'var(--color-text-dim)', fontSize: 10, fontWeight: 700 }}>
                       {new Date(item.createdAt).toLocaleString(i18n.language, { hour12: false })}
                     </span>

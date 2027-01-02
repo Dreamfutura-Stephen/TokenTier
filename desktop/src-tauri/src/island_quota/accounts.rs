@@ -208,23 +208,19 @@ impl Book {
                 _ => None,
             };
             entry.masked_name = entry.masked_name.take().filter(|name| safe_mask(name));
+            let agent = q.installed.iter().flatten().find(|a| active && a.id == id);
             q.accounts.push(Account {
                 id,
                 number,
                 masked_name: entry.masked_name.clone(),
                 multiple,
                 current: active,
-                cached: !active || (!live && !wallet_only),
+                cached: !active || agent.is_some_and(|a| a.cached) || (!live && !wallet_only),
                 checked: if wallet_only { at } else { last.checked },
                 plan: last.plan.clone(),
                 // Only a confirmed current membership can supply an expiry.
                 // Never inherit an older login's term from cached windows.
-                expires_at: q
-                    .installed
-                    .iter()
-                    .flatten()
-                    .find(|a| active && a.id == id)
-                    .and_then(|a| a.expires_at),
+                expires_at: agent.and_then(|a| a.expires_at),
                 region: last.region.clone(),
                 windows: last.windows.clone(),
                 credit_usage,

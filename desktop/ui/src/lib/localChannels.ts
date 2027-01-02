@@ -75,6 +75,7 @@ export type LocalChannels = {
   codexMode?: BillingMode | null
   quota: {
     creditUsage?: CreditReading
+    resetCredits?: { availableCount: number; nextExpiry?: number }
     checked: number; codexChecked?: number; signedOut?: boolean; cached?: boolean
     plan?: string; windows: QuotaWindow[]; installed?: DetectedAgent[]
     accounts?: SubscriptionAccount[]; accountPeriods?: AccountPeriod[]
@@ -192,7 +193,9 @@ export function applyLocalConfig(logs: RequestLog[], snapshot?: LocalChannels, n
     const timelinesForAgent = timelines.get(log.agentType)
     if (configured.planType && configured.planType !== 'subscription' && configured.planType !== 'codingplan') return configured
     if (!timelinesForAgent && log.agentType !== 'minimax') return configured
-    const expected = log.agentType === 'codex' ? 'openai' : 'minimax'
+    // A Claude status line describes a subscription, never an API or relay charge.
+    if (log.agentType === 'claude' && configured.planType !== 'subscription') return configured
+    const expected = log.agentType === 'codex' ? 'openai' : log.agentType === 'claude' ? 'anthropic' : 'minimax'
     const actual = providerOf(configured)
     if (actual && actual !== expected) return configured
     const nativeMini = log.agentType === 'minimax' && !configured.planType

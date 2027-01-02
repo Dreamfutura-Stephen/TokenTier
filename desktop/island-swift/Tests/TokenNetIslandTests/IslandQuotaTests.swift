@@ -156,6 +156,19 @@ final class IslandQuotaTests: XCTestCase {
         XCTAssertEqual(localized.usagePlanTitle("MiniMax Build（推定）"), "MiniMax Build（推定）")
     }
 
+    func testClaudeWindowsFollowTheNumberedLogin() {
+        let stamp = Int(now.timeIntervalSince1970)
+        let accounts: [[String: Any]] = [1, 2].map { number in
+            ["id": "claude", "number": number, "current": number == 2, "checked": stamp,
+             "plan": "Claude Pro", "windows": [["minutes": 300, "remaining": 10 * number]]]
+        }
+        let device = DeviceQuota(["checked": stamp, "accounts": accounts], now: now)
+        let plans = QuotaSelection(quota: device, apps: OpenAgents(), activity: IslandActivity([:]), balances: []).compactPlans
+        XCTAssertEqual(plans.map(\.id), ["subscription/claude/2", "subscription/claude/1"])
+        XCTAssertEqual(plans.map { $0.windows.map(\.remaining) }, [[20], [10]])
+        XCTAssertEqual(plans.map(\.cached), [false, true])
+    }
+
     func testNumberedSubscriptionsIsolateQuotasAndCallsAcrossAccountSwitches() {
         let stamp = Int(now.timeIntervalSince1970)
         func account(_ number: Int, _ remaining: Int, _ current: Bool, reset: Int = 300) -> [String: Any] {

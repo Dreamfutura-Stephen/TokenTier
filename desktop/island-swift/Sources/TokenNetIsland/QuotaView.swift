@@ -116,7 +116,7 @@ struct DeviceQuota {
             if let index { tools[index] = tool } else { tools.append(tool) }
         }
 
-        let names = ["codex":"Codex CLI", "minimax":"MiniMax Code", "mmx":"MiniMax CLI"]
+        let names = ["codex":"Codex CLI", "claude":"Claude Code", "minimax":"MiniMax Code", "mmx":"MiniMax CLI"]
         for item in data["accounts"] as? [[String: Any]] ?? [] {
             guard let id = item["id"] as? String, let name = names[id],
                   let number = item["number"] as? Int, number > 0 else { continue }

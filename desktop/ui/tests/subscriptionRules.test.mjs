@@ -78,7 +78,7 @@ test('documented product editions determine limits only on subscription routes',
     ['ChatGPT Plus','fiveWeekly'],['ChatGPT Business Standard','fiveWeekly'],['ChatGPT Business Premium','weekly'],
     ['ChatGPT Pro 100','weekly'],['ChatGPT Pro 200','weekly'],['ChatGPT Pro 500','weekly'],
     ['Claude Max 5x','fiveWeekly'],['Claude Ultra','weekly'],['Kimi Code Plus','fiveMonthly'],
-    ['Kimi Allegro','fiveWeeklyMonthly'],['GLM Coding Plan Pro','fiveWeekly'],
+    ['ChatGPT Go','monthly'],['Kimi Allegro','fiveMonthly'],['GLM Coding Plan Pro','fiveWeekly'],
     ['Qwen Coding Plan Lite','fiveWeeklyMonthly'],['Alibaba Cloud Token Plan','monthly'],
     ['Gemini Code Assist Enterprise','daily'],['Kimi Go',undefined],['Pro',undefined],['Google AI Pro',undefined],
   ]) {

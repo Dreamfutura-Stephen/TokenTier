@@ -1,0 +1,7 @@
+.reset-rules { font-size: 12px; line-height: 1.6; padding-block: 7px }
+.reset-rules summary { color: var(--color-primary); cursor: pointer; width: fit-content }
+.reset-rules p { margin-top: 5px; max-width: 85ch; color: var(--color-text-dim) }
+.sources-page .reset-rules summary { margin-inline-start: 36px }
+@container sources (max-width: 480px) {
+  .sources-page .reset-rules summary { margin-inline-start: 0 }
+}

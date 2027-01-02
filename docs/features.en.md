@@ -77,7 +77,31 @@ Open **Dashboard → Quota**. A subscription can have both a short window and a 
 
 Each API balance and limit uses the provider's available units. A balance check gives a snapshot and cannot reconstruct individual charges. If a reading is missing, follow the prompts and confirm that you are signed in. Some apps must stay open for active checks.
 
-For Codex, MiniMax Code and mmx, TokenTier stores the latest successful reading for the current window on your device. After closing the agent, briefly going offline or restarting TokenTier, the main window, Mac panel and Windows tray show the last reading with its original timestamp. After reset, wait for a new reading. Revoking quota access clears subscription snapshots. Missing values appear as guidance or a dash. A zero balance appears as zero.
+For Codex, Claude Code, MiniMax Code and mmx, TokenTier stores the latest successful reading for the current window on your device. After closing the agent, briefly going offline or restarting TokenTier, the main window, Mac panel and Windows tray show the last reading with its original timestamp. After reset, wait for a new reading. Revoking quota access clears subscription snapshots. Missing values appear as guidance or a dash. A zero balance appears as zero.
+
+### Subscription quota reminders
+
+Open **Settings → Notifications → Subscription quota resets** or use the bell on the plans page. Save your changes, enable quota access and keep TokenTier running. Account reminders require a current, identifiable account in Codex, Claude Code, MiniMax Code or mmx.
+
+- **Scheduled resets** keep your previous quota reset setting. TokenTier checks for a new cycle and an increase in the remaining quota before notifying you.
+- **Early resets** tell you when a window refills early, when TokenTier first sees an available Codex reset credit or when the credit count increases.
+- **Advance notice** shows the estimated local reset time and remaining quota. Choose 5, 15, 30 or 60 minutes in advance. The initial choice is 15 minutes. Full windows and missing or expired deadlines are skipped. While Claude is idle, a freshly verified login can still receive a time-only reminder based on its last valid reading.
+
+**Codex reset credits** appear under your Codex account in **Plans & limits**, with the earliest known expiry. Enable **Advance notice** for one reminder before that credit expires, using your selected lead time. Receiving a credit does not refill your quota. TokenTier never redeems it for you. [How Codex resets work](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex)
+
+In **Plans & limits → Subscription quotas → Connect Claude Code**, copy the launch command and run it in a terminal (PowerShell on Windows). It uses [Claude Code session settings](https://code.claude.com/docs/en/cli-reference) to replace the status line for that session only. After the first model response, refresh your quotas or wait for the next poll. Each window is optional. API sessions do not provide subscription windows. Revoking quota access clears the snapshot and session settings file. Copy the command again to reconnect.
+
+First-time setup offers two independent choices, both off by default. **Receive quota reset alerts** enables alerts from account readings and manually recorded times. **Get advance notice of official resets** allows public feed checks. Selecting only the second option lets you browse announcements without delivery. Existing preferences are preserved. Change these choices in **Settings → Notifications**.
+
+When enabled, TokenTier checks all subscribed sources hourly. Sources include the Codex changelog, OpenAI News, the Gemini and Antigravity blogs, Claude, MiniMax, Cursor and GitHub Copilot. **How announcement checks work** explains the sources and limitations. To limit checks to the first four sources, select **Subscribe only to Codex and Gemini**. Turn on **Early resets** for new announcements and **Advance notice** for events with a confirmed start time and time zone. You can refresh manually, browse past notices or open the original announcement to check eligibility.
+
+Use **Add a one-time reset reminder** to save one local reset time each for Codex and Gemini. Copy the time from the provider’s usage page and save. With quota access and **Advance notice** enabled, TokenTier can remind you once at the selected lead time even offline. The time stays on this device. You can leave public announcements off.
+
+Top-ups and quota resets are listed separately. Announcements cannot confirm that your account received extra quota. TokenTier does not read personal Gemini quotas automatically.
+
+In setup or Settings → Notifications, enable official announcements to reveal **Also check X for reset notices**. This optional switch is off by default. It checks the GitHub feed hourly for Codex, Gemini and Antigravity notices from Tibo, Varun Mohan and Anshul Ramachandran. The default feeds from tokenusage.dev and CodexReset require no key. Hints and reports of resets already underway are for reference only. Enable **Early resets** to receive alerts about upcoming resets verified against the original post. Official announcements update matching notifications. Third-party estimates never trigger countdowns. See the [collector and deployment guide in Chinese](phase-three-quota-resets.zh-CN.md#x-人员预告与官方确认).
+
+Official announcements, early resets and advance notice are off by default. Plan expiry reminders are independent. Sleep, offline periods or usage between checks can prevent confirmation.
 
 ## Desktop shortcuts
 

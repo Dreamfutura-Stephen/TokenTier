@@ -92,7 +92,7 @@ test('restart, repeated checks and switching reminder time deliver at most once 
 })
 
 test('refresh requires consecutive live reads on the same known plan across a full reset', async () => {
-  const { confirmedResets } = await import('../src/lib/planExpiry.ts')
+  const { confirmedResets } = await import('../src/lib/quotaResets.ts')
   const reading = (at, remaining, reset, changes = {}) => ({ channels: [], quota: { checked: at, windows: [],
     accounts: [{ id: 'minimax', key: '0123456789abcdef', current: true, cached: false, number: 1,
       checked: at, plan: 'M Plan · Build', windows: [{ minutes: 300, remaining, reset }], ...changes }] } })

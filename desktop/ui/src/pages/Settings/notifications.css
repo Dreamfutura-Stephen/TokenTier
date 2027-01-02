@@ -1,9 +1,10 @@
 .notification-settings { max-width: 1120px; font-size: 13px; }
 .notification-settings h2 { font: 700 20px var(--font-headline); margin-right: auto; }
-.notification-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 370px), 1fr)); gap: 18px; align-items: start; }
+.notification-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 345px), 1fr)); gap: 18px; align-items: start; }
 .notification-columns section { border-radius: 12px; border: 1px solid var(--color-border); background: var(--color-surface); padding: 0 20px; }
 .notification-columns h3 { font: 650 14px var(--font-headline); padding-block: 17px; border-bottom: 1px solid var(--color-border); }
 .notification-permission, .notification-timing, .notification-threshold { display: flex; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--color-border); font-size: 12px; }
+.notification-coverage { font-size: 11px; line-height: 1.5; color: var(--color-text-dim); padding-block: 12px; }
 .notification-permission { justify-content: space-between; }
 .notification-permission .notification-action { flex-shrink: 0; padding: 6px 10px; }
 .notification-timing { flex-wrap: wrap; color: var(--color-text-dim); }
@@ -12,7 +13,15 @@
 .notification-threshold input { accent-color: var(--color-primary); flex: 1; cursor: pointer; }
 .notification-threshold strong { min-width: 40px; text-align: center; color: var(--color-primary); }
 .notification-settings header, .notification-test { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; }
-.notification-settings header { margin-bottom: 18px; }
+.notification-settings header {
+  position: sticky; top: -28px; z-index: 1; background: var(--color-bg);
+  padding-block: 14px; margin-block: -14px 4px;
+}
+.notification-threshold { border-bottom: 0; }
+.notification-columns section:has(.notification-coverage) .notification-timing { padding-bottom: 12px; }
+.notification-columns section:has(.notification-coverage) .notification-timing label {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+}
 .notification-test { padding-block: 14px; }
 .notification-test span { flex: 1 1 160px; }
 .notification-settings [role=alert] { color: color-mix(in srgb, var(--color-error) 65%, var(--color-text)); }
@@ -20,3 +29,49 @@
 .notification-action[type=submit] { background: var(--color-primary); color: var(--color-on-primary); }
 .notification-action:disabled { cursor: wait; opacity: .6; }
 .notification-action:hover { border-color: var(--color-primary); }
+
+.notification-feeds {
+  margin-top: 18px; padding: 0 20px 14px; border-radius: 12px;
+  background: var(--color-surface); border: 1px solid var(--color-border);
+  font-size: 12px; line-height: 1.55;
+}
+.notification-feeds h3 { font: 650 14px var(--font-headline); padding-top: 16px }
+.notification-feeds p, .notification-feeds time { color: var(--color-text-dim) }
+.notification-feeds p[role=alert] { user-select: text; overflow-wrap: anywhere }
+.feed-sources, .feed-footer { display: flex; align-items: baseline; gap: 6px 18px; flex-wrap: wrap }
+.feed-sources { padding-block: 10px 6px }
+.feed-sources button, .feed-entry button, .feed-footer summary { color: var(--color-primary); cursor: pointer; padding-block: 3px }
+.feed-sources .feed-refresh { margin-inline-start: auto }
+.feed-sources button:disabled { cursor: wait; opacity: .6 }
+.feed-footer { margin-top: 5px; justify-content: space-between }
+.feed-footer details[open] { flex-basis: 100% }
+.feed-footer summary { width: fit-content; color: var(--color-text) }
+.notification-feeds input[type=checkbox] { accent-color: var(--color-primary); vertical-align: middle }
+.feed-priority {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr)); gap: 10px 24px;
+  margin-top: 8px; padding-bottom: 12px; border-block: 1px solid var(--color-border);
+}
+.feed-priority .feed-sources { align-items: center }
+.feed-priority button:first-child { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; color: var(--color-text) }
+.feed-priority .feed-entry time { color: var(--color-primary) }
+.feed-entry {
+  display: grid; align-items: baseline; grid-template-columns: 1fr auto;
+  gap: 4px 10px; padding: 7px 0; border-top: 1px solid var(--color-border); overflow-wrap: anywhere;
+}
+.feed-entry strong { font-weight: 600 }
+.feed-tier { display: block; color: var(--color-primary); font-weight: 600 }
+.feed-post strong { display: inline-flex; align-items: center; gap: 6px }
+.feed-post strong::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--color-warning, #bf7728) }
+.feed-entry button { justify-self: start }
+.feed-post.is-hint strong::before { background: var(--color-text-dim) }
+.feed-post.is-reported strong::before { background: var(--color-primary) }
+.feed-post .feed-credit { font-size: 11px; color: var(--color-text-dim); text-align: start }
+.feed-post .feed-credit:hover { color: var(--color-primary); text-decoration: underline }
+.feed-manual { border-bottom: 1px solid var(--color-border) }
+.feed-manual summary { padding-block: 11px; cursor: pointer; color: var(--color-primary) }
+.feed-manual p { margin-bottom: 8px }
+.feed-manual .notification-timing { align-items: flex-start; border: 0; margin-top: 10px }
+.feed-manual .notification-timing > div { flex: 1 1 240px; display: flex; align-items: end; flex-wrap: wrap }
+.feed-manual input[type=datetime-local] { min-width: 0; width: 100% }
+.feed-manual button { cursor: pointer; padding: 0 8px; font-size: 18px; height: 34px }
+.feed-manual .notification-timing p { flex-basis: 100%; margin: 4px 0 0 }

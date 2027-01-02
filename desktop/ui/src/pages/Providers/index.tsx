@@ -1,4 +1,5 @@
 import CreditUsageDetails from '../../components/CreditUsageDetails'
+import { currentCodexCredits } from '../../lib/quotaResets'
 import { accountLabel } from '../../lib/localChannels'
 import { officialRelay, relayLabel, unlimitedLabel, type RelayPlatform } from '../../lib/relayPlatforms.ts'
 import { useMemo, useState, type ComponentProps } from 'react'
@@ -50,6 +51,41 @@ function Prices({ rule }: { rule?: Rule }) {
   </details>
 }
 
+function ClaudeQuota({ checked }: { checked?: number }) {
+  const { t, i18n } = useTranslation()
+  const [status, setStatus] = useState<'pending' | 'copied' | 'failed'>()
+  const [manual, setManual] = useState('')
+  async function copy() {
+    setStatus('pending')
+    setManual('')
+    try {
+      const command = await invoke<string>('claude_quota_command')
+      if (!command) return setStatus('failed')
+      try {
+        await navigator.clipboard.writeText(command)
+        setStatus('copied')
+      } catch {
+        setManual(command)
+        setStatus(undefined)
+      }
+    } catch { setStatus('failed') }
+  }
+  return <details className="pv-claude">
+    <summary>{checked ? t('settings.claudeSeen', { time: stamp(checked, i18n.language) }) : t('settings.claudeConnect')}</summary>
+    <div>
+      <p>{t('settings.claudeHow')}</p>
+      <button type="button" className="pv-button" disabled={status === 'pending'} onClick={() => void copy()}>
+        <span className="material-symbols-outlined" aria-hidden="true">content_copy</span>{t('settings.claudeCopy')}
+      </button>
+    </div>
+    <span role={status === 'failed' ? 'alert' : 'status'}>
+      {status === 'copied' && t('settings.claudeCopied')}
+      {status === 'failed' && t('settings.claudeFailed')}
+      {manual && <>{t('settings.claudeCopyManual')}<code>{manual}</code></>}
+    </span>
+  </details>
+}
+
 export default function Providers() {
   const { t, i18n } = useTranslation()
   const zh = i18n.language.startsWith('zh')
@@ -67,6 +103,7 @@ export default function Providers() {
   const snapshot = allowed ? usage.localChannels : undefined
   const [savedAt, setSavedAt] = useState(() => Date.now() / 1000)
   const now = Math.max(savedAt, usage.observedAt, usage.receivedAt ?? 0)
+  const credits = currentCodexCredits(snapshot, now)
   const subscriptions = groupSubscriptions(quotaData(snapshot, {}, now, channels, config, new Map()).rows)
   const periods = [...new Set(subscriptions.flat().filter(w => w.minutes || !w.creditUsage || w.current != null).map(w => w.minutes))].sort((a,b) => (a ?? 0) - (b ?? 0))
   const deductions = useMemo(() => apiDeductions(usage.logs, config, Math.floor(now)), [usage.logs, config, now])
@@ -124,6 +161,13 @@ export default function Providers() {
     <section>
       <div className="pv-heading">
         <h2>{zh ? '订阅额度' : 'Subscription quotas'}</h2>
+        {allowed && <button className="pv-link" style={{ marginInlineStart: 'auto' }} onClick={() => {
+          useAppStore.getState().setSettingsSection('notifications')
+          setPage('settings')
+        }}>
+          <span className="material-symbols-outlined" aria-hidden="true">notifications</span>
+          {t('settings.resetGroup')}
+        </button>}
         {allowed && isTauri && <button className="pv-link" disabled={refreshing} onClick={() => void refresh()}>
           <span className="material-symbols-outlined" aria-hidden="true">refresh</span>
           {refreshing ? t('common.loading') : t('common.refresh')}
@@ -146,7 +190,12 @@ export default function Providers() {
             <th scope="row"><div className="pv-brand">
               {['codex','minimax','mmx','claude'].includes(icon) && <ProviderIcon providerId={icon === 'codex' ? 'openai' : icon === 'claude' ? 'anthropic' : 'minimax'} size={18}/>}
               {row.name}</div></th>
-            <td>{accountLabel(row.plan || '—', row.accountNumber, zh, row.maskedName)}<CreditUsageDetails usage={row.creditUsage} /></td>
+            <td>{accountLabel(row.plan || '—', row.accountNumber, zh, row.maskedName)}<CreditUsageDetails usage={row.creditUsage} />
+              {credits && credits.availableCount > 0 && row.id.startsWith('codex@' + credits.number + '-') &&
+                <small>{t('settings.resetCreditCount', { amount: credits.availableCount })}
+                  {credits.nextExpiry && ' · ' + t('settings.resetCreditFirst', { time: stamp(credits.nextExpiry, i18n.language) })}
+                </small>}
+            </td>
             {periods.map(period => {
               const w = windows.find(item => item.minutes === period)
               if (!w) return <td key={period ?? 'other'}>—</td>
@@ -162,6 +211,8 @@ export default function Providers() {
             })}
           </tr>
         })}</tbody></table></div>}
+      {allowed && isTauri && <ClaudeQuota checked={snapshot?.quota.accounts?.find(a =>
+        a.id === 'claude' && a.current && a.windows.length)?.checked} />}
     </section>
     <section>
       <div className="pv-heading">

@@ -1,3 +1,4 @@
+import OfficialResets from './OfficialResets'
 import BackupSettings from './BackupSettings'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -6,7 +7,7 @@ import AppUpdateButton from '../../components/AppUpdateButton'
 import { updateBusy, useAppUpdate } from '../../stores/appUpdateStore'
 import { releaseNotes } from './releaseNotes'
 import { isTauri, isWindowsPlatform, notificationPermission, openExternalUrl } from '../../lib/tauri'
-import { useNotificationStore, type NotificationConfig, type NotificationFailure } from '../../stores/notificationStore'
+import { resetAlertsEnabled, resetAlertSelection, resetLeadOptions, useNotificationStore, type NotificationConfig, type NotificationFailure } from '../../stores/notificationStore'
 import './notifications.css'
 import Sources from '../Sources'
 import ShortcutsPanel from './ShortcutsPanel'
@@ -188,6 +189,7 @@ function NotificationsPanel() {
   function update(patch: Partial<NotificationConfig>) {
     setDraft(prev => ({
       ...prev, ...patch,
+      ...(patch.resetFeeds === false && { resetSocial: false }),
       // Clearing a required field and then disabling the event hides that field.
       // Keep the last valid saved time so other changes can still be saved.
       expiryTime: patch.planExpiry === false && !prev.expiryTime
@@ -227,11 +229,15 @@ function NotificationsPanel() {
     popupEnabled: t('settings.popupNotify'), systemEnabled: methods.system,
     islandEnabled: islandLabel, voiceEnabled: methods.voice,
     planExpiry: t('settings.expiryReminder'), quotaWarning: t('settings.quotaWarning'),
+    resetFeeds: t('settings.resetFeedOptIn'),
+    resetSocial: t('settings.resetSocial'),
     quotaRefresh: t('settings.quotaRefresh'),
+    quotaEarlyReset: t('settings.quotaEarlyReset'),
+    quotaResetSoon: t('settings.quotaResetSoon'),
   }
   function toggle(key: keyof typeof labels, desc?: string) {
     const withControls = (key === 'planExpiry' || key === 'quotaWarning' || key === 'systemEnabled') && config[key]
-    return <Row key={key} label={labels[key]} desc={desc} divider={!withControls && key !== 'quotaRefresh'}>
+    return <Row key={key} label={labels[key]} desc={desc} divider={!withControls && key !== 'quotaResetSoon' && key !== 'quotaWarning'}>
       <Toggle ariaLabel={labels[key]} checked={config[key]} onChange={value => update({ [key]: value })} />
     </Row>
   }
@@ -273,6 +279,25 @@ function NotificationsPanel() {
         </div>
       </section>
       <section>
+        <h3>{t('settings.resetGroup')}</h3>
+        <Row label={t('settings.resetAlerts')} desc={t('settings.resetAlertsDesc')}>
+          <Toggle ariaLabel={t('settings.resetAlerts')} checked={resetAlertsEnabled(config)}
+            onChange={value => update(resetAlertSelection(value))} />
+        </Row>
+        {toggle('quotaRefresh', t('settings.quotaRefreshDesc'))}
+        {toggle('quotaEarlyReset', t('settings.quotaEarlyResetDesc'))}
+        {toggle('quotaResetSoon', t('settings.quotaResetSoonDesc'))}
+        {config.quotaResetSoon && <div className="notification-timing">
+          <label>{t('settings.resetLead')}
+            <select value={config.resetLeadMinutes} onChange={e => update({ resetLeadMinutes: Number(e.target.value) })}>
+              {resetLeadOptions.map(minutes =>
+                <option key={minutes} value={minutes}>{t('settings.resetMinutes', { minutes })}</option>)}
+            </select>
+          </label>
+        </div>}
+        <p className="notification-coverage">{t('settings.resetCoverage')}</p>
+      </section>
+      <section>
         <h3>{t('settings.notificationEvents')}</h3>
         {toggle('planExpiry', t('settings.expiryReminderDesc'))}
         {config.planExpiry && <div className="notification-timing">
@@ -291,9 +316,14 @@ function NotificationsPanel() {
             value={config.quotaThreshold} onChange={e => update({ quotaThreshold: Number(e.target.value) })} />
           <strong>{config.quotaThreshold}%</strong>
         </label>}
-        {toggle('quotaRefresh', t('settings.quotaRefreshDesc'))}
       </section>
     </div>
+    <section className="notification-feeds">
+      <h3>{t('settings.resetFeeds')}</h3>
+      {toggle('resetFeeds', t('settings.resetFeedsDesc'))}
+      {config.resetFeeds && toggle('resetSocial', t('settings.resetSocialRules'))}
+      <OfficialResets config={config} update={update} />
+    </section>
   </form>
 }
 

@@ -1,0 +1,57 @@
+name: Check Codex and Gemini reset notices
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: reset-signals
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.repository == 'Dreamfutura-Stephen/TokenTier' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the collectors offline
+        run: python3 -B -m unittest discover -s tools -p 'test_*reset*.py'
+      - name: Read the previous checkpoint from the separate feed branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init -q -b reset-signals "$RUNNER_TEMP/feed"
+          cd "$RUNNER_TEMP/feed"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config credential.https://github.com.helper '!gh auth git-credential'
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          existing=$(git ls-remote --heads origin refs/heads/reset-signals)
+          if [ -n "$existing" ]; then
+            git fetch --no-tags --depth=1 origin refs/heads/reset-signals
+            git update-ref refs/heads/reset-signals FETCH_HEAD
+            git show FETCH_HEAD:signals.json > "$RUNNER_TEMP/previous.json"
+          fi
+      - name: Check free feeds and optional paid X search
+        env:
+          TOKENTIER_X_ENABLED: ${{ vars.TOKENTIER_X_ENABLED }}
+          X_BEARER_TOKEN: ${{ vars.TOKENTIER_X_ENABLED == 'true' && secrets.X_BEARER_TOKEN || '' }}
+        run: python3 -B tools/collect_reset_signals.py "$RUNNER_TEMP/previous.json" > "$RUNNER_TEMP/signals.json"
+      - name: Publish the shared snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/feed"
+          cp "$RUNNER_TEMP/signals.json" signals.json
+          git add -- signals.json
+          git commit -qm "Keep reset notices and source health current" -m "Refresh the shared snapshot after checking the configured sources." -m "Tested: Offline collector tests"
+          git push origin HEAD:refs/heads/reset-signals

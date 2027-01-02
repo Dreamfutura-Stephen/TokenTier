@@ -10,7 +10,10 @@ import { invoke, isTauri, isWindowsPlatform, listen, setIslandVisible as setNati
 import NotificationHost from '../NotificationHost'
 import { apiQuotaTarget } from '../ApiQuotaValue'
 import { channelQuota } from '../../lib/quota'
-import { channelLabel, confirmedResets, expiryMessage, planExpiries, resetMessage, subscriptionWarnings, takeReminders } from '../../lib/planExpiry'
+import { channelLabel, expiryMessage, planExpiries, subscriptionWarnings, takeReminders } from '../../lib/planExpiry'
+import { currentFeed, useResetFeeds } from '../../stores/resetFeedStore'
+import { takeAnnouncements } from '../../lib/resetFeeds'
+import { resetMessages, takeResetReminders } from '../../lib/quotaResets'
 import { useBillingStore } from '../../stores/billingStore'
 import { useGatewayStore } from '../../stores/gatewayStore'
 import { useNotificationStore } from '../../stores/notificationStore'
@@ -105,6 +108,7 @@ function NotificationQuotaMonitor() {
   const sub2api = useSources(s => canQueryRelay(s.data, 'sub2api'))
   const config = useNotificationStore(s => s.config)
   const emit = useNotificationStore(s => s.emit)
+  const feed = useResetFeeds(s => s.result)
   const warned = useRef(new Set<string>())
   const previous = useRef<LocalChannels | undefined>(undefined)
   const [snapshot, setSnapshot] = useState<LocalChannels>()
@@ -136,17 +140,37 @@ function NotificationQuotaMonitor() {
   }, [config.planExpiry, sub2api, channels])
 
   useEffect(() => {
-    if (!config.planExpiry) return
     const check = () => {
       const sources = useSources.getState().data
       if (!sources?.quota.enabled) return
+      const settings = useNotificationStore.getState().config
+      const now = new Date()
+      const events = takeResetReminders(previous.current, snapshot, settings, +now / 1000)
+      if (snapshot?.quota.checked) previous.current = snapshot
+      if (events.length) {
+        // These messages already include the balance. Suppress a second
+        // low-quota alert for the same sample and threshold.
+        for (const event of events) {
+          if ('percent' in event && event.percent != null && event.percent <= settings.quotaThreshold && settings.quotaWarning) {
+            warned.current.add(event.key + ':' + settings.quotaThreshold)
+          }
+        }
+        for (const message of resetMessages(events, t, i18n.language)) void emit(message)
+      }
+      const current = settings.resetFeeds ? currentFeed(+now / 1000) : undefined
+      if (current || settings.resetAt) {
+        const deadlines = events.flatMap(e => e.type === 'quotaResetSoon' && 'deadline' in e && e.key.startsWith('codex@') ? [e.deadline] : [])
+        for (const message of takeAnnouncements(current, settings, +now / 1000, t, i18n.language, deadlines, useNotificationStore.getState().confirmSocial)) void emit(message)
+      }
+      if (!settings.planExpiry) return
       const plans = planExpiries(snapshot, channels, accounts, canQueryRelay(sources, 'sub2api'))
-      for (const plan of takeReminders(plans, useNotificationStore.getState().config, new Date())) {
+      for (const plan of takeReminders(plans, settings, now)) {
         void emit({ type: 'planExpiry', ...expiryMessage(plan, i18n.language) })
       }
     }
     check()
-    // Keep monitoring in the tray. A resumed WebView catches up only for today.
+    if (!config.planExpiry && !config.quotaResetSoon && !config.resetFeeds) return
+    // Keep time-based reminders and public feed checks running in the tray.
     let active = true
     const ticks = isTauri ? listen('notification-tick', () => {
       if (active) check()
@@ -161,17 +185,7 @@ function NotificationQuotaMonitor() {
       window.removeEventListener('focus', check)
       document.removeEventListener('visibilitychange', check)
     }
-  }, [config, snapshot, channels, accounts, sub2api, emit, i18n])
-
-  useEffect(() => {
-    if (!snapshot?.quota.checked) return
-    const prior = previous.current
-    previous.current = snapshot
-    if (!useNotificationStore.getState().config.quotaRefresh || !useSources.getState().data?.quota.enabled) return
-    for (const { name, percent } of confirmedResets(prior, snapshot, Date.now() / 1000)) {
-      void emit({ type: 'quotaRefresh', title: t('settings.quotaRefresh'), body: resetMessage(name, percent, i18n.language) })
-    }
-  }, [snapshot, emit, t, i18n])
+  }, [config, snapshot, feed, channels, accounts, sub2api, emit, i18n, t])
 
   useEffect(() => {
     if (!config.quotaWarning || !useSources.getState().data?.quota.enabled) return
@@ -251,7 +265,7 @@ export default function AppLayout() {
         {onboarded ? <CurrentPage /> : data || error
           ? <Suspense fallback={<PageLoader />}><Sources onboarding /></Suspense> : <PageLoader />}
       </main>}
-      {data?.quota.enabled && <NotificationQuotaMonitor />}
+      {onboarded && data?.quota.enabled && <NotificationQuotaMonitor />}
       <NotificationHost />
       {data?.quota.enabled && quotaTarget && <Suspense fallback={null}>
         <ApiQuota key={quotaTarget} target={quotaTarget} onClose={closeQuota} />

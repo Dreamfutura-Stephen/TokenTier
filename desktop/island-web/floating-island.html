@@ -672,7 +672,7 @@ function quotaRows(now) {
   if ((codexPlan || codexWindows.length || legacyCredits != null) && !installed.has('codex')) installed.set('codex', { name: 'Codex' });
   const accounts = new Map();
   for (const item of quota.accounts ?? []) {
-    if (!['codex', 'minimax', 'mmx'].includes(item.id) || !Number.isSafeInteger(item.number) || item.number <= 0) continue;
+    if (!['codex', 'claude', 'minimax', 'mmx'].includes(item.id) || !Number.isSafeInteger(item.number) || item.number <= 0) continue;
     if (!installed.has(item.id)) installed.set(item.id, { name: agentName(item.id) });
     if (!accounts.has(item.id)) accounts.set(item.id, new Map());
     accounts.get(item.id).set(item.number, item);
