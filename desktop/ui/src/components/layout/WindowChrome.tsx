@@ -147,7 +147,7 @@ function WindowActions() {
                       <strong style={{ color: 'var(--color-text)', fontFamily: 'var(--font-headline)', fontSize: 12, fontWeight: 820, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</strong>
                     </div>
                     <p style={{ margin: 0, color: 'var(--color-text-dim)', fontSize: 11, lineHeight: 1.45 }}>{item.body}</p>
-                    <OfficialLink url={item.officialUrl} socialUrl={item.socialUrl} onOpened={() => setMenu(null)} />
+                    <OfficialLink url={item.officialUrl} socialUrl={item.socialUrl} source={item.socialSource} onOpened={() => setMenu(null)} />
                     <span style={{ color: 'var(--color-text-dim)', fontSize: 10, fontWeight: 700 }}>
                       {new Date(item.createdAt).toLocaleString(i18n.language, { hour12: false })}
                     </span>

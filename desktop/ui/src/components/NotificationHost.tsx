@@ -34,7 +34,7 @@ export default function NotificationHost() {
           <div className="notification-toast-copy">
             <strong>{toast.title}</strong>
             <em>{toast.body}</em>
-            <OfficialLink url={toast.officialUrl} socialUrl={toast.socialUrl} onOpened={() => { markRead(toast.id); removeToast(toast.id) }} />
+            <OfficialLink url={toast.officialUrl} socialUrl={toast.socialUrl} source={toast.socialSource} onOpened={() => { markRead(toast.id); removeToast(toast.id) }} />
           </div>
           <button type="button" aria-label={t('common.close')} onClick={() => removeToast(toast.id)}>
             <span className="material-symbols-outlined notification-toast-close">close</span>

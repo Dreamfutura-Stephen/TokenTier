@@ -88,17 +88,27 @@ Claude 空闲时不产生新响应。每轮确认同一登录、套餐、直连�
 | Codex | [Tibo @thsottiaux](https://x.com/thsottiaux/status/2109812360596865224) | 即使只提到当天结束前全局重置，也仅作为预告 |
 | Gemini / Antigravity | [Varun Mohan @_mohansolo](https://x.com/_mohansolo/status/2099922649380192426)、[Anshul Ramachandran @_anshulr](https://x.com/_anshulr/status/2065159034869830019) | 限于相应产品，不能推断所有 Gemini 客户端同时重置 |
 
-[采集脚本](../tools/reset_signals.py)通过 [X Recent Search](https://docs.x.com/x-api/posts/search-recent-posts) 按账号和重置关键词查询过去 24 小时的英文帖子，一次最多 100 条。再次核对作者数字 ID，排除转发、一般规则、疑问和否定等内容。遇到未读完的分页或部分错误，标注为部分结果。措辞变化、跨帖上下文、删除或未被搜索收录的消息都有可能影响识别。
+[采集脚本](../tools/collect_reset_signals.py)默认只访问免费公开接口。TokenTier 桌面端每小时从 GitHub 读取共享结果。打开原帖和数据源链接时才会在本机访问相应网站。
 
-- **X 预告 · 待官方确认**显示作者、发布时间和原帖入口。只有临时提醒会推送，帖子不安排倒计时，不更新额度。
+| 来源 | 读取内容 | 判断依据 |
+| --- | --- | --- |
+| [Data: tokenusage.dev](https://tokenusage.dev/resets) | [Codex 消息](https://tokenusage.dev/api/resets) | 区分直接重置、重置券和两者同时发生 |
+| [Data: tokenusage.dev](https://tokenusage.dev/antigravity-reset) | [Antigravity 消息](https://tokenusage.dev/api/antigravity-resets) | 检查两位 Google 负责人的原帖，仅表示文中产品范围 |
+| [CodexReset](https://codexreset.ai/developers/) | [待发生的活动](https://codexreset.ai/api/v1/resets.json) | 只使用 `scheduled` 做预告，忽略概率预测。已明确生效的同帖不再作为未来预告 |
+
+- **重置线索**仅供查看。采集器用 X 公开嵌入接口核对原帖 ID、作者和英文表述，每轮最多核对 8 个不同帖子。作者不符或已删除的帖子丢弃。无法核实、正文截断、暗示或语义不明确的帖子不推送。
+- **人员预告**须为近 24 小时内发布且明确提到未来重置的消息。打开「临时重置提醒」后可收到一次通知。CodexReset 给出明确未来时间时可显示当地时间，不安排倒计时。
+- **已发布的重置消息**表示原帖提到正在或已经发生的重置，仅供查看。任何第三方消息都不能证明本人的额度已经恢复。
 - **官方公告**来自上表的官网来源。帖子按 ID 去重，同产品、发布时间相差至多 12 小时的重置按一次活动合并。官方公告优先，已有的 X 通知在通知中心原位更新。窗口内不同活动可能误合并，间隔较久的同一活动也可能被分开。充值和重置券单独处理。
 - 官方确认带有明确生效时间且尚未进入提前提醒时段时，可再按用户选择的提前量提醒一次。若确认时已经进入提醒时段，直接更新原通知，避免连续打扰。
 
 ### 维护者部署
 
-[GitHub Actions 工作流](../.github/workflows/reset-signals.yml)合入默认分支后生效。仓库管理员在 Actions Secrets 中配置 `X_BEARER_TOKEN`，并确保工作流可写入独立的 `reset-signals` 分支。配置前请确认 [X API 计费](https://docs.x.com/x-api/getting-started/pricing)和用量上限。不要在客户端或仓库中保存密钥。
+[GitHub Actions 工作流](../.github/workflows/reset-signals.yml)合入默认分支后生效，需允许工作流写入独立的 `reset-signals` 分支。每小时第 17 分钟采集，也可在 `main` 上手动触发。默认无需注册 X 开发者账号或预付费。按 [tokenusage.dev 使用条款](https://tokenusage.dev/terms)保留每条消息的 `source` 和转发署名要求，在展示处提供对应来源链接。共享的 `signals.json` 不含原帖正文、凭据或用户数据。
 
-每小时第 17 分钟采集，也可手动触发。工作流只发布 `signals.json`，包含采集时间、状态、产品、账号、帖子 ID 和发布时间，不含帖子正文。未配密钥时发布未启用状态。桌面端按自己的小时周期读取 GitHub 快照，手动刷新不会额外调用 X。两次轮询的相位、网络与 Actions 排队可能延迟展示。超过三小时的快照、采集失败或限流均有状态提示，不影响官网订阅。
+可选的 [X Recent Search](https://docs.x.com/x-api/posts/search-recent-posts) 可能[产生费用](https://docs.x.com/x-api/getting-started/pricing)。仅在仓库 Actions Variables 中将 `TOKENTIER_X_ENABLED` 设为 `true`，并在 Secrets 配置 `X_BEARER_TOKEN` 时才会请求。三个账号合并查询，每轮最多读取 100 条，核对数字作者 ID。首次回查 24 小时，之后按 `since_id` 增量读取。分页未取全不推进进度。请求失败或快照过期后回查 24 小时。删除开关即可停用，不影响免费源。
+
+每次检查独立记录来源状态。免费源采集时间或共享快照超过 3 小时视为失效。可用来源继续展示，异常来源在通知页标明。上游采集和客户端检查各有一次等待时间，Actions 排队、措辞变化或平台漏收也可能导致延迟或遗漏。手动刷新仅重读共享快照，不会增加 X API 调用。
 
 ## 补录一次重置时间
 

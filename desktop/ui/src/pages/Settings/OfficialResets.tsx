@@ -4,7 +4,8 @@ import ResetRules from '../../components/ResetRules'
 import { ProviderIcon } from '../../components/icons/ProviderIcons'
 import { isTauri, openExternalUrl } from '../../lib/tauri'
 import {
-  feedTitles, focusProviders, isFocus, providers, resetArchive, resetSources, socialStatus, visibleAnnouncements, visibleSocial,
+  affectedSources, feedTitles, focusProviders, isFocus, providers, resetArchive, resetSources,
+  socialStatus, sourceCredit, visibleAnnouncements, visibleSocial,
   type Announcement, type FocusProvider,
 } from '../../lib/resetFeeds'
 import { useSources } from '../../stores/sourceStore'
@@ -43,6 +44,10 @@ export default function OfficialResets({ config, update }: Props) {
   const social = config.resetSocial ? report?.social : undefined
   const signals = config.resetSocial ? visibleSocial(report, now) : []
   const status = socialStatus(social, now)
+  const affected = affectedSources(social)
+  const stages = {
+    preview: 'settings.resetSocialPending', reported: 'settings.resetSocialReported', hint: 'settings.resetSocialHint',
+  } as const
   const warnings = {
     unavailable: 'settings.resetSocialUnavailable', limited: 'settings.resetSocialLimited',
     unconfigured: 'settings.resetSocialUnconfigured', partial: 'settings.resetSocialPartial',
@@ -104,7 +109,9 @@ export default function OfficialResets({ config, update }: Props) {
     {report && config.resetSocial && <>
       {social && (status === 'ok' || status === 'partial') &&
         <p role="status">{t('settings.resetSocialChecked', { time: time(social.checked) })}</p>}
-      {status !== 'ok' && <p role="status">{t(warnings[status] ?? warnings.unavailable)}</p>}
+      {status !== 'ok' && <p role="status">{t(warnings[status] ?? warnings.unavailable)}
+        {affected.length > 0 && ' ' + t('settings.resetSocialFailure', { sources: affected.join(', ') })}
+      </p>}
     </>}
     {allowed && isTauri && (!config.resetFeeds || !config.quotaResetSoon) &&
       <div className="feed-sources">
@@ -132,10 +139,17 @@ export default function OfficialResets({ config, update }: Props) {
               ? <p role="alert">{t('settings.resetFeedPartial', { name })}</p>
               : !list.length && !posts.length && <p>{t('settings.resetFeedNone')}</p>)}
           {list.map(entry)}
-          {posts.map(post => <div key={post.url} className="feed-entry feed-post">
+          {posts.map(post => <div key={post.url} className={'feed-entry feed-post is-' + post.stage}>
             <div>
-              <strong>{t('settings.resetSocialPending')}</strong>
-              <p>{t('settings.resetSocialTime', { author: '@' + post.author, time: time(post.published) })}</p>
+              <strong>{t(stages[post.stage])}</strong>
+              {post.kind !== 'reset' && <span> · {t(post.kind === 'voucher' ? 'settings.resetSocialVoucher' : 'settings.resetSocialBoth')}</span>}
+              <p>{t('settings.resetSocialTime', {
+                author: post.author ? '@' + post.author : t('settings.resetSocialUnknown'),
+                time: time(post.published),
+              })}</p>
+              {post.startsAt && <p>{t('settings.resetSocialEstimated', { time: time(post.startsAt) })}</p>}
+              {post.source && sourceCredit(post.source) &&
+                <button className="feed-credit" type="button" onClick={() => open(post.source!)}>{sourceCredit(post.source)} ↗</button>}
             </div>
             <button type="button" onClick={() => open(post.url)}>{t('settings.resetSocialSource')} ↗</button>
           </div>)}

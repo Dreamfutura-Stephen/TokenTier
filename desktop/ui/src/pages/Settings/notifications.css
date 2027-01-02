@@ -63,6 +63,10 @@
 .feed-post strong { display: inline-flex; align-items: center; gap: 6px }
 .feed-post strong::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--color-warning, #bf7728) }
 .feed-entry button { justify-self: start }
+.feed-post.is-hint strong::before { background: var(--color-text-dim) }
+.feed-post.is-reported strong::before { background: var(--color-primary) }
+.feed-post .feed-credit { font-size: 11px; color: var(--color-text-dim); text-align: start }
+.feed-post .feed-credit:hover { color: var(--color-primary); text-decoration: underline }
 .feed-manual { border-bottom: 1px solid var(--color-border) }
 .feed-manual summary { padding-block: 11px; cursor: pointer; color: var(--color-primary) }
 .feed-manual p { margin-bottom: 8px }

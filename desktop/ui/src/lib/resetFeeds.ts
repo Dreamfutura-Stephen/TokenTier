@@ -28,11 +28,49 @@ export const resetArchive = [
 ] as const
 
 export type Announcement = { kind?: 'reset' | 'credit' | 'voucher'; provider: Provider; title: string; url: string; published: number; startsAt?: number }
-type Signal = { provider: FocusProvider; author: string; id: string; published: number }
+type SignalKind = 'reset' | 'voucher' | 'both'
+type Signal = {
+  provider: FocusProvider
+  author: string
+  id: string
+  published: number
+  kind: SignalKind
+  stage: 'hint' | 'preview' | 'reported'
+  source?: string
+  startsAt?: number
+}
+const feedCredits = {
+  codex: 'https://tokenusage.dev/resets',
+  gemini: 'https://tokenusage.dev/antigravity-reset',
+  codexReset: 'https://codexreset.ai/',
+} as const
+const sourceLabels = {
+  codex: 'tokenusage.dev · Codex', gemini: 'tokenusage.dev · Antigravity', codexReset: 'CodexReset', x: 'X API',
+}
+type Source = keyof typeof sourceLabels
+type Health = 'ok' | 'partial' | 'limited' | 'unavailable' | 'unconfigured'
 type SocialReport = {
-  status: 'ok' | 'partial' | 'limited' | 'unavailable' | 'unconfigured'
+  status: Health
   checked: number
+  sources: Partial<Record<Source, Health>>
   entries: Signal[]
+}
+
+export function sourceCredit(source?: string) {
+  if (source === feedCredits.codex || source === feedCredits.gemini) return 'Data: tokenusage.dev'
+  if (source === feedCredits.codexReset) return 'CodexReset'
+}
+
+export function affectedSources(report?: SocialReport) {
+  return (Object.keys(sourceLabels) as Source[])
+    .filter(key => report?.sources?.[key] && report.sources[key] !== 'ok')
+    .map(key => sourceLabels[key])
+}
+
+function sourceKey(post: Signal): Source | undefined {
+  if (post.source === undefined) return 'x'
+  if (post.source === feedCredits[post.provider]) return post.provider
+  if (post.provider === 'codex' && post.source === feedCredits.codexReset) return 'codexReset'
 }
 export type FeedResult = { ok: Provider[]; partial?: Provider[]; entries: Announcement[]; social?: SocialReport }
 type Settings = Pick<NotificationConfig, 'resetFeeds' | 'resetSocial' | 'quotaEarlyReset' | 'quotaResetSoon' | 'resetLeadMinutes' | 'resetPriorityOnly' | 'resetAt'>
@@ -53,6 +91,8 @@ export function socialStatus(report: SocialReport | undefined, now: number) {
   return report.status
 }
 
+const overlaps = (a: SignalKind, b: SignalKind) => a === 'both' || b === 'both' || a === b
+
 export function visibleSocial(result: FeedResult | undefined, now: number) {
   const signals: (Signal & { url: string })[] = []
   const report = result?.social
@@ -60,14 +100,32 @@ export function visibleSocial(result: FeedResult | undefined, now: number) {
   // A confirmed reset must still mask the post once its countdown expires.
   const official = validatedAnnouncements(result, now, true)
   const recent = report.entries.filter(post => post && isFocus(post.provider) && typeof post.author === 'string'
-    && typeof post.id === 'string' && Number.isSafeInteger(post.published) && post.published <= report.checked
-    && post.published <= now && now - post.published < day).sort((a, b) => b.published - a.published)
+    && typeof post.id === 'string' && /^[1-9]\d{0,19}$/.test(post.id)
+    && ['hint', 'preview', 'reported'].includes(post.stage)
+    && (post.kind === 'reset' || (post.provider === 'codex' && ['voucher', 'both'].includes(post.kind)))
+    && Number.isSafeInteger(post.published) && post.published <= report.checked
+    && post.published <= now && now - post.published < day)
+    .sort((a, b) => Number(a.stage === 'hint') - Number(b.stage === 'hint') || b.published - a.published)
   for (const post of recent) {
-    const url = 'https://x.com/' + post.author + '/status/' + post.id
-    if (!socialLink(url, post.provider)) continue
-    if (official.some(e => e.provider === post.provider && (!e.kind || e.kind === 'reset') && nearby(e.published, post.published))
-      || signals.some(e => e.id === post.id || (e.provider === post.provider && nearby(e.published, post.published)))) continue
-    signals.push({ ...post, url })
+    const key = sourceKey(post)
+    if (!key || !['ok', 'partial'].includes(report.sources?.[key] ?? '')) continue
+    const unresolved = post.author === '' && post.stage === 'hint' && key !== 'x'
+    const url = 'https://x.com/' + (unresolved ? 'i' : post.author) + '/status/' + post.id
+    if (!unresolved && !socialLink(url, post.provider)) continue
+    // An estimated time from CodexReset is for display only. The official
+    // countdown path above never receives third-party data.
+    const startsAt = key === 'codexReset' && post.stage === 'preview' ? post.startsAt : undefined
+    if (startsAt !== undefined && (!Number.isSafeInteger(startsAt) || startsAt <= now || startsAt > post.published + 90 * day)) continue
+    if (signals.some(e => e.id === post.id)) continue
+    const covered = (kind: SignalKind) => official.some(e => e.provider === post.provider
+      && (e.kind ?? 'reset') === kind && nearby(e.published, post.published))
+      || signals.some(e => e.provider === post.provider && overlaps(e.kind, kind) && nearby(e.published, post.published))
+    // A banked grant may still be pending after the automatic reset is confirmed.
+    const reset = post.kind !== 'voucher' && !covered('reset')
+    const voucher = post.kind !== 'reset' && !covered('voucher')
+    if (!reset && !voucher) continue
+    const kind = reset && voucher ? 'both' : reset ? 'reset' : 'voucher'
+    signals.push({ ...post, kind, url, startsAt })
   }
   return signals
 }
@@ -114,7 +172,7 @@ export const feedTitles = {
 const seenKey = 'tokentier.official-resets.v1'
 let seen: Set<string> | undefined
 
-type Notice = { type: 'quotaEarlyReset' | 'quotaResetSoon'; title: string; body: string; officialUrl?: string; socialUrl?: string }
+type Notice = { type: 'quotaEarlyReset' | 'quotaResetSoon'; title: string; body: string; officialUrl?: string; socialUrl?: string; socialSource?: string }
 export function takeAnnouncements(result: FeedResult | undefined, config: Settings, now: number, t: TFunction,
   language: string, accountDeadlines: number[] = [], confirm?: (url: string, notice: Notice) => void) {
   const due: Notice[] = []
@@ -133,8 +191,13 @@ export function takeAnnouncements(result: FeedResult | undefined, config: Settin
   // Keep cross-source matches across restarts and transient feed outages.
   // A confirmed item consumes one pending notice, leaving distinct official
   // schedules and their lead-time reminders independent.
-  function previous(tier: 'post' | 'official', provider: Provider, published: number) {
-    const prefix = tier + '/' + provider + '/'
+  // Keep existing reset markers valid, distinguishing banked grants from
+  // automatic resets even if a product announces both on the same day.
+  function tierKey(tier: 'post' | 'official', kind: SignalKind, provider: Provider) {
+    return (kind === 'reset' ? tier : tier + '-' + kind) + '/' + provider + '/'
+  }
+  function previous(tier: 'post' | 'official', provider: Provider, published: number, kind: SignalKind) {
+    const prefix = tierKey(tier, kind, provider)
     return [...seen!].reverse().find(key => key.startsWith(prefix) && nearby(Number(key.split('/')[2]), published))
   }
   for (const { provider, url, title, published, startsAt, kind = 'reset' } of entries) {
@@ -144,8 +207,8 @@ export function takeAnnouncements(result: FeedResult | undefined, config: Settin
     const soon = startsAt && isFocus(provider) ? [provider, kind, startsAt].join('|') : key + '|soon|' + startsAt
     const publishedKey = startsAt && isFocus(provider) ? 'published/' + soon : key
     const [generalTitle, timedTitle] = feedTitles[kind]
-    const matchable = isFocus(provider) && kind === 'reset'
-    const officialKey = 'official/' + provider + '/' + published
+    const matchable = isFocus(provider) && kind !== 'credit'
+    const officialKey = tierKey('official', kind === 'voucher' ? 'voucher' : 'reset', provider) + published
     const bulletin = (): Notice => {
       const schedule = startsAt ? t(kind === 'reset' ? 'settings.resetFeedSchedule' : 'settings.resetFeedStart',
         { time: localTime(startsAt) }) + ' · ' : ''
@@ -153,7 +216,7 @@ export function takeAnnouncements(result: FeedResult | undefined, config: Settin
         body: schedule + t('settings.resetFeedBody', { title }), officialUrl: url }
     }
     const inWindow = startsAt && config.quotaResetSoon && startsAt - now <= config.resetLeadMinutes * 60
-    const pending = matchable && !seen.has(key) && previous('post', provider, published)
+    const pending = matchable && !seen.has(key) && previous('post', provider, published, kind)
     if (pending) {
       const original = pending.split('/').slice(3).join('/')
       if (socialLink(original, provider)) confirm?.(original, bulletin())
@@ -161,7 +224,7 @@ export function takeAnnouncements(result: FeedResult | undefined, config: Settin
       // lead window. A future window still has its own timed reminder.
       if (inWindow) {
         seen.add(soon)
-        seen.add(recordedKey(provider, startsAt))
+        if (kind === 'reset') seen.add(recordedKey(provider, startsAt))
       }
       seen.delete(pending)
       seen.add(officialKey)
@@ -195,12 +258,19 @@ export function takeAnnouncements(result: FeedResult | undefined, config: Settin
     }
   }
   if (config.resetFeeds && config.resetSocial && config.quotaEarlyReset) {
-    for (const { provider, url, published, author } of visibleSocial(result, now)) {
-      if (seen.has(url) || previous('official', provider, published) || previous('post', provider, published)) continue
-      due.push({ type: 'quotaEarlyReset', title: t('settings.resetSocialTitle', { name: resetSources[provider].name }),
-        body: t('settings.resetSocialBody', { author: '@' + author }), socialUrl: url })
+    const titles = {
+      reset: 'settings.resetSocialTitle', voucher: 'settings.resetSocialVoucherTitle', both: 'settings.resetSocialBothTitle',
+    }
+    for (const { provider, url, published, author, kind, stage, source } of visibleSocial(result, now)) {
+      if (stage !== 'preview' || seen.has(url)) continue
+      const kinds: SignalKind[] = kind === 'both' ? ['reset', 'voucher'] : [kind]
+      const fresh = kinds.filter(k => !previous('official', provider, published, k) && !previous('post', provider, published, k))
+      if (!fresh.length) continue
+      const title = titles[fresh.length === 2 ? 'both' : fresh[0]]
+      due.push({ type: 'quotaEarlyReset', title: t(title, { name: resetSources[provider].name }),
+        body: t('settings.resetSocialBody', { author: '@' + author }), socialUrl: url, socialSource: source })
       seen.add(url)
-      seen.add('post/' + provider + '/' + published + '/' + url)
+      for (const k of fresh) seen.add(tierKey('post', k, provider) + published + '/' + url)
     }
   }
   // A time copied from the provider's usage page can work offline. It has

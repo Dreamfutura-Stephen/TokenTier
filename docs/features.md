@@ -79,7 +79,7 @@ API 渠道按可用读数和各自的计量单位显示余额与上限。查询�
 
 充值补量和额度重置分别提示。公告不能确认个人到账。TokenTier 暂不自动读取 Gemini 个人额度。
 
-首次设置或「设置 → 通知」中，开启「获取官方重置预告」后可勾选「同时获取 X 重置预告」。此选项默认关闭。开启后每小时通过 GitHub 读取 Tibo、Varun Mohan 和 Anshul Ramachandran 的 Codex、Gemini 和 Antigravity 重置预告。X 消息标注「待官方确认」，可点开原帖。开启临时提醒后可收到推送，同一活动获官方确认时会更新原通知。X 消息不会触发倒计时。参见[检测规则及部署说明](phase-three-quota-resets.zh-CN.md#x-人员预告与官方确认)。
+首次设置或「设置 → 通知」中，开启「获取官方重置预告」后可勾选「同时获取 X 重置预告」。此选项默认关闭。开启后每小时通过 GitHub 读取 Tibo、Varun Mohan 和 Anshul Ramachandran 的 Codex、Gemini 和 Antigravity 重置预告。默认使用 tokenusage.dev 和 CodexReset 的免费源。无须填写密钥。线索和已发生的重置仅供查看。开启临时提醒后，核实原帖中的未来预告才会推送，官方确认时更新原通知。第三方预告不触发倒计时。参见[检测规则及部署说明](phase-three-quota-resets.zh-CN.md#x-人员预告与官方确认)。
 
 官方公告、临时和预告提醒默认关闭，套餐到期提醒独立设置。通知中心保留最近的消息。休眠、离线或两次采样之间已再次使用额度，都可能导致漏报。[查看官方规则、判定条件和限制](phase-three-quota-resets.zh-CN.md)
 

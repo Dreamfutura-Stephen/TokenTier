@@ -173,9 +173,9 @@ test('a local reminder sent while loading is not repeated by the pending public 
 })
 
 const subscribed = { ...settings, resetSocial:true }
-const post = { provider:'codex', author:'thsottiaux', id:'2109812360596865224', published:now-300 }
-const second = { provider:'gemini', author:'_mohansolo', id:'2099922649380192426', published:now-180 }
-const staff = (...entries) => ({ status:'ok',checked:now,entries })
+const post = { provider:'codex', stage:'preview', kind:'reset', author:'thsottiaux', id:'2109812360596865224', published:now-300 }
+const second = { provider:'gemini', stage:'preview', kind:'reset', author:'_mohansolo', id:'2099922649380192426', published:now-180 }
+const staff = (...entries) => ({ status:'ok',checked:now,entries,sources:{codex:'ok',gemini:'ok',codexReset:'ok',x:'ok'} })
 const report = (social, ...entries) => ({ ...result(...entries), social })
 
 test('X previews require both opt-ins, current snapshots and exact staff links, never a timer',async()=>{
@@ -274,4 +274,84 @@ test('all locales mark staff messages as unconfirmed and interpolate their sourc
     assert.match(message.body,/@thsottiaux/)
     assert.doesNotMatch(JSON.stringify(message),/settings\.|\{\{/)
   }
+})
+
+const aggregator = 'https://tokenusage.dev/resets'
+const schedule = 'https://codexreset.ai/'
+
+test('unresolved links, hints and past reports are read-only, even when all alert types are on', async()=>{
+  const { visibleSocial, sourceCredit } = await import('../src/lib/resetFeeds.ts')
+  const hint = { ...post, source:aggregator, stage:'hint', author:'' }
+  const reported = { ...second,source:'https://tokenusage.dev/antigravity-reset', stage:'reported' }
+  const feed = report(staff(hint,reported))
+  assert.deepEqual(visibleSocial(feed,now).map(m=>m.stage),['reported','hint'])
+  assert.equal(visibleSocial(feed,now)[1].url,'https://x.com/i/status/'+post.id)
+  const take = await load()
+  assert.deepEqual(take(feed,subscribed,now,t,'en'),[])
+  assert.equal(sourceCredit(aggregator),'Data: tokenusage.dev')
+  assert.equal(sourceCredit(schedule),'CodexReset')
+  for(const source of [aggregator+'?redirect',aggregator+'/../',schedule+'unsafe','https://tokenusage.dev.evil/resets']) {
+    assert.equal(sourceCredit(source),undefined)
+    assert.deepEqual(visibleSocial(report(staff({...post,source})),now),[])
+  }
+  for(const patch of [{author:''},{provider:'gemini'},{stage:'official'},{kind:'credit'},{source:reported.source}]) {
+    assert.deepEqual(visibleSocial(report(staff({...post,source:aggregator,...patch})),now),[])
+  }
+  const upgraded = take(report(staff({...post,source:aggregator})),subscribed,now,t,'en')
+  assert.equal(upgraded.length,1)
+  assert.equal(upgraded[0].socialSource,aggregator)
+  assert.deepEqual((await load())(report(staff({...post,source:schedule})),subscribed,now+5,t,'en'),[])
+})
+
+test('CodexReset times are advisory and cannot arm a countdown', async()=>{
+  const { visibleSocial } = await import('../src/lib/resetFeeds.ts')
+  const scheduled={ ...post, source:schedule,startsAt:now+950 }
+  const feed=report(staff(scheduled))
+  assert.equal(visibleSocial(feed,now)[0].startsAt,scheduled.startsAt)
+  const take = await load()
+  assert.deepEqual(take(feed,{...subscribed,quotaEarlyReset:false},now+80,t,'en'),[])
+  assert.deepEqual(take(feed,subscribed,now+81,t,'en').map(m=>m.type),['quotaEarlyReset'])
+  assert.deepEqual(take(feed,subscribed,now+900,t,'en'),[])
+  assert.deepEqual(visibleSocial(feed,now+950),[])
+  assert.equal(visibleSocial(report(staff({...scheduled,source:aggregator})),now)[0].startsAt,undefined)
+  assert.equal(visibleSocial(report(staff({...scheduled,stage:'hint'})),now)[0].startsAt,undefined)
+})
+
+test('automatic and banked notices remain distinct, and a matching voucher can upgrade silently', async()=>{
+  const reset = {...post,source:aggregator}
+  const voucher = {...reset,kind:'voucher',id:'321'}
+  const take = await load()
+  const due = take(report(staff(reset,voucher)),subscribed,now,t,'en')
+  assert.equal(due.length,2)
+  assert.match(due[1].title,/resetSocialVoucherTitle/)
+  const upgrades = []
+  assert.deepEqual(take(result(codex),subscribed,now+10,t,'en',[],(...args)=>upgrades.push(args)),[])
+  assert.equal(upgrades[0][0],due[1].socialUrl)
+  assert.equal(upgrades[0][1].officialUrl,codex.url)
+  assert.deepEqual(take(result(entry),subscribed,now+20,t,'en',[],(...args)=>upgrades.push(args)),[])
+  assert.equal(upgrades[1][0],due[0].socialUrl)
+})
+
+test('partial feed outages isolate the affected source, with no stale or duplicate delivery',async()=>{
+  const { visibleSocial, affectedSources } = await import('../src/lib/resetFeeds.ts')
+  const social = staff({...post,source:aggregator},{...post,source:schedule}, {...second,source:'https://tokenusage.dev/antigravity-reset'})
+  social.status='partial'
+  social.sources.gemini='unavailable'
+  social.sources.x='limited'
+  assert.equal(visibleSocial(report(social),now).length,1)
+  assert.deepEqual(affectedSources(social),['tokenusage.dev · Antigravity','X API'])
+  assert.equal((await load())(report(social),subscribed,now,t,'en').length,1)
+  assert.deepEqual(visibleSocial(report(social),now+10801),[])
+})
+
+test('a combined staff post still shows the part the official bulletin has not covered',async()=>{
+  const { visibleSocial } = await import('../src/lib/resetFeeds.ts')
+  const both={...post,kind:'both',source:aggregator}
+  assert.equal(visibleSocial(report(staff(both),entry),now)[0].kind,'voucher')
+  assert.equal(visibleSocial(report(staff(both),codex),now)[0].kind,'reset')
+  assert.deepEqual(visibleSocial(report(staff(both),entry,codex),now),[])
+  const take=await load()
+  assert.equal(take(report(staff(both)),subscribed,now,t,'en').length,1)
+  assert.deepEqual(take(result(entry),subscribed,now+10,t,'en'),[])
+  assert.deepEqual(take(result(codex),subscribed,now+20,t,'en'),[])
 })

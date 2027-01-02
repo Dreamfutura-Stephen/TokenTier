@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { sourceCredit } from '../lib/resetFeeds.ts'
 import { invoke, isTauri, sendSystemNotification } from '../lib/tauri.ts'
 
 export const NOTIF_KEY = 'tokennet_notifications'
@@ -38,6 +39,7 @@ export type NotificationItem = {
   read: boolean
   officialUrl?: string
   socialUrl?: string
+  socialSource?: string
 }
 
 type NotificationState = {
@@ -174,7 +176,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
   confirmSocial: (url, notice) => {
     if (!get().items.some(item => item.socialUrl === url)) return
     const replace = (item: NotificationItem) => item.socialUrl === url
-      ? { ...item, ...notice, socialUrl: undefined } : item
+      ? { ...item, ...notice, socialUrl: undefined, socialSource: undefined } : item
     const items = get().items.map(replace)
     persistItems(items)
     set({ items, toasts: get().toasts.map(replace) })
@@ -200,7 +202,10 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
     }))
 
     // One unavailable channel must not prevent delivery to another.
-    const { title, body } = item
+    const { title } = item
+    // Native channels only accept plain text. In-app cards use a clickable credit.
+    const credit = item.socialUrl && sourceCredit(item.socialSource)
+    const body = credit ? item.body + ' · ' + credit + ' ' + item.socialSource : item.body
     const attempts: Promise<void>[] = []
     async function deliver(channel: NotificationFailure, send: () => Promise<boolean> | boolean) {
       try {
@@ -211,7 +216,7 @@ export const useNotificationStore = create<NotificationState>()((set, get) => ({
     if (config.islandEnabled) attempts.push(deliver('island', () =>
       isTauri && invoke<boolean>('publish_island_notification', { title, body })))
     if (config.systemEnabled) attempts.push(deliver('system', () => sendSystemNotification(title, body)))
-    if (config.voiceEnabled) attempts.push(deliver('voice', () => speak(`${title}。${body}`)))
+    if (config.voiceEnabled) attempts.push(deliver('voice', () => speak(`${title}。${item.body}${credit ? ' · ' + credit : ''}`)))
     await Promise.all(attempts)
     return failed
   },

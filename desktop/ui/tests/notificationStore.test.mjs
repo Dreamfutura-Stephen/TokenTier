@@ -271,3 +271,17 @@ test('X notifications are separately opt-in and an official source can replace o
   assert.equal(persisted[0].officialUrl,notice.officialUrl)
   assert.equal(persisted[0].socialUrl,undefined)
 })
+
+test('social links credit the data source until the official notice replaces them',async()=>{
+  setConfig({...defaults,resetFeeds:true,resetSocial:true,quotaEarlyReset:true})
+  const socialUrl='https://x.com/thsottiaux/status/2109812360596865224'
+  const socialSource='https://tokenusage.dev/resets'
+  await emit({type:'quotaEarlyReset',title:'Early notice',body:'Check the post',socialUrl,socialSource})
+  assert.equal(store.getState().items[0].socialSource,socialSource)
+  assert.equal(delivery.length,2)
+  assert.ok(delivery.every(d=>d.body.includes('Data: tokenusage.dev '+socialSource)))
+  store.getState().confirmSocial(socialUrl,{title:'Official',body:'See terms',officialUrl:'https://openai.com/index/confirmed/'})
+  assert.equal(store.getState().items[0].socialSource,undefined)
+  assert.equal(store.getState().toasts[0].socialSource,undefined)
+  assert.equal(delivery.length,2)
+})
